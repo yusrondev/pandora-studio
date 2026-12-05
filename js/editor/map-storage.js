@@ -311,7 +311,8 @@ rockTheme: typeof rockParams !== 'undefined' ? rockParams.currentTheme : undefin
         windSpeed: sliderWind ? parseFloat(sliderWind.value) : 1.0,
         leafFall: sliderLeaf ? parseFloat(sliderLeaf.value) : 1.0,
         weather: window.PandoraWeather ? PandoraWeather.serialize() : { type: 'clear', intensity: 0.7 },
-        clouds: window.PandoraClouds ? PandoraClouds.serialize() : { shape: 'cumulus', coverage: 0 }
+        clouds: window.PandoraClouds ? PandoraClouds.serialize() : { shape: 'cumulus', coverage: 0 },
+        tone: window.PandoraTone ? PandoraTone.serialize() : null
     };
 
     return {
@@ -322,10 +323,13 @@ rockTheme: typeof rockParams !== 'undefined' ? rockParams.currentTheme : undefin
             heights: hasCustomHeight ? terrainHeights : null,
             colors: terrainColors
         },
+        // Landscape Terra Paint: splat 9 layer, jejak roda, mask objek 3D, tanaman (null = belum dipakai)
+        terra: window.TerraPaint ? TerraPaint.serialize() : null,
         trees: trees,
         rockMoss: typeof getRockMossStrokes === 'function' ? getRockMossStrokes() : [],
         plateaus: PandoraPlateaus.serialize(),
         dirt: getDirtStrokes().slice(),
+        roads: window.PandoraRoads ? PandoraRoads.serialize() : null,
         rocks: typeof rocksList !== 'undefined' ? rocksList.map(r => ({
             posX: r.position.x,
             posY: r.position.y,

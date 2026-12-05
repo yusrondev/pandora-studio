@@ -1,37 +1,66 @@
 {
     "version": 1,
     "characters": {
-        "red": [],
+        "red": [
+            {
+                "id": "att_mx1qdirx",
+                "type": "scarf",
+                "name": "Syal Leher",
+                "bone": "Neck",
+                "position": [
+                    0,
+                    0,
+                    0
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    1,
+                    1,
+                    1
+                ],
+                "visible": true,
+                "cape": {
+                    "width": 1,
+                    "length": 0.23,
+                    "cols": 36,
+                    "rows": 12,
+                    "color": "#2b2a2c",
+                    "fabric": "worn",
+                    "seed": 84874,
+                    "wear": 0.5,
+                    "dirt": 0.15,
+                    "texture": null,
+                    "cuts": null,
+                    "shape": "shredded",
+                    "wind": 1,
+                    "gravity": 1,
+                    "stiffness": 0.85,
+                    "damping": 0.035,
+                    "flare": 0.6,
+                    "collar": 0.03,
+                    "offsetUp": 0.1,
+                    "offsetBack": 0,
+                    "hold": 0.22,
+                    "bodyRadius": 1,
+                    "slack": 0.7,
+                    "frontDrop": 0.06,
+                    "backDrop": 0.28,
+                    "thickness": 0.013,
+                    "collide": true,
+                    "sideDrop": 0
+                }
+            }
+        ],
         "tharon": [],
         "foxtree": [],
         "jax": [],
         "mozai": [],
         "noxis": [],
         "red-mature": [
-            {
-                "id": "att_mvvowkyj",
-                "name": "tripo_pbr_model_20827a48-ee9c-44c6-a4cb-fa1da9ef13b6_meshopt",
-                "fileName": "tripo_pbr_model_20827a48-ee9c-44c6-a4cb-fa1da9ef13b6_meshopt_1fe3ef.glb",
-                "fileType": "glb",
-                "fileUrl": "assets\/attachments\/tripo_pbr_model_20827a48-ee9c-44c6-a4cb-fa1da9ef13b6_meshopt_1fe3ef.glb",
-                "bone": "Spine2",
-                "position": [
-                    0.01,
-                    0,
-                    -0.09
-                ],
-                "rotation": [
-                    0,
-                    62,
-                    0
-                ],
-                "scale": [
-                    0.23,
-                    0.23,
-                    0.23
-                ],
-                "visible": true
-            },
             {
                 "id": "att_mw3ipiz2",
                 "name": "tripo_pbr_model_a9d66224-b957-41df-9482-d89a7e656bcb_meshopt_f5f10d",
@@ -56,9 +85,86 @@
                 ],
                 "visible": true,
                 "clipBody": true
+            },
+            {
+                "id": "att_mx1qfbhb",
+                "type": "scarf",
+                "name": "Syal Leher",
+                "bone": "Neck",
+                "position": [
+                    0,
+                    0,
+                    0
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    1,
+                    1,
+                    1
+                ],
+                "visible": true,
+                "cape": {
+                    "width": 1,
+                    "length": 0.085,
+                    "cols": 36,
+                    "rows": 12,
+                    "color": "#292929",
+                    "fabric": "worn",
+                    "seed": 76978,
+                    "wear": 0,
+                    "dirt": 0,
+                    "texture": null,
+                    "cuts": null,
+                    "shape": "shredded",
+                    "wind": 3,
+                    "gravity": 1,
+                    "stiffness": 0.85,
+                    "damping": 0.035,
+                    "flare": 0.6,
+                    "collar": 0.03,
+                    "offsetUp": 0.1,
+                    "offsetBack": 0,
+                    "hold": 0.22,
+                    "bodyRadius": 1,
+                    "slack": 0.14,
+                    "frontDrop": 0.14,
+                    "backDrop": 0.65,
+                    "thickness": 0.012,
+                    "collide": true,
+                    "sideDrop": 0.055
+                }
+            },
+            {
+                "id": "att_mx1yqje2",
+                "name": "tripo_pbr_model_20827a48-ee9c-44c6-a4cb-fa1da9ef13b6_meshopt_1fe3ef",
+                "fileName": "tripo_pbr_model_20827a48-ee9c-44c6-a4cb-fa1da9ef13b6_meshopt_1fe3ef.glb",
+                "fileType": "glb",
+                "fileUrl": "assets\/attachments\/tripo_pbr_model_20827a48-ee9c-44c6-a4cb-fa1da9ef13b6_meshopt_1fe3ef.glb",
+                "bone": "Hips",
+                "position": [
+                    -0.098,
+                    0.058,
+                    -0.01
+                ],
+                "rotation": [
+                    117.3,
+                    60.5,
+                    -111.3
+                ],
+                "scale": [
+                    0.1,
+                    0.1,
+                    0.1
+                ],
+                "visible": true,
+                "soulJar": true
             }
         ],
         "taurus": []
     },
-    "updatedAt": "2026-11-05T14:01:40+00:00"
+    "updatedAt": "2026-11-29T23:57:26+00:00"
 }

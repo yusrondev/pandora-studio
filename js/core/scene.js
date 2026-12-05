@@ -17,7 +17,12 @@ const WEATHER_UNIFORMS = {
     uRainAmount: { value: 0 },   // 0..1 hujan sedang turun (riak di air & genangan)
     uWeatherTime: { value: 0 },
     // Riak langkah di genangan: x, z, waktu mulai, kekuatan (weather.js mengisi secara bergiliran)
-    uPuddleRipples: { value: Array.from({ length: 12 }, () => new THREE.Vector4(0, 0, -999, 0)) }
+    uPuddleRipples: { value: Array.from({ length: 12 }, () => new THREE.Vector4(0, 0, -999, 0)) },
+    // Peta oklusi hujan dari atas (weather.js): permukaan pertama yang terkena hujan. Putih = tanpa penghalang.
+    uRainOcc: { value: (() => { const t = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1, THREE.RGBAFormat); t.needsUpdate = true; return t; })() },
+    uRainOccOrigin: { value: new THREE.Vector3(0, -1e4, 0) },
+    uRainOccSize: { value: 56 },
+    uRainOccRange: { value: 159.5 }
 };
 window.WEATHER_UNIFORMS = WEATHER_UNIFORMS;
 

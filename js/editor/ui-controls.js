@@ -223,6 +223,55 @@ btnHandMode.addEventListener('click', () => {
 });
 
 sliderSculptRadius.addEventListener('input', () => valSculptRadius.innerText = parseFloat(sliderSculptRadius.value).toFixed(1));
+
+// Pengaturan pahat lanjutan: label nilai + tampilkan hanya slider yang relevan untuk mode aktif
+(function initSculptExtras() {
+    const bind = (id, valId, fmt) => {
+        const s = document.getElementById(id), v = document.getElementById(valId);
+        if (!s || !v) return;
+        const upd = () => { v.innerText = fmt(parseFloat(s.value)); };
+        s.addEventListener('input', upd); upd();
+    };
+    bind('slider-sculpt-strength', 'val-sculpt-strength', x => Math.round(x * 100) + '%');
+    bind('slider-sculpt-height', 'val-sculpt-height', x => x.toFixed(1) + ' m');
+    bind('slider-sculpt-slope', 'val-sculpt-slope', x => Math.round(x * 100) + '%');
+
+    // Naik/turun, Haluskan, Ratakan, Kasarkan, Tebing = kuas Terra Paint (js/terrain/terra-paint.js):
+    // bekerja terus selama ditahan, bentuk kuas & falloff mengikuti bagian Kuas.
+    const HINTS = {
+        raise: 'Tahan untuk menaikkan tanah. Shift / klik kanan = turunkan.',
+        lower: 'Tahan untuk menurunkan tanah / membuat lembah. Shift / klik kanan = naikkan.',
+        smooth: 'Tahan untuk menghaluskan tonjolan dan lekukan tajam.',
+        flatten: 'Tinggi diambil dari titik awal klik, lalu area yang disapu diratakan perlahan ke tinggi itu.',
+        noise: 'Mengasarkan permukaan dengan noise alami. Shift = kebalikannya.',
+        cliff: 'Dinding batu curam bertingkat setinggi Tinggi tebing, dari tinggi titik awal. Shift = jurang. Lereng curam otomatis dicat batu tebing.',
+        river: 'Gambar alur sungai: air mengalir ke hilir, tepi & dasar terbentuk otomatis. Ukuran = lebar, Kekuatan = kedalaman, Kasar tepi = berkelok. Kuas Bulat = alur lurus.',
+        hill: 'Bukit membulat alami. Tahan & seret: bukit tumbuh sampai Tinggi Target. Seret memanjang untuk punggung bukit.',
+        mesa: 'Puncak datar setinggi Tinggi Target dengan lereng halus. Seret memanjang untuk jalur jalan di atas bukit.',
+        ramp: 'Klik di titik bawah, seret ke titik atas (atau sebaliknya): terbentuk tanjakan lurus selebar Ukuran.',
+        shape_rect: 'Seret untuk membuat dataran persegi setinggi Tinggi Dataran.',
+        shape_free: 'Gambar bentuk dataran bebas setinggi Tinggi Dataran.',
+        shape_remove: 'Klik dataran untuk menghapusnya.'
+    };
+    // Kekuatan & Ukuran selalu tampil (bagian Kuas dipakai semua alat)
+    const USES = {
+        height: ['hill', 'mesa'],
+        slope: ['mesa', 'ramp'],
+        'shape-height': ['shape_rect', 'shape_free']
+    };
+    const sel = document.getElementById('select-terrain-mode');
+    const hint = document.getElementById('hint-sculpt-mode');
+    const sync = () => {
+        const m = sel ? sel.value : 'none';
+        Object.keys(USES).forEach(k => {
+            const g = document.getElementById(k === 'shape-height' ? 'grp-shape-height' : 'grp-sculpt-' + k);
+            if (g) g.style.display = USES[k].includes(m) ? '' : 'none';
+        });
+        if (hint) { hint.textContent = HINTS[m] || ''; hint.style.display = HINTS[m] ? '' : 'none'; }
+    };
+    if (sel) sel.addEventListener('change', sync);
+    sync();
+})();
 sliderRoadRadius.addEventListener('input', () => valRoadRadius.innerText = parseFloat(sliderRoadRadius.value).toFixed(1));
 sliderGrassRadius.addEventListener('input', () => valGrassRadius.innerText = parseFloat(sliderGrassRadius.value).toFixed(1));
 sliderGrassDensity.addEventListener('input', () => valGrassDensity.innerText = sliderGrassDensity.value);

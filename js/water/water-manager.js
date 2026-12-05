@@ -35,7 +35,7 @@ if (typeof groundMat !== 'undefined' && groundMat && groundMat.userData && groun
 // DATA TEXTURE TINGGI TANAH (Auto-deteksi air menyentuh sculpt tanah / landscape)
 // ============================================================
 const terrainGridStride = (typeof groundSegments !== 'undefined' ? groundSegments : 100) + 1;
-const terrainHeightData = new Float32Array(terrainGridStride * terrainGridStride);
+let terrainHeightData = new Float32Array(terrainGridStride * terrainGridStride);
 const terrainHeightTexture = new THREE.DataTexture(
     terrainHeightData,
     terrainGridStride,
@@ -66,6 +66,16 @@ function syncTerrainHeightToWater() {
     }
 }
 window.syncTerrainHeightToWater = syncTerrainHeightToWater;
+
+// Resolusi terrain berubah (map besar): tekstur tinggi tanah untuk shader air ikut diganti ukurannya
+function resizeTerrainHeightTexture(stride) {
+    if (terrainHeightTexture.image && terrainHeightTexture.image.width === stride) return;
+    terrainHeightData = new Float32Array(stride * stride);
+    terrainHeightTexture.dispose();
+    terrainHeightTexture.image = { data: terrainHeightData, width: stride, height: stride };
+    terrainHeightTexture.needsUpdate = true;
+}
+window.resizeTerrainHeightTexture = resizeTerrainHeightTexture;
 setTimeout(syncTerrainHeightToWater, 100);
 
 // ============================================================
@@ -2068,12 +2078,15 @@ function setOuterOceanEnabled(enabled) {
     isOuterOceanEnabled = !!enabled;
     if (outerOceanMesh) outerOceanMesh.visible = isOuterOceanEnabled;
     if (islandCliffMesh) islandCliffMesh.visible = isOuterOceanEnabled;
+    // Tanpa lautan: dataran polos sampai cakrawala (seperti Terra Paint)
+    if (typeof setTerrainSkirtVisible === 'function') setTerrainSkirtVisible(!isOuterOceanEnabled);
 }
 
 let lastFoxPos = null;
 let lastFoxCalcTime = 0;
 
 // Update animasi shader riak air, sinkronisasi waktu, matahari & interaksi rubah
+let syncedGroundVersion = -1;
 function updateWater(delta, elapsedTime) {
     if (!waterMat || !waterMat.uniforms) return;
     const u = waterMat.uniforms;
@@ -2095,9 +2108,14 @@ function updateWater(delta, elapsedTime) {
         }
     }
 
-    // Sinkronisasi dinamis tinggi terrain ke texture air jika terrain di-sculpt
-    if (typeof groundGeo !== 'undefined' && groundGeo && groundGeo.attributes.position && groundGeo.attributes.position.needsUpdate) {
-        syncTerrainHeightToWater();
+    // Sinkronisasi tinggi terrain ke texture air bila geometri tanah berubah.
+    // needsUpdate di three r128 hanya setter (selalu undefined saat dibaca), jadi yang dibandingkan nomor versinya.
+    if (typeof groundGeo !== 'undefined' && groundGeo && groundGeo.attributes.position) {
+        const groundVersion = groundGeo.attributes.position.version;
+        if (groundVersion !== syncedGroundVersion) {
+            syncedGroundVersion = groundVersion;
+            syncTerrainHeightToWater();
+        }
     }
 
     // 0. Update partikel percikan air (100% ocean.html)
@@ -2278,7 +2296,7 @@ function updateWaterCanvasSize(newSize) {
     if (typeof outerOceanMesh !== 'undefined' && outerOceanMesh) {
         if (outerOceanMesh.geometry) outerOceanMesh.geometry.dispose();
         const segsPerSide = (typeof waterSegments !== 'undefined') ? waterSegments : 100;
-        outerOceanMesh.geometry = createOuterOceanGeometry(islandHalf, 450.0, 90, segsPerSide);
+        outerOceanMesh.geometry = createOuterOceanGeometry(islandHalf, Math.max(450.0, islandHalf + 400), 90, segsPerSide);
         if (outerOceanMesh.material && outerOceanMesh.material.uniforms) {
             if (outerOceanMesh.material.uniforms.uGroundSize) {
                 outerOceanMesh.material.uniforms.uGroundSize.value = newSize;

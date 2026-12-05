@@ -3,26 +3,41 @@
    Ubin lantai 3D dan properti yang diulang adalah clone dengan geometri + material yang sama, tapi tanpa
    penggabungan setiap clone digambar sendiri: 1 draw call per mesh per objek (dan sekali lagi untuk
    bayangan). Ratusan ubin = ratusan sampai ribuan draw call.
-   Di sini objek statis dengan file sama digambar sebagai InstancedMesh per area (chunk) supaya area di
-   luar layar tetap terpotong. Area jauh memakai geometri yang disederhanakan (LOD).
+   Di sini objek statis dengan file sama digambar sebagai InstancedMesh: per material dua mesh, detail
+   penuh dan ringan (LOD). Setiap kamera bergeser beberapa meter, tiap salinan dipilah menurut jaraknya
+   sendiri: dekat = penuh, jauh = ringan, terlalu jauh untuk ukurannya = tidak digambar.
    Objek aslinya tetap ada (fisika, seleksi, simpan map); hanya mesh-nya yang tidak digambar.
    Objek yang sedang dipilih, disembunyikan, atau beranimasi tidak digabung.
+   Untuk map besar (kota): mesh satu aset yang memakai material sama digabung jadi satu geometri
+   (gedung 10-20 mesh -> 3-5 draw call), ukuran area ikut ukuran map, dan objek kecil tidak
+   digambar dari jarak sangat jauh (perabot jalan ratusan meter dari kamera tak terlihat).
    ========================================================= */
-const IMPORT_BATCH_MIN_COPIES = 3;      // File yang muncul sesering ini atau lebih digabung
-const IMPORT_BATCH_CHUNK = 24;          // Ukuran area penggabungan (m)
-const IMPORT_BATCH_LOD_DISTANCE = 30;   // Area lebih jauh dari ini memakai geometri ringan
-const IMPORT_BATCH_LOD_MIN_TRIS = 3000; // Mesh kecil tidak perlu LOD
+const IMPORT_BATCH_MIN_COPIES = 1;      // Objek tunggal pun digabung per material (lebih sedikit draw call)
+const IMPORT_BATCH_REASSIGN = 6;        // Pilah ulang dekat/jauh setiap kamera bergeser sejauh ini (m)
+// Jarak gambar maksimum menurut ukuran objek (m). Gedung (besar) selalu digambar.
+function importBatchCullDistance(maxDim) {
+    if (maxDim < 1.5) return 110;
+    if (maxDim < 4) return 190;
+    if (maxDim < 12) return 360;
+    return Infinity;
+}
+const IMPORT_BATCH_LOD_DISTANCE = 45;   // Salinan lebih jauh dari ini (dari tepi objek) memakai geometri ringan
+const IMPORT_BATCH_LOD_MIN_TRIS = 600;  // Mesh kecil tidak perlu LOD (palem & lampu jalan di kota tetap dapat LOD)
 const IMPORT_BATCH_LOD_RATIO = 0.22;
 
 const PandoraImportBatcher = {
     enabled: true,
     group: null,
-    files: new Map(),        // file -> { signature, chunks: [{ sphere, near: [InstancedMesh], far: [InstancedMesh] }] }
+    files: new Map(),        // file -> { signature, items, parts: [{ near: InstancedMesh, far: InstancedMesh|null }], cull }
     lodCache: new Map(),     // geometry.uuid -> geometri LOD (atau null bila tidak perlu/tidak bisa)
+    partCache: new Map(),    // file -> { parts (mesh digabung per material), maxDim }
     batchedItems: new Set(),
     checkTimer: 0,
     _box: new THREE.Box3(),
     _sphere: new THREE.Sphere(),
+    _dir: new THREE.Vector3(),
+    _pm: new THREE.Matrix4(),
+    _frustum: new THREE.Frustum(),
     _v: new THREE.Vector3(),
 
     container() {
@@ -36,10 +51,13 @@ const PandoraImportBatcher = {
         return this.group;
     },
 
+    // Objek terpilih (bisa banyak) tidak digabung, supaya bisa digeser tanpa menyusun ulang batch tiap frame
     selectedItem(list) {
         const importer = window.glbImporterInstance;
-        if (!importer || importer.selectedIndex < 0) return null;
-        return list[importer.selectedIndex] || null;
+        if (!importer) return null;
+        const set = new Set(importer.selection ? importer.selection : []);
+        if (importer.selectedIndex >= 0 && list[importer.selectedIndex]) set.add(list[importer.selectedIndex]);
+        return set.size ? set : null;
     },
 
     meshesOf(item) {
@@ -56,7 +74,7 @@ const PandoraImportBatcher = {
     },
 
     eligible(item, selected) {
-        if (!item || !item.root || !item.model || !item.file || item === selected) return false;
+        if (!item || !item.root || !item.model || !item.file || (selected && selected.has(item))) return false;
         if (!item.root.visible || !item.root.parent) return false;
         if (item.mixer || (item.gltfAnimations && item.gltfAnimations.length > 0)) return false;
         const meshes = this.meshesOf(item);
@@ -115,16 +133,14 @@ const PandoraImportBatcher = {
         return g;
     },
 
-    makeInstanced(geometry, mesh, items, meshIndex, sphere) {
+    // part: { geometry, material, castShadow, receiveShadow, meshIndex } (meshIndex = -1: geometri gabungan dalam ruang model)
+    makeInstanced(geometry, part, capacity) {
         const g = this.shareAttributes(geometry);
-        g.boundingSphere = sphere.clone();
-        const inst = new THREE.InstancedMesh(g, mesh.material, items.length);
-        for (let i = 0; i < items.length; i++) {
-            inst.setMatrixAt(i, this.meshesOf(items[i])[meshIndex].matrixWorld);
-        }
-        inst.instanceMatrix.needsUpdate = true;
-        inst.castShadow = mesh.castShadow;
-        inst.receiveShadow = mesh.receiveShadow;
+        const inst = new THREE.InstancedMesh(g, part.material, Math.max(1, capacity));
+        inst.count = 0;
+        inst.frustumCulled = false;   // salinan tersebar di seluruh map; jarak & LOD dipilah sendiri
+        inst.castShadow = part.castShadow;
+        inst.receiveShadow = part.receiveShadow;
         inst.matrixAutoUpdate = false;
         inst.userData.noPick = true;
         inst.userData.importBatch = true;
@@ -133,15 +149,16 @@ const PandoraImportBatcher = {
     },
 
     disposeFile(entry) {
-        entry.chunks.forEach((chunk) => {
-            chunk.near.concat(chunk.far).forEach((inst) => {
+        (entry.parts || []).forEach((p) => {
+            [p.near, p.far].forEach((inst) => {
+                if (!inst) return;
                 if (inst.parent) inst.parent.remove(inst);
                 // Hanya buffer matriks instance yang dilepas. geometry.dispose() TIDAK dipanggil: atributnya
                 // dipakai bersama objek asli, dan dispose akan menghapus buffer GPU milik objek asli juga.
                 inst.dispose();
             });
         });
-        entry.chunks = [];
+        entry.parts = [];
     },
 
     setHidden(item, hidden) {
@@ -151,40 +168,129 @@ const PandoraImportBatcher = {
         if (hidden) this.batchedItems.add(item); else this.batchedItems.delete(item);
     },
 
+    // Bagian gambar satu file: mesh bermaterial sama digabung (ruang model), mesh multi-material tetap sendiri
+    partsOf(file, item) {
+        if (this.partCache.has(file)) return this.partCache.get(file);
+        const meshes = this.meshesOf(item);
+        item.model.updateMatrixWorld(true);
+        const inv = new THREE.Matrix4().copy(item.model.matrixWorld).invert();
+        const groups = new Map(), parts = [];
+        meshes.forEach((mesh, meshIndex) => {
+            if (Array.isArray(mesh.material) || mesh.geometry.morphAttributes.position) {
+                parts.push({ geometry: mesh.geometry, material: mesh.material, castShadow: mesh.castShadow, receiveShadow: mesh.receiveShadow, meshIndex });
+                return;
+            }
+            const key = mesh.material.uuid;
+            if (!groups.has(key)) groups.set(key, { material: mesh.material, castShadow: false, receiveShadow: false, list: [] });
+            const gr = groups.get(key);
+            gr.castShadow = gr.castShadow || mesh.castShadow;
+            gr.receiveShadow = gr.receiveShadow || mesh.receiveShadow;
+            gr.list.push(mesh);
+        });
+        groups.forEach((gr) => {
+            if (gr.list.length === 1) {
+                const mesh = gr.list[0];
+                parts.push({ geometry: mesh.geometry, material: gr.material, castShadow: gr.castShadow, receiveShadow: gr.receiveShadow, meshIndex: meshes.indexOf(mesh) });
+                return;
+            }
+            parts.push({ geometry: this.mergeInModelSpace(gr.list, inv), material: gr.material, castShadow: gr.castShadow, receiveShadow: gr.receiveShadow, meshIndex: -1 });
+        });
+        const box = new THREE.Box3().setFromObject(item.model), size = box.getSize(new THREE.Vector3());
+        const result = { parts, maxDim: Math.max(size.x, size.y, size.z) };
+        this.partCache.set(file, result);
+        return result;
+    },
+
+    mergeInModelSpace(meshes, inv) {
+        const m4 = new THREE.Matrix4(), geos = meshes.map((mesh) => {
+            let g = mesh.geometry.clone();
+            for (const key in g.attributes) {
+                const a = g.attributes[key];
+                if (a.isInterleavedBufferAttribute || !(a.array instanceof Float32Array)) {
+                    // atribut terkuantisasi/interleaved (meshopt): baca lewat getX..getW yang sudah menormalkan nilai
+                    const get = [a.getX, a.getY, a.getZ, a.getW], arr = new Float32Array(a.count * a.itemSize);
+                    for (let i = 0; i < a.count; i++) for (let c = 0; c < a.itemSize; c++) arr[i * a.itemSize + c] = get[c].call(a, i);
+                    g.setAttribute(key, new THREE.BufferAttribute(arr, a.itemSize));
+                }
+            }
+            g.applyMatrix4(m4.multiplyMatrices(inv, mesh.matrixWorld));
+            return g;
+        });
+        const keys = ['position', 'normal', 'uv', 'color'].filter(k => geos.some(g => g.attributes[k]));
+        let vtx = 0, idx = 0;
+        geos.forEach((g) => { vtx += g.attributes.position.count; idx += g.index ? g.index.count : g.attributes.position.count; });
+        const out = new THREE.BufferGeometry(), arrays = {};
+        const sizes = { position: 3, normal: 3, uv: 2, color: 3 };
+        keys.forEach((k) => { arrays[k] = new Float32Array(vtx * sizes[k]); if (k === 'color') arrays[k].fill(1); });
+        const index = vtx > 65535 ? new Uint32Array(idx) : new Uint16Array(idx);
+        let vo = 0, io = 0;
+        geos.forEach((g) => {
+            const n = g.attributes.position.count;
+            keys.forEach((k) => {
+                const a = g.attributes[k];
+                if (!a) { if (k === 'normal') { g.computeVertexNormals(); arrays[k].set(g.attributes.normal.array.subarray(0, n * 3), vo * 3); } return; }
+                const sz = sizes[k];
+                for (let i = 0; i < n; i++) for (let c = 0; c < sz; c++) arrays[k][(vo + i) * sz + c] = c < a.itemSize ? a.array[i * a.itemSize + c] : 1;
+            });
+            if (g.index) for (let i = 0; i < g.index.count; i++) index[io++] = g.index.array[i] + vo;
+            else for (let i = 0; i < n; i++) index[io++] = vo + i;
+            vo += n;
+            g.dispose();
+        });
+        keys.forEach(k => out.setAttribute(k, new THREE.BufferAttribute(arrays[k], sizes[k])));
+        out.setIndex(new THREE.BufferAttribute(index, 1));
+        out.computeBoundingSphere();
+        return out;
+    },
+
     buildFile(file, items, entry) {
         this.disposeFile(entry);
         const container = this.container();
-        const byChunk = new Map();
-        items.forEach((item) => {
-            item.root.updateMatrixWorld(true);
-            const p = item.root.position;
-            const key = Math.floor(p.x / IMPORT_BATCH_CHUNK) + ',' + Math.floor(p.z / IMPORT_BATCH_CHUNK);
-            if (!byChunk.has(key)) byChunk.set(key, []);
-            byChunk.get(key).push(item);
-        });
+        const info = this.partsOf(file, items[0]);
         const template = this.meshesOf(items[0]);
-        byChunk.forEach((chunkItems) => {
-            // Semua clone punya susunan mesh yang sama dengan objek pertama
-            const valid = chunkItems.filter(it => this.meshesOf(it).length === template.length);
-            if (valid.length === 0) return;
-            this._box.makeEmpty();
-            valid.forEach(it => this._box.expandByObject(it.model));
-            const sphere = this._box.getBoundingSphere(new THREE.Sphere());
-            const chunk = { sphere, near: [], far: [] };
-            template.forEach((mesh, meshIndex) => {
-                const near = this.makeInstanced(mesh.geometry, mesh, valid, meshIndex, sphere);
-                container.add(near);
-                chunk.near.push(near);
-                const lod = Array.isArray(mesh.material) ? null : this.lodGeometry(mesh.geometry);
-                if (lod) {
-                    const far = this.makeInstanced(lod, mesh, valid, meshIndex, sphere);
-                    far.geometry.groups = [];
-                    far.visible = false;
-                    container.add(far);
-                    chunk.far.push(far);
+        entry.cull = importBatchCullDistance(info.maxDim);
+        entry.radius = info.maxDim / 2;
+        // Semua clone punya susunan mesh yang sama dengan objek pertama
+        entry.items = items.filter(it => this.meshesOf(it).length === template.length);
+        entry.items.forEach(it => it.root.updateMatrixWorld(true));
+        entry.parts = info.parts.map((part) => {
+            const near = this.makeInstanced(part.geometry, part, entry.items.length);
+            container.add(near);
+            const lod = Array.isArray(part.material) ? null : this.lodGeometry(part.geometry);
+            let far = null;
+            if (lod) {
+                far = this.makeInstanced(lod, part, entry.items.length);
+                far.geometry.groups = [];
+                container.add(far);
+            }
+            return { part, near, far };
+        });
+        entry.camKey = null;
+    },
+
+    // Pilah tiap salinan: penuh / ringan / tidak digambar, menurut jaraknya ke kamera
+    assign(entry, cam, frustum) {
+        const near = [], far = [], v = this._v, sph = this._sphere;
+        const hasFar = entry.parts.some(p => p.far);
+        entry.items.forEach((it) => {
+            v.setFromMatrixPosition(it.root.matrixWorld);
+            const d = Math.max(0, cam.distanceTo(v) - entry.radius);
+            if (d > entry.cull) return;
+            // di luar pandangan (dengan cadangan supaya tidak muncul tiba-tiba saat kamera berputar)
+            if (frustum && d > 40) { sph.center.copy(v); sph.radius = entry.radius * 1.15 + 6; if (!frustum.intersectsSphere(sph)) return; }
+            (hasFar && d > IMPORT_BATCH_LOD_DISTANCE ? far : near).push(it);
+        });
+        entry.parts.forEach(({ part, near: nm, far: fm }) => {
+            const write = (inst, list) => {
+                for (let i = 0; i < list.length; i++) {
+                    inst.setMatrixAt(i, part.meshIndex >= 0 ? this.meshesOf(list[i])[part.meshIndex].matrixWorld : list[i].model.matrixWorld);
                 }
-            });
-            entry.chunks.push(chunk);
+                inst.count = list.length;
+                inst.visible = list.length > 0;
+                inst.instanceMatrix.needsUpdate = true;
+            };
+            if (fm) { write(nm, near); write(fm, far); }
+            else write(nm, near.concat(far));
         });
     },
 
@@ -193,7 +299,7 @@ const PandoraImportBatcher = {
         const list = window.importedObjectsList;
         if (!this.enabled || !Array.isArray(list)) return;
 
-        // Susunan batch diperiksa beberapa kali per detik; LOD tiap frame
+        // Susunan batch diperiksa beberapa kali per detik
         this.checkTimer -= dt || 0;
         if (this.checkTimer <= 0) {
             this.checkTimer = 0.25;
@@ -202,20 +308,22 @@ const PandoraImportBatcher = {
 
         const cam = typeof camera !== 'undefined' ? camera.position : null;
         if (!cam) return;
+        // Pandangan kamera (diperbarui saat kamera berputar > ±4° atau bergeser)
+        camera.updateMatrixWorld();
+        const dir = camera.getWorldDirection(this._dir);
+        const turned = !this._lastDir || this._lastDir.dot(dir) < 0.9975 || Math.abs(this._lastFov - camera.fov) > 0.5;
+        if (turned) {
+            (this._lastDir = this._lastDir || new THREE.Vector3()).copy(dir);
+            this._lastFov = camera.fov;
+            this._frustum.setFromProjectionMatrix(this._pm.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+        }
         this.files.forEach((entry) => {
-            entry.chunks.forEach((chunk) => {
-                if (chunk.far.length === 0) return;
-                const dist = Math.max(0, cam.distanceTo(chunk.sphere.center) - chunk.sphere.radius);
-                const useFar = dist > IMPORT_BATCH_LOD_DISTANCE;
-                if (chunk.useFar === useFar) return;
-                chunk.useFar = useFar;
-                chunk.near.forEach((m, i) => {
-                    // Mesh tanpa LOD (kecil) tetap memakai versi penuh
-                    const hasFar = !!chunk.far[i];
-                    m.visible = !useFar || !hasFar;
-                    if (hasFar) chunk.far[i].visible = useFar;
-                });
-            });
+            if (!entry.items) return;
+            if (!turned && entry.camPos && entry.camKey === entry.signature && entry.camPos.distanceTo(cam) < IMPORT_BATCH_REASSIGN) return;
+            if (!turned) this._frustum.setFromProjectionMatrix(this._pm.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+            entry.camPos = (entry.camPos || new THREE.Vector3()).copy(cam);
+            entry.camKey = entry.signature;
+            this.assign(entry, cam, this._frustum);
         });
     },
 
@@ -234,7 +342,7 @@ const PandoraImportBatcher = {
             items.forEach(it => keep.add(it));
             let entry = this.files.get(file);
             if (!entry) {
-                entry = { signature: null, chunks: [], lodReady: false };
+                entry = { signature: null, parts: [], lodReady: false };
                 this.files.set(file, entry);
             }
             const sig = this.signature(items);
@@ -262,9 +370,11 @@ const PandoraImportBatcher = {
     },
 
     stats() {
-        let instanced = 0, instances = 0;
-        this.files.forEach(entry => entry.chunks.forEach(chunk => chunk.near.forEach((m) => { instanced++; instances += m.count; })));
-        return { files: this.files.size, drawCalls: instanced, instances, batchedObjects: this.batchedItems.size };
+        let drawCalls = 0, instances = 0;
+        this.files.forEach(entry => (entry.parts || []).forEach((p) => {
+            [p.near, p.far].forEach((m) => { if (m && m.visible && m.count) { drawCalls++; instances += m.count; } });
+        }));
+        return { files: this.files.size, drawCalls, instances, batchedObjects: this.batchedItems.size };
     }
 };
 window.PandoraImportBatcher = PandoraImportBatcher;

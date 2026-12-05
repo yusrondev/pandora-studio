@@ -229,10 +229,24 @@ const skyShader = {
             skyColor += sunCore * (sunTrans * sunTrans * 0.8 + sunTrans * 0.2);
             skyColor = mix(skyColor, discColor, disc * uSunIntensity * sunTrans * sunTrans * sunTrans);
 
-            gl_FragColor = vec4(skyColor, 1.0);
+            gl_FragColor = vec4(skyColor, 0.0); // alpha 0 = langit (masker mode tone)
         }
     `
 };
+
+// Langit & awan tidak ikut mode tone (tone-grade.js): langit menulis alpha 0, lalu awan, bulan, bintang,
+// dan aurora di-blend tanpa mengubah alpha. Pass tone memakai alpha sebagai masker (1 = dunia, 0 = langit).
+// Kanvas layar tidak punya kanal alpha, jadi tanpa tone tampilan tidak berubah.
+function keepSkyAlpha(mat, additive) {
+    mat.blending = THREE.CustomBlending;
+    mat.blendEquation = THREE.AddEquation;
+    mat.blendSrc = THREE.SrcAlphaFactor;
+    mat.blendDst = additive ? THREE.OneFactor : THREE.OneMinusSrcAlphaFactor;
+    mat.blendEquationAlpha = THREE.AddEquation;
+    mat.blendSrcAlpha = THREE.ZeroFactor;
+    mat.blendDstAlpha = THREE.OneFactor;
+    return mat;
+}
 
 const skyMat = new THREE.ShaderMaterial({
     uniforms: THREE.UniformsUtils.clone(skyShader.uniforms),
@@ -333,6 +347,7 @@ const volumetricCloudMat = new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false, // Penting agar tumpukan partikel transparan tidak glitch
 });
+keepSkyAlpha(volumetricCloudMat, false);
 
 volumetricCloudMat.uniforms.uPuffScale = { value: PandoraSettings.preset().cloudPuffScale || 1 };
 
@@ -515,6 +530,7 @@ const sunSpriteMat = new THREE.SpriteMaterial({
     fog: false, // Berada 500m jauhnya; tanpa ini kabut menelan bulan hingga pudar
     opacity: 0.95
 });
+keepSkyAlpha(sunSpriteMat, true);
 
 // Siang/sore: matahari digambar oleh shader langit; sprite ini dipakai untuk bulan saat malam
 const sunSprite = new THREE.Sprite(sunSpriteMat);
@@ -669,6 +685,7 @@ const starMat = new THREE.ShaderMaterial({
     depthWrite: false,
     depthTest: true
 });
+keepSkyAlpha(starMat, true);
 
 const starGroup = new THREE.Group();
 const starPoints = new THREE.Points(starGeo, starMat);
@@ -812,6 +829,7 @@ const auroraMat = new THREE.ShaderMaterial({
     blending: THREE.AdditiveBlending,
     depthWrite: false
 });
+keepSkyAlpha(auroraMat, true);
 
 // Kubah Langit Aurora Volumetrik (Radius 680 memeluk cakrawala secara penuh)
 const auroraGeo = new THREE.SphereGeometry(680, 96, 48, 0, Math.PI * 2, 0, Math.PI * 0.52);
@@ -903,6 +921,56 @@ skyPresets.reference = Object.assign({}, skyPresets.day, {
     sunIntensity: 1.9
 });
 
+// "Hutan sunyi" dari Terra Paint (kiblat kanvas kosong): langit pucat berkabut, matahari 42° hangat,
+// kabut eksponensial hijau kelabu yang menelan cakrawala tanah. Warna langit = hasil akhir referensi
+// (langit tidak ikut mode tone), kabut = warna kabut referensi [.27,.31,.27] (tone Terra hanya vignette).
+skyPresets.forest = Object.assign({}, skyPresets.day, {
+    topColor: 0x8fabbf,
+    midColor: 0xc0d2dd,
+    bottomColor: 0xd5d8dd,
+    fogColor: 0x454f45,
+    fogDensity: 0.0085,
+    sunColor: 0xffd69e,
+    // Dikalibrasi dari tangkapan layar Terra Paint (kamera & sudut sama): tanah kosong ±(129,130,122)
+    ambientColor: 0xa8b4c4,
+    ambientIntensity: 0.25,
+    hemiIntensity: 0.3,
+    sunIntensity: 1.1,
+    azimuth: 205,
+    elevation: 42,
+    cloudBase: 0xf4f1ea,
+    cloudShadow: 0x8d969c
+});
+
+// Preset Terra Paint lainnya (Siang, Senja berdebu, Pagi berkabut). Nilai diturunkan dari PRESETS Terra Paint:
+// tinggi/arah matahari, warna & kerapatan kabut, warna matahari dari rumus updateSun (lerp menurut tinggi matahari).
+// Intensitas = intensitas Terra x eksposur preset x 0.524 (faktor kalibrasi Hutan sunyi: 4.2 x 0.5 -> 1.1).
+// Warna langit & cahaya dikalibrasi dari tangkapan Terra Paint (kamera tegak lurus arah matahari, 3 m di atas kanvas kosong).
+skyPresets.terra_day = Object.assign({}, skyPresets.forest, {
+    topColor: 0xa2bbcb, midColor: 0xdae6eb, bottomColor: 0xefedec,
+    fogColor: 0x9fb1ce, fogDensity: 0.0022,
+    sunColor: 0xffe6cf, sunIntensity: 1.22,
+    ambientColor: 0xa8b4c4, ambientIntensity: 0.34, hemiIntensity: 0.4,
+    azimuth: 150, elevation: 30,
+    cloudBase: 0xf6f4ef, cloudShadow: 0x8f99a4
+});
+skyPresets.terra_dusk = Object.assign({}, skyPresets.forest, {
+    topColor: 0x93a7b1, midColor: 0xc5cdcd, bottomColor: 0xcbc1c0,
+    fogColor: 0x937d6f, fogDensity: 0.0075,
+    sunColor: 0xff8f55, sunIntensity: 1.3,
+    ambientColor: 0x9aa8b8, ambientIntensity: 0.14, hemiIntensity: 0.17,
+    azimuth: 255, elevation: 4.5,
+    cloudBase: 0xffc9a0, cloudShadow: 0x6e6470
+});
+skyPresets.terra_mist = Object.assign({}, skyPresets.forest, {
+    topColor: 0x9db4c2, midColor: 0xd4dee2, bottomColor: 0xe0dcdc,
+    fogColor: 0xbfa89a, fogDensity: 0.011,
+    sunColor: 0xff9863, sunIntensity: 1.3,
+    ambientColor: 0xb8b4b4, ambientIntensity: 0.26, hemiIntensity: 0.31,
+    azimuth: 95, elevation: 9,
+    cloudBase: 0xf2dcd0, cloudShadow: 0x9a8e8c
+});
+
 function applySkyPreset(presetKey) {
     const p = skyPresets[presetKey];
     if (!p) return;
@@ -911,13 +979,15 @@ function applySkyPreset(presetKey) {
     skyMat.uniforms.uMidColor.value.setHex(p.midColor);
     skyMat.uniforms.uBottomColor.value.setHex(p.bottomColor);
 
-    scene.fog = null;
+    // Kabut jarak hanya untuk preset yang memintanya (Hutan sunyi); preset lain tetap tanpa kabut
+    scene.fog = p.fogDensity ? new THREE.FogExp2(p.fogColor, p.fogDensity) : null;
     if (scene.background) {
         scene.background.setHex(p.bottomColor);
     }
 
     ambientLight.color.setHex(p.ambientColor);
     ambientLight.intensity = p.ambientIntensity;
+    if (typeof hemiLight !== 'undefined') hemiLight.intensity = p.hemiIntensity !== undefined ? p.hemiIntensity : 0.65;
     sunLight.color.setHex(p.sunColor);
     sunLight.intensity = p.sunIntensity;
 
@@ -958,6 +1028,8 @@ function applySkyPreset(presetKey) {
     if (typeof window.setWaterAtmospherePreset === 'function') {
         window.setWaterAtmospherePreset(presetKey);
     }
+    // Kait suasana Terra (debu melayang sudah dihapus; fungsi tetap dipanggil bila nanti dipakai lagi)
+    if (window.TerraPaint && TerraPaint.setAtmos) TerraPaint.setAtmos(presetKey);
 }
 
 window.applySkyPreset = applySkyPreset;
@@ -972,8 +1044,79 @@ const CLOUD_SHAPES = {
     altocumulus:   { label: 'Altokumulus (Sisik)',      coverage: 0.48, scale: 4.5, stretch: [1.0, 1.0], softness: 0.20, opacity: 0.85, warp: 0.15, absorb: 1.2, billow: 1.0, speed: 0.8, thickness: 0.08 },
     cirrus:        { label: 'Sirus (Tipis Tinggi)',     coverage: 0.45, scale: 0.8, stretch: [4.5, 0.6], softness: 0.60, opacity: 0.32, warp: 0.65, absorb: 0.3, billow: 0.0, speed: 1.6, thickness: 0.04 },
     overcast:      { label: 'Mendung',                  coverage: 1.15, scale: 1.2, stretch: [1.3, 1.0], softness: 0.60, opacity: 1.0,  warp: 0.30, absorb: 2.6, billow: 0.5, speed: 0.9, thickness: 0.45 },
-    none:          { label: 'Tanpa Awan',               coverage: 0.0,  scale: 1.4, stretch: [1.0, 1.0], softness: 0.22, opacity: 0.0,  warp: 0.35, absorb: 2.0, billow: 1.0, speed: 1.0, thickness: 0.40 }
+    none:          { label: 'Tanpa Awan',               coverage: 0.0,  scale: 1.4, stretch: [1.0, 1.0], softness: 0.22, opacity: 0.0,  warp: 0.35, absorb: 2.0, billow: 1.0, speed: 1.0, thickness: 0.40 },
+    // Awan baru dari Terra Paint: satu lapisan bertekstur tinggi di atas kamera (awan shader langit dimatikan)
+    terra:         { label: 'Awan Terra (Baru)',        coverage: 0.0,  scale: 1.4, stretch: [1.0, 1.0], softness: 0.22, opacity: 0.0,  warp: 0.35, absorb: 2.0, billow: 1.0, speed: 1.0, thickness: 0.40, terra: 0.55 }
 };
+
+// ==========================================
+// AWAN TERRA: port awan Terra Paint. Tekstur noise kecil yang bisa diulang (r = bentuk, g = detail,
+// b = sebaran besar) mengerjakan semuanya: 3 fetch + 1 untuk cahaya, nyaris tanpa biaya.
+// Bidang awan aslinya di y = 480 m; di sini titiknya dihitung analitik dari arah pandang (perpotongan
+// sinar-bidang) dan digambar pada setengah bola di dalam kubah langit, jadi bentuk & jaraknya identik
+// tanpa melewati far plane kamera, dan bukit di depan tetap menutupinya.
+// ==========================================
+const TERRA_CLOUD_T = (() => {
+    const N = 256, d = new Uint8Array(N * N * 4), hs = (x, y, s) => { const h = Math.sin(x * 127.1 + y * 311.7 + s * 74.7) * 43758.5453; return h - Math.floor(h); };
+    const vn = (x, y, P, s) => { const xi = Math.floor(x), yi = Math.floor(y), fx = x - xi, fy = y - yi, ux = fx * fx * (3 - 2 * fx), uy = fy * fy * (3 - 2 * fy), a = hs(xi % P, yi % P, s), b = hs((xi + 1) % P, yi % P, s), c = hs(xi % P, (yi + 1) % P, s), e = hs((xi + 1) % P, (yi + 1) % P, s); return a + (b - a) * ux + (c - a) * uy + (a - b - c + e) * ux * uy; };
+    const fbm = (u, v, o0, oc, s) => { let t = 0, w = 0.5, ws = 0; for (let o = 0; o < oc; o++) { const P = o0 << o; t += vn(u * P, v * P, P, s + o) * w; ws += w; w *= 0.5; } return t / ws; };
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+        const u = x / N, v = y / N, o = (y * N + x) * 4;
+        const b = fbm(u, v, 4, 5, 1), bil = 1 - Math.abs(fbm(u + 0.31, v + 0.17, 8, 4, 9) * 2 - 1);
+        d[o] = Math.min(255, Math.max(0, (b * 0.75 + bil * 0.35 - 0.05) * 255)); d[o + 1] = fbm(u, v, 16, 4, 21) * 255; d[o + 2] = fbm(u, v, 2, 3, 33) * 255; d[o + 3] = 255;
+    }
+    const t = new THREE.DataTexture(d, N, N, THREE.RGBAFormat); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.needsUpdate = true; return t;
+})();
+const terraCloudMat = keepSkyAlpha(new THREE.ShaderMaterial({
+    uniforms: {
+        uCT: { value: TERRA_CLOUD_T }, uTime: { value: 0 }, uSunDir: { value: new THREE.Vector3(0, 1, 0) },
+        uSunCol: { value: new THREE.Color() }, uAmb: { value: new THREE.Color() }, uCov: { value: 0.55 }, uExpo: { value: 0.5 }
+    },
+    transparent: true, depthWrite: false, fog: false, toneMapped: false, side: THREE.BackSide,
+    vertexShader: 'varying vec3 vW; void main(){ vec4 w = modelMatrix*vec4(position,1.); vW = w.xyz; gl_Position = projectionMatrix*viewMatrix*w; }',
+    fragmentShader: `uniform sampler2D uCT; uniform float uTime; uniform vec3 uSunDir; uniform vec3 uSunCol; uniform vec3 uAmb; uniform float uCov; uniform float uExpo; varying vec3 vW;
+    float dens(vec2 p, float det){ float c = texture2D(uCT, p*.21 + vec2(.13,.71)).b; float b = texture2D(uCT, p).r - det*.22;
+     float th = 1. - uCov*(.62 + c*.7); return smoothstep(th, th + .22, b); }
+    vec3 rrtOdt(vec3 v){ vec3 a = v*(v + .0245786) - .000090537; vec3 b = v*(.983729*v + .4329510) + .238081; return a/b; }
+    vec3 aces(vec3 c){ // ACES filmic three.js dengan eksposur Terra Paint (bukan eksposur renderer Pandora)
+     const mat3 I = mat3(vec3(.59719,.07600,.02840), vec3(.35458,.90834,.13383), vec3(.04823,.01566,.83777));
+     const mat3 O = mat3(vec3(1.60475,-.10208,-.00327), vec3(-.53108,1.10813,-.07276), vec3(-.07367,-.00605,1.07602));
+     c *= uExpo/.6; c = I*c; c = rrtOdt(c); c = O*c; return clamp(c, 0., 1.); }
+    vec3 toSRGB(vec3 c){ return mix(c*12.92, pow(c, vec3(.41666))*1.055 - .055, step(.0031308, c)); }
+    void main(){
+     vec3 V = normalize(vW - cameraPosition);
+     if(V.y < .012) discard;
+     vec3 W = cameraPosition + V*((480. - cameraPosition.y)/V.y);
+     vec2 wind = vec2(uTime*.0022, uTime*.0009), p = W.xz/1500. + wind;
+     float det = texture2D(uCT, p*5.3 + wind*2.1 + .37).g, d = dens(p, det);
+     if(d < .004) discard;
+     vec2 so = normalize(uSunDir.xz + 1e-4)*.018*(1. - .6*clamp(uSunDir.y, 0., 1.));
+     float d2 = dens(p + so, det);
+     float lit = clamp(1. - d2*.8 + (d - d2)*.7, 0., 1.);
+     float mu = max(dot(V, normalize(uSunDir)), 0.);
+     vec3 col = mix(uAmb*.9 + uSunCol*.18, uAmb*.6 + uSunCol*1.05, lit) * mix(1., .78, d*d2) + uSunCol*pow(mu, 10.)*(1. - d)*1.6;
+     float hd = length(W.xz - cameraPosition.xz), fade = smoothstep(.015, .16, V.y)*(1. - smoothstep(2200., 3500., hd));
+     gl_FragColor = vec4(toSRGB(aces(col)), sqrt(d)*fade*.97);
+    }`
+}));
+const terraCloudMesh = new THREE.Mesh(new THREE.SphereGeometry(500, 48, 16, 0, Math.PI * 2, 0, Math.PI * 0.5), terraCloudMat);
+terraCloudMesh.frustumCulled = false; terraCloudMesh.renderOrder = -1; terraCloudMesh.visible = false;
+scene.add(terraCloudMesh);
+const TERRA_COL = new THREE.Color(), TERRA_FOG = new THREE.Color(), TERRA_SKYTINT = new THREE.Color(0.55, 0.62, 0.75);
+// Cahaya awan mengikuti warna & kuat matahari dan warna kabut/langit preset (cloudCol Terra Paint).
+// Intensitas matahari Pandora dipetakan ke skala Terra (preset Hutan sunyi: 1.1 di sini = 4.2 di Terra).
+function updateTerraClouds(dt) {
+    const u = terraCloudMat.uniforms;
+    u.uTime.value += dt || 0;
+    terraCloudMesh.position.copy(camera.position);
+    const sd = typeof getSunDirection === 'function' ? getSunDirection(u.uSunDir.value) : u.uSunDir.value.copy(sunLight.position).normalize();
+    const elev = THREE.MathUtils.radToDeg(Math.asin(Math.max(-1, Math.min(1, sd.y))));
+    const ss = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+    const k = Math.max(0.12, ss(-4, 12, elev));
+    u.uSunCol.value.copy(sunLight.color).multiplyScalar(sunLight.intensity * (4.2 / 1.1) * 0.3 * Math.pow(0.5, -1.6) * PandoraClouds.nightDim);
+    TERRA_FOG.copy(scene.fog ? scene.fog.color : skyMat.uniforms.uBottomColor.value).convertSRGBToLinear();
+    u.uAmb.value.copy(TERRA_FOG).multiplyScalar(1.1 * k + 0.05).lerp(TERRA_COL.copy(TERRA_SKYTINT).multiplyScalar(k), 0.4);
+}
 
 const PandoraClouds = {
     shape: 'cumulus',
@@ -985,7 +1128,9 @@ const PandoraClouds = {
     target() {
         const base = CLOUD_SHAPES[this.shape] || CLOUD_SHAPES.cumulus;
         const t = Object.assign({}, base);
-        if (this.shape !== 'none') t.coverage = Math.max(0, Math.min(1.2, base.coverage + this.coverageBias));
+        if (this.shape !== 'none' && this.shape !== 'terra') t.coverage = Math.max(0, Math.min(1.2, base.coverage + this.coverageBias));
+        // Awan Terra: tutupan bawaan 55% (seperti Terra Paint), slider Tutupan menggeser dari situ
+        t.terra = base.terra ? Math.max(0, Math.min(1, base.terra + this.coverageBias)) : 0;
         return t;
     },
 
@@ -1012,6 +1157,9 @@ const PandoraClouds = {
         u.uCloudAbsorb.value = c.absorb;
         u.uCloudBillow.value = c.billow;
         u.uCloudThickness.value = c.thickness;
+        const tc = c.terra || 0;
+        terraCloudMat.uniforms.uCov.value = tc;
+        terraCloudMesh.visible = tc > 0.01;
     },
 
     update(dt) {
@@ -1019,9 +1167,10 @@ const PandoraClouds = {
         const t = this.target();
         const k = Math.min(1, (dt || 0) * 1.8);
         const c = this.current;
-        ['coverage', 'scale', 'softness', 'opacity', 'warp', 'absorb', 'billow', 'speed', 'thickness'].forEach((key) => { c[key] += (t[key] - c[key]) * k; });
+        ['coverage', 'scale', 'softness', 'opacity', 'warp', 'absorb', 'billow', 'speed', 'thickness', 'terra'].forEach((key) => { c[key] = (c[key] || 0) + ((t[key] || 0) - (c[key] || 0)) * k; });
         c.stretch = [c.stretch[0] + (t.stretch[0] - c.stretch[0]) * k, c.stretch[1] + (t.stretch[1] - c.stretch[1]) * k];
         this.apply();
+        if (terraCloudMesh.visible) updateTerraClouds(dt);
         // Awan bergerak searah angin; slider angin mempercepat
         const windSlider = document.getElementById('slider-wind-speed');
         const wind = windSlider ? (parseFloat(windSlider.value) || 1) : 1;

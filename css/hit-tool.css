@@ -769,3 +769,16 @@ body.hit-tool-body {
 .ht-lib-thumb.failed { color: #8e3232; }
 
 @keyframes ht-thumb-pulse { 50% { opacity: 0.3; } }
+
+/* Jubah kain: kanvas lukis + alat */
+.ht-cape-tools { display: flex; gap: 4px; align-items: center; margin-bottom: 6px; flex-wrap: wrap; }
+.ht-cape-tools .ht-btn { flex: 1; font-size: 10.5px; padding: 0 4px; }
+.ht-cape-tools .ht-gizmo-btn { flex: 1; border-radius: 3px; }
+.ht-cape-tools input[type=color] { width: 34px; height: 24px; padding: 0; border: 1px solid #3f3f46; background: none; }
+.ht-cape-canvas {
+    display: block; width: 100%; aspect-ratio: 256 / 320; cursor: crosshair; touch-action: none;
+    border: 1px solid #3f3f46; border-radius: 4px;
+    background: repeating-conic-gradient(#2a2a2a 0% 25%, #3a3a3a 0% 50%) 0 0 / 16px 16px;
+}
+.ht-cape-slider { margin-bottom: 4px; }
+.ht-cape-slider input { width: 100%; }

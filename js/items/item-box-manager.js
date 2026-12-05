@@ -247,7 +247,7 @@ class ItemBoxManager {
         const btnToggle = document.getElementById('btn-toggle-itembox-spawner');
         const txtToggle = document.getElementById('txt-itembox-spawner-toggle');
         if (btnToggle) btnToggle.classList.toggle('active', window.isItemBoxSpawnerActive);
-        if (txtToggle) txtToggle.innerText = window.isItemBoxSpawnerActive ? 'Mode Spawner Aktif (Klik Tanah)' : 'Aktifkan Mode Spawner (Klik Tanah)';
+        if (txtToggle) txtToggle.innerText = window.isItemBoxSpawnerActive ? 'Mode Letakkan Aktif' : 'Mode Letakkan';
     }
 
     deleteItemBox(box) {

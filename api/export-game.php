@@ -464,13 +464,13 @@ $hasAttachments = true;
 
 // --- Engine: hanya file gameplay ---
 $gameScripts = [
-    'js/core/asset-cache.js', 'js/core/random.js', 'js/core/game-settings.js', 'js/core/scene.js', 'js/core/ktx2-support.js', 'js/core/cinematic-shared.js', 'js/core/cinematic-player.js', 'js/core/imported-objects.js', 'js/core/imported-batcher.js', 'js/core/boss-kill-cam.js', 'js/core/post-fx.js', 'js/runtime/game-shim.js',
-    'js/environment/sky.js', 'js/terrain/terrain.js', 'js/water/water-manager.js', 'js/environment/fog-manager.js', 'js/environment/weather.js',
+    'js/core/asset-cache.js', 'js/core/random.js', 'js/core/game-settings.js', 'js/core/scene.js', 'js/core/ktx2-support.js', 'js/core/cinematic-shared.js', 'js/core/cinematic-player.js', 'js/core/imported-objects.js', 'js/core/imported-batcher.js', 'js/city-kit/city-kit-runtime.js', 'js/china-kit/china-kit-runtime.js', 'js/core/boss-kill-cam.js', 'js/core/post-fx.js', 'js/core/tone-grade.js', 'js/runtime/game-shim.js',
+    'js/environment/sky.js', 'js/terrain/terrain.js', 'js/terrain/terra-paint.js', 'js/water/water-manager.js', 'js/environment/fog-manager.js', 'js/environment/weather.js',
     'js/trees/foliage-materials.js', 'js/trees/falling-leaves.js', 'js/trees/tree-generators.js', 'js/trees/reference-conifer.js', 'js/grass/grass.js',
-    'js/rocks/rock-manager.js', 'js/terrain/terrain-shapes.js', 'js/flowers/flower-manager.js', 'js/ferns/fern-manager.js', 'js/bushes/bush-manager.js',
+    'js/rocks/rock-manager.js', 'js/terrain/terrain-shapes.js', 'js/roads/road-network.js', 'js/flowers/flower-manager.js', 'js/ferns/fern-manager.js', 'js/bushes/bush-manager.js',
     'js/butterflies/butterfly-manager.js', 'js/trees/tree-manager.js', 'js/character/play-state.js', 'js/environment/sun.js',
     'js/character/fox-sound.js', 'js/character/fox-species.js', 'js/character/fox-materials.js',
-    'js/character/attachment-system.js', 'js/character/hitbox-system.js', 'js/character/fox-model.js',
+    'js/character/cloth-fabric.js', 'js/character/cloth-cape.js', 'js/character/attachment-system.js', 'js/character/hitbox-system.js', 'js/character/fox-model.js',
     'js/character/fox-stats.js', 'js/character/fox-physics.js', 'js/character/fox-spawner.js',
     'js/items/plasma-weapon.js', 'js/items/item-box-manager.js', 'js/items/item-system.js', 'js/character/fox-ai.js',
     'js/character/combat-hud.js', 'js/character/hit-feedback.js', 'js/character/soul-absorb.js', 'js/character/mobile-controls.js', 'js/character/player-spawn.js',

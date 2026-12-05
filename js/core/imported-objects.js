@@ -49,10 +49,26 @@ const PandoraImportedObjects = {
                     ? await PandoraAssetCache.getAssetBuffer(file)
                     : await (await fetch(file)).arrayBuffer();
                 const gltf = await new Promise((resolve, reject) => this.getLoader().parse(buffer, '', resolve, reject));
+                // Aset City Kit: pasang kembali shader, goyangan angin, dan nyala malam asli artifact
+                if (window.PandoraCityRuntime) PandoraCityRuntime.prepare(gltf.scene);
+                // Aset China Kit: tekstur prosedural yang sama dipakai bersama antar aset
+                if (window.PandoraChinaRuntime) PandoraChinaRuntime.prepare(gltf.scene);
                 return { scene: gltf.scene, animations: gltf.animations || [] };
             })());
         }
         return this.models.get(file);
+    },
+
+    // Penanda dari extras glTF (userData): pandoraRealScale = skala meter asli, pandoraNoCollision = dekal datar
+    assetFlags(model) {
+        const flags = { realScale: false, noCollision: false };
+        if (!model) return flags;
+        model.traverse((o) => {
+            const u = o.userData || {};
+            if (u.pandoraRealScale) flags.realScale = true;
+            if (u.pandoraNoCollision) flags.noCollision = true;
+        });
+        return flags;
     },
 
     // Rekaman objek yang dipakai fisika, AI, dan panel importer. Titik pivot di tengah bawah model.
@@ -159,6 +175,8 @@ const PandoraImportedObjects = {
         const importer = window.glbImporterInstance;
         if (importer && importer.renderUI) {
             importer.selectedIndex = -1;
+            if (importer.selection) importer.selection.clear();
+            if (importer.updateHelpers) importer.updateHelpers();
             if (importer.transformControl) importer.transformControl.detach();
             importer.renderUI();
         }

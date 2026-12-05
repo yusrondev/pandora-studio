@@ -8,8 +8,12 @@
      daun, batu, dan tubuh karakter/musuh (bahu, kepala).
    Semua akumulasi naik/turun bertahap, kecuali saat stage dimuat (langsung sesuai cuaca stage).
    ========================================================= */
-const WEATHER_RAIN_BOX = 38;        // Lebar kotak hujan di sekitar kamera (m)
-const WEATHER_RAIN_HEIGHT = 22;
+const WEATHER_RAIN_BOX = 44;        // Lebar kotak hujan lapis tengah di sekitar kamera (m)
+const WEATHER_RAIN_HEIGHT = 24;
+const WEATHER_RAIN_NEAR_BOX = 12;   // Lapis dekat: butir besar di sekitar bahu
+const WEATHER_RAIN_NEAR_HEIGHT = 9;
+const WEATHER_OCC_SIZE = 56;        // Luas peta oklusi hujan (m), dirender dari atas saat kamera bergeser
+const WEATHER_OCC_LAYER = 7;
 const WEATHER_SNOW_BOX = 30;
 const WEATHER_SNOW_HEIGHT = 16;
 const WEATHER_SPLASH_COUNT = 260;
@@ -31,33 +35,72 @@ const WEATHER_RATES = {             // Per detik: naik / turun
     overcast: [0.5, 0.35]
 };
 
+// Peta oklusi hujan (kedalaman dilihat dari atas): butir berhenti dan memercik di permukaan pertama
+// yang ditabrak (atap, batu, jembatan, tanah); tanah di bawah atap tetap kering (dipakai shader tanah juga).
+const WEATHER_OCC_GLSL = `
+    uniform sampler2D uRainOcc;
+    uniform vec3 uRainOccOrigin;   // x,z pusat peta; y = tinggi bidang dekat kamera atas
+    uniform float uRainOccSize;
+    uniform float uRainOccRange;
+    float rainOccUnpack(vec4 v) {
+        return dot(v, vec4(1.0 / (256.0 * 256.0 * 256.0), 1.0 / (256.0 * 256.0), 1.0 / 256.0, 1.0)) * (255.0 / 256.0);
+    }
+    float rainOccHeight(vec2 xz) {
+        vec2 uv = vec2((xz.x - uRainOccOrigin.x) / uRainOccSize + 0.5, (uRainOccOrigin.z - xz.y) / uRainOccSize + 0.5);
+        if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) return -1e5;
+        float d = rainOccUnpack(texture2D(uRainOcc, uv));
+        if (d > 0.999) return -1e5;
+        return uRainOccOrigin.y - d * uRainOccRange;
+    }
+`;
+
+// Butir hujan = pita tipis menghadap kamera sepanjang arah jatuh selama waktu eksposur (motion blur).
+// Lebar fisik ~1.5 mm; bila lebih kecil dari 1 piksel, pita dilebarkan ke ukuran piksel dan alfanya
+// dikurangi sebanding (energi tetap), jadi butir jauh tampak halus, bukan garis bergerigi.
 const WEATHER_RAIN_VERTEX = `
-    uniform float uTime, uAmount, uBox, uHeight, uSpeedScale;
+    uniform float uTime, uAmount, uBox, uHeight, uSpeedScale, uWidth, uExposure, uPixelScale, uFar;
     uniform vec3 uCenter;
     uniform vec2 uWind;
-    attribute vec4 aSeed;   // x,z acak di kotak, fase jatuh, variasi
-    attribute float aEnd;   // 0 kepala butir, 1 ekor
+    attribute vec4 aSeed;     // x,z acak di kotak, fase jatuh, variasi (juga ambang intensitas)
+    attribute vec2 aCorner;   // x: sisi -1/1, y: 0 kepala / 1 ekor
     varying float vAlpha;
-    varying float vEnd;
+    varying vec2 vCorner;
+    #ifdef RAIN_OCC
+    ${WEATHER_OCC_GLSL}
+    #endif
     void main() {
-        vEnd = aEnd;
-        // Hanya sebagian butir aktif sesuai intensitas
-        if (aSeed.w > uAmount) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vAlpha = 0.0; return; }
-        float speed = (11.0 + aSeed.w * 5.0) * uSpeedScale;
+        vCorner = aCorner;
+        vAlpha = 0.0;
+        if (aSeed.w > uAmount) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+        float h2 = fract(aSeed.x * 13.37 + aSeed.y * 7.1);
+        float speed = (7.5 + h2 * 2.8 + aSeed.w * 1.2) * uSpeedScale;   // kecepatan terminal 7.5-11 m/s
         float fall = mod(aSeed.z * uHeight + uTime * speed, uHeight);
         vec3 p;
         // Grid dunia yang membungkus kamera: butir tetap di tempatnya walau kamera bergerak
         p.x = uCenter.x + (fract((aSeed.x * uBox - uCenter.x) / uBox) - 0.5) * uBox;
         p.z = uCenter.z + (fract((aSeed.y * uBox - uCenter.z) / uBox) - 0.5) * uBox;
-        p.y = uCenter.y + uHeight * 0.55 - fall;
-        float t = fall / speed;
-        p.xz += uWind * t;
-        vec3 dir = normalize(vec3(uWind.x, -speed, uWind.y));
-        // Panjang garis = jarak tempuh selama ~1/40 detik (motion blur kamera)
-        p += dir * (speed * 0.045) * aEnd;
-        vec4 mv = modelViewMatrix * vec4(p, 1.0);
-        float dist = -mv.z;
-        vAlpha = smoothstep(0.6, 2.5, dist) * (1.0 - smoothstep(uBox * 0.35, uBox * 0.5, dist));
+        p.y = uCenter.y + uHeight * 0.62 - fall;
+        // Embusan angin bervariasi menurut tempat & waktu (tirai hujan tampak bergelombang)
+        float gust = 0.8 + 0.35 * sin(uTime * 1.1 + p.x * 0.09 + p.z * 0.05) + 0.15 * sin(uTime * 2.9 + p.z * 0.21);
+        vec2 wind = uWind * gust;
+        p.xz += wind * (fall / speed);
+        vec3 vel = vec3(wind.x, -speed, wind.y);
+        #ifdef RAIN_OCC
+            if (p.y < rainOccHeight(p.xz)) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+        #endif
+        vec3 tail = p - vel * uExposure * (0.85 + h2 * 0.3);
+        vec4 a = modelViewMatrix * vec4(p, 1.0);
+        vec4 b = modelViewMatrix * vec4(tail, 1.0);
+        vec4 mv = mix(a, b, aCorner.y);
+        float dist = max(-mv.z, 0.05);
+        vec2 d = b.xy / max(-b.z, 0.05) - a.xy / max(-a.z, 0.05);
+        vec2 dirV = length(d) > 1e-6 ? normalize(d) : vec2(0.0, 1.0);
+        vec2 side = vec2(-dirV.y, dirV.x);
+        float pix = dist / uPixelScale;                  // meter per piksel pada kedalaman ini
+        float w = max(uWidth, pix * 1.15);
+        mv.xy += side * w * 0.5 * aCorner.x;
+        float hd = length(p.xz - uCenter.xz);
+        vAlpha = (uWidth / w) * smoothstep(0.35, 1.3, dist) * (1.0 - smoothstep(uFar * 0.7, uFar, hd));
         gl_Position = projectionMatrix * mv;
     }
 `;
@@ -65,9 +108,159 @@ const WEATHER_RAIN_FRAGMENT = `
     uniform vec3 uColor;
     uniform float uOpacity;
     varying float vAlpha;
-    varying float vEnd;
+    varying vec2 vCorner;
     void main() {
-        gl_FragColor = vec4(uColor, vAlpha * uOpacity * mix(0.35, 1.0, vEnd));
+        float across = 1.0 - vCorner.x * vCorner.x;
+        float along = smoothstep(0.0, 0.18, vCorner.y) * (1.0 - smoothstep(0.55, 1.0, vCorner.y));
+        float a = across * along * mix(1.0, 0.55, vCorner.y) * vAlpha * uOpacity;
+        if (a < 0.003) discard;
+        gl_FragColor = vec4(uColor, a);
+    }
+`;
+
+// Tirai hujan jauh: silinder di sekeliling kamera berisi garis hujan bergerak + kabut kelabu.
+// Memberi kedalaman berlapis & jarak pandang yang turun saat hujan deras (1 draw call per lapis).
+const WEATHER_CURTAIN_VERTEX = `
+    varying vec3 vWorld;
+    void main() {
+        vec4 w = modelMatrix * vec4(position, 1.0);
+        vWorld = w.xyz;
+        gl_Position = projectionMatrix * viewMatrix * w;
+    }
+`;
+const WEATHER_CURTAIN_FRAGMENT = `
+    uniform float uTime, uAmount, uRadius, uHaze, uStreak;
+    uniform vec3 uColor, uCenter;
+    uniform vec2 uWind;
+    varying vec3 vWorld;
+    float h1(float n) { return fract(sin(n * 127.1) * 43758.5453); }
+    void main() {
+        vec3 r = vWorld - uCenter;
+        float ang = atan(r.z, r.x);
+        float y = vWorld.y;
+        vec2 tang = normalize(vec2(-r.z, r.x) + 1e-4);
+        float u = ang * uRadius / 0.12 + y * dot(uWind, tang) / 9.0 / 0.12;
+        float col = floor(u);
+        float hc = h1(col), hc2 = h1(col + 17.3);
+        float v = (y + uTime * (9.0 + hc * 3.0)) / (1.6 + hc2 * 2.0) + hc * 10.0;
+        float seg = fract(v);
+        float line = (1.0 - abs(fract(u) - 0.5) * 2.0) * smoothstep(0.0, 0.08, seg) * (1.0 - smoothstep(0.12, 0.5, seg));
+        line *= step(1.0 - uAmount * 0.7, hc2);
+        float vfade = smoothstep(uCenter.y - 14.0, uCenter.y - 6.0, y) * (1.0 - smoothstep(uCenter.y + 8.0, uCenter.y + 26.0, y));
+        float a = (uHaze + line * uStreak) * vfade;
+        gl_FragColor = vec4(uColor, clamp(a, 0.0, 1.0));
+    }
+`;
+
+// Percikan GPU: tiap partikel muncul berulang di lokasi acak sekitar kamera, menempel di permukaan
+// pertama (peta oklusi: tanah, atap, batu, jembatan), lalu memercikkan mahkota tetes kecil + cincin.
+const WEATHER_GSPLASH_VERTEX = `
+    uniform float uTime, uAmount, uBox, uSize;
+    uniform vec3 uCenter;
+    attribute vec4 aSeed;
+    attribute vec2 aCorner;   // x -1..1, y 0..1
+    varying vec2 vUv;
+    varying float vAge;
+    varying float vFade;
+    varying float vSeed;
+    varying float vFar;
+    ${WEATHER_OCC_GLSL}
+    vec2 hash22(vec2 p) {
+        vec3 a = fract(vec3(p.xyx) * vec3(123.34, 234.34, 345.65));
+        a += dot(a, a + 34.45);
+        return fract(vec2(a.x * a.y, a.y * a.z));
+    }
+    void hide() { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); }
+    void main() {
+        vUv = aCorner; vAge = 1.0; vFade = 0.0; vSeed = 0.0;
+        // 45% instans = lapis dekat (sekitar kaki, 0..9 m); sisanya lapis jauh tersebar acak di depan kamera (6..35 m)
+        float far = step(0.45, aSeed.z);
+        vFar = far;
+        // Tiap instans berulang dengan periode acak; percikan hidup ~0.15 s lalu menunggu siklus berikut
+        float period = mix(0.3, 0.75, fract(aSeed.z * 7.13));
+        float cyc = uTime / period + aSeed.w * 9.7;
+        float id = floor(cyc);
+        float life = 0.17 + fract(aSeed.x * 5.3) * 0.08;
+        float age = fract(cyc) * period / life;
+        if (aSeed.w > uAmount || age > 1.0) { hide(); return; }
+        vec2 h1 = hash22(aSeed.xy * 91.7 + vec2(id * 0.6180339, id * 0.3819));
+        vec2 h2 = hash22(aSeed.yx * 47.3 + vec2(id * 1.37, id * 0.71));
+        if (h2.x > 0.85) { hide(); return; }
+        // Titik jatuh tetap di dunia: dasar kotak dikunci ke grid (tidak bergeser bersama kamera)
+        vec3 fwd = -vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2]);
+        vec2 f2 = normalize(fwd.xz + vec2(1e-4, 0.0));
+        float box = mix(uBox, uBox * 3.4, far);
+        float grid = mix(6.0, 14.0, far);
+        vec2 anchor = uCenter.xz + f2 * far * box * 0.36;
+        vec2 base = floor(anchor / grid + 0.5) * grid;
+        vec2 xz = base + (h1 - 0.5) * box;
+        float y = rainOccHeight(xz);
+        if (y < uCenter.y - 40.0) { hide(); return; }
+        float dist = length(xz - uCenter.xz);
+        // Pertukaran halus antar lapis + pudar di tepi kotak
+        float fade = far > 0.5
+            ? smoothstep(6.0, 9.5, dist) * (1.0 - smoothstep(box * 0.36, box * 0.5, length(xz - anchor)))
+            : 1.0 - smoothstep(7.0, 9.5, dist);
+        // Ukuran: dekat 0.13..0.3 m; jauh membesar dengan jarak supaya tetap terbaca beberapa piksel
+        float s = uSize * (0.55 + h2.y * 0.7) * mix(1.0, max(1.0, dist * 0.06), far);
+        vec3 right = normalize(vec3(viewMatrix[0][0], 0.0, viewMatrix[2][0]) + vec3(1e-5, 0.0, 0.0));
+        vec3 wp = vec3(xz.x, y + 0.01, xz.y) + right * aCorner.x * s + vec3(0.0, aCorner.y * s * 1.15, 0.0);
+        vec4 mv = viewMatrix * vec4(wp, 1.0);
+        vAge = age;
+        vSeed = h1.x * 13.7 + h2.y * 7.1;
+        vFade = fade * smoothstep(0.5, 1.4, -mv.z) * (0.55 + fract(h2.y * 3.7) * 0.45);
+        gl_Position = projectionMatrix * mv;
+    }
+`;
+const WEATHER_GSPLASH_FRAGMENT = `
+    uniform vec3 uColor;
+    varying vec2 vUv;
+    varying float vAge;
+    varying float vFade;
+    varying float vSeed;
+    varying float vFar;
+    float h1(float n) { return fract(sin(n * 127.1 + vSeed * 311.7) * 43758.5453); }
+    float segDist(vec2 p, vec2 a, vec2 b) {
+        vec2 pa = p - a, ba = b - a;
+        float t = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-5), 0.0, 1.0);
+        return length(pa - ba * t);
+    }
+    void main() {
+        vec2 p = vec2(vUv.x, vUv.y * 1.15);     // satuan sama di x dan y (1 = ukuran percikan)
+        float t = vAge;
+        float a = 0.0;
+        // 1. Kilatan tumbukan: tetes pecah jadi cakram pipih terang di permukaan
+        float flash = exp(-dot(p * vec2(1.0, 4.0), p * vec2(1.0, 4.0)) * 5.0) * (1.0 - smoothstep(0.0, 0.35, t));
+        a += flash * 0.7;
+        // 2. Dinding mahkota tipis: melebar & naik lalu runtuh
+        float r = 0.12 + t * 0.55;
+        float hC = 0.32 * sin(3.14159 * min(1.0, t * 1.3)) * (0.7 + h1(1.0) * 0.6);
+        float wall = smoothstep(0.06, 0.0, abs(abs(p.x) - r * (0.75 + p.y * 0.6))) * step(p.y, hC) * smoothstep(0.0, 0.02, hC);
+        a += wall * (0.25 + 0.45 * smoothstep(hC - 0.06, hC, p.y)) * (1.0 - t);
+        // 3. Butir terlempar: lintasan parabola acak, digambar sebagai garis pendek searah gerak (motion blur)
+        if (vFar < 0.5 || t < 0.7) {
+            for (int k = 0; k < 9; k++) {
+                float fk = float(k);
+                if (h1(fk + 20.0) > 0.75 && k > 4) continue;
+                float side = h1(fk) * 2.0 - 1.0;
+                float vx = side * (0.5 + h1(fk + 3.0) * 0.6);
+                float vy = 0.55 + h1(fk + 7.0) * 0.85;
+                float g = 1.5;
+                vec2 pos = vec2(vx * t, vy * t - g * t * t) + vec2(side * 0.1, 0.0);
+                if (pos.y < -0.02) continue;
+                vec2 vel = vec2(vx, vy - 2.0 * g * t);
+                vec2 tail = pos - vel * 0.13;
+                float rad = 0.045 + h1(fk + 11.0) * 0.035;
+                float d = segDist(p, tail, pos);
+                a += smoothstep(rad, rad * 0.3, d) * 0.9;
+            }
+        }
+        // 4. Kabut halus di kaki percikan (butir sangat kecil)
+        float mist = exp(-(p.x * p.x * 2.5 + p.y * p.y * 30.0)) * t * (1.0 - t) * 1.2;
+        a += mist * 0.35;
+        a *= (1.0 - t * t) * vFade;
+        if (a < 0.01) discard;
+        gl_FragColor = vec4(uColor * (1.05 + flash * 0.35), min(a, 1.0) * 0.9);
     }
 `;
 
@@ -169,6 +362,8 @@ const PandoraWeather = {
         const phone = typeof PANDORA_IS_PHONE !== 'undefined' && PANDORA_IS_PHONE;
         return {
             rain: Math.round((phone ? 2600 : 6500) * (0.45 + 0.55 * frac) * WEATHER_MAX_INTENSITY),
+            rainNear: Math.round((phone ? 700 : 1800) * (0.45 + 0.55 * frac) * WEATHER_MAX_INTENSITY),
+            splash: Math.round((phone ? 900 : 2600) * (0.45 + 0.55 * frac) * WEATHER_MAX_INTENSITY),
             snow: Math.round((phone ? 1800 : 4200) * (0.45 + 0.55 * frac) * WEATHER_MAX_INTENSITY)
         };
     },
@@ -182,33 +377,196 @@ const PandoraWeather = {
         return seeds;
     },
 
-    buildRain() {
-        const count = this.particleBudget().rain;
+    // Pita butir hujan: 4 vertex per butir (kiri/kanan x kepala/ekor)
+    buildRainLayer(count, box, height, width, far) {
         const geo = new THREE.BufferGeometry();
-        geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(count * 2 * 3), 3));
-        geo.setAttribute('aSeed', new THREE.BufferAttribute(this.seeds(count, 2), 4));
-        const ends = new Float32Array(count * 2);
-        for (let i = 0; i < count; i++) ends[i * 2 + 1] = 1;
-        geo.setAttribute('aEnd', new THREE.BufferAttribute(ends, 1));
+        geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(count * 4 * 3), 3));
+        geo.setAttribute('aSeed', new THREE.BufferAttribute(this.seeds(count, 4), 4));
+        const corner = new Float32Array(count * 8), index = new Uint32Array(count * 6);
+        for (let i = 0; i < count; i++) {
+            corner.set([-1, 0, 1, 0, -1, 1, 1, 1], i * 8);
+            const v = i * 4;
+            index.set([v, v + 2, v + 1, v + 1, v + 2, v + 3], i * 6);
+        }
+        geo.setAttribute('aCorner', new THREE.BufferAttribute(corner, 2));
+        geo.setIndex(new THREE.BufferAttribute(index, 1));
+        const occ = this.occSupported();
+        const uniforms = {
+            uTime: WEATHER_UNIFORMS.uWeatherTime, uAmount: { value: 0 }, uBox: { value: box }, uHeight: { value: height },
+            uSpeedScale: { value: 1 }, uCenter: { value: new THREE.Vector3() }, uWind: { value: new THREE.Vector2(1.2, 0.6) },
+            uColor: { value: new THREE.Color(0xc9d2dc) }, uOpacity: { value: 0.6 }, uWidth: { value: width },
+            uExposure: { value: 1 / 30 }, uPixelScale: { value: 600 }, uFar: { value: far }
+        };
+        if (occ) Object.assign(uniforms, this.occUniforms());
+        const mat = new THREE.ShaderMaterial({
+            uniforms, vertexShader: WEATHER_RAIN_VERTEX, fragmentShader: WEATHER_RAIN_FRAGMENT,
+            defines: occ ? { RAIN_OCC: 1 } : {}, transparent: true, depthWrite: false, fog: false, side: THREE.DoubleSide
+        });
+        const mesh = new THREE.Mesh(geo, mat);
+        mesh.frustumCulled = false;
+        mesh.renderOrder = 6;
+        mesh.userData.noWeather = true;
+        return mesh;
+    },
+
+    buildCurtain(radius, height) {
+        const geo = new THREE.CylinderGeometry(radius, radius, height, 40, 1, true);
         const mat = new THREE.ShaderMaterial({
             uniforms: {
-                uTime: WEATHER_UNIFORMS.uWeatherTime, uAmount: { value: 0 }, uBox: { value: WEATHER_RAIN_BOX },
-                uHeight: { value: WEATHER_RAIN_HEIGHT }, uSpeedScale: { value: 1 }, uCenter: { value: new THREE.Vector3() },
-                uWind: { value: new THREE.Vector2(1.2, 0.6) }, uColor: { value: new THREE.Color(0xdde5ee) }, uOpacity: { value: 0.55 }
+                uTime: WEATHER_UNIFORMS.uWeatherTime, uAmount: { value: 0 }, uRadius: { value: radius }, uHaze: { value: 0 },
+                uStreak: { value: 0 }, uColor: { value: new THREE.Color(0x8a939c) }, uCenter: { value: new THREE.Vector3() },
+                uWind: { value: new THREE.Vector2() }
             },
-            vertexShader: WEATHER_RAIN_VERTEX,
-            fragmentShader: WEATHER_RAIN_FRAGMENT,
-            transparent: true,
-            depthWrite: false,
-            fog: false
+            vertexShader: WEATHER_CURTAIN_VERTEX, fragmentShader: WEATHER_CURTAIN_FRAGMENT,
+            transparent: true, depthWrite: false, fog: false, side: THREE.BackSide
         });
-        const lines = new THREE.LineSegments(geo, mat);
-        lines.frustumCulled = false;
-        lines.renderOrder = 6;
-        lines.visible = false;
-        lines.userData.noWeather = true;
-        scene.add(lines);
-        this.rain = lines;
+        const mesh = new THREE.Mesh(geo, mat);
+        mesh.frustumCulled = false;
+        mesh.renderOrder = 5;
+        mesh.userData.noWeather = true;
+        return mesh;
+    },
+
+    buildGpuSplash(count) {
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(count * 4 * 3), 3));
+        geo.setAttribute('aSeed', new THREE.BufferAttribute(this.seeds(count, 4), 4));
+        const corner = new Float32Array(count * 8), index = new Uint32Array(count * 6);
+        for (let i = 0; i < count; i++) {
+            corner.set([-1, 0, 1, 0, -1, 1, 1, 1], i * 8);
+            const v = i * 4;
+            index.set([v, v + 1, v + 2, v + 1, v + 3, v + 2], i * 6);
+        }
+        geo.setAttribute('aCorner', new THREE.BufferAttribute(corner, 2));
+        geo.setIndex(new THREE.BufferAttribute(index, 1));
+        const mat = new THREE.ShaderMaterial({
+            uniforms: Object.assign({
+                uTime: WEATHER_UNIFORMS.uWeatherTime, uAmount: { value: 0 }, uBox: { value: 22 }, uSize: { value: 0.32 },
+                uCenter: { value: new THREE.Vector3() }, uColor: { value: new THREE.Color(0xd5dde6) }
+            }, this.occUniforms()),
+            vertexShader: WEATHER_GSPLASH_VERTEX, fragmentShader: WEATHER_GSPLASH_FRAGMENT,
+            transparent: true, depthWrite: false, fog: false, side: THREE.DoubleSide
+        });
+        const mesh = new THREE.Mesh(geo, mat);
+        mesh.frustumCulled = false;
+        mesh.renderOrder = 6;
+        mesh.userData.noWeather = true;
+        return mesh;
+    },
+
+    // Butuh tekstur di vertex shader (hampir semua GPU, termasuk ponsel modern)
+    occSupported() {
+        return typeof renderer !== 'undefined' && renderer.capabilities && renderer.capabilities.maxVertexTextures > 0;
+    },
+    occUniforms() {
+        return {
+            uRainOcc: WEATHER_UNIFORMS.uRainOcc, uRainOccOrigin: WEATHER_UNIFORMS.uRainOccOrigin,
+            uRainOccSize: WEATHER_UNIFORMS.uRainOccSize, uRainOccRange: WEATHER_UNIFORMS.uRainOccRange
+        };
+    },
+
+    // Kamera ortografis dari atas merender kedalaman tanah + objek statis (atap, batu, jembatan) ke tekstur kecil
+    buildOcclusion() {
+        if (!this.occSupported() || this.occ) return;
+        const phone = typeof PANDORA_IS_PHONE !== 'undefined' && PANDORA_IS_PHONE;
+        const res = phone ? 128 : 256, size = WEATHER_OCC_SIZE;
+        const rt = new THREE.WebGLRenderTarget(res, res, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false, depthBuffer: true });
+        const cam = new THREE.OrthographicCamera(-size / 2, size / 2, size / 2, -size / 2, 0.5, 160);
+        cam.up.set(0, 0, -1);
+        cam.layers.set(WEATHER_OCC_LAYER);
+        const mat = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, side: THREE.DoubleSide });
+        this.occ = { rt, cam, mat, res, size, cx: 1e9, cz: 1e9, cy: 1e9, timer: 0, tagTimer: 0 };
+        WEATHER_UNIFORMS.uRainOcc.value = rt.texture;
+        WEATHER_UNIFORMS.uRainOccSize.value = size;
+        WEATHER_UNIFORMS.uRainOccRange.value = cam.far - cam.near;
+    },
+
+    // Penghalang hujan: mesh statis buram (tanah, objek impor, batu, pohon). Bukan karakter, rumput instanced,
+    // air, langit, awan, atau efek (ShaderMaterial / transparan).
+    tagOccluders() {
+        // Objek impor statis digambar PandoraImportBatcher sebagai InstancedMesh (aslinya disembunyikan);
+        // InstancedMesh lain (rumput, bunga) bukan penghalang.
+        const batch = window.PandoraImportBatcher && PandoraImportBatcher.group;
+        const inBatch = (o) => { for (let p = o.parent; p; p = p.parent) if (p === batch) return true; return false; };
+        // Akar karakter (anak langsung scene yang berisi SkinnedMesh): topi, senjata, tas ikut bergerak -> bukan atap
+        const topOf = (o) => { while (o.parent && o.parent !== scene) o = o.parent; return o; };
+        const actors = new Set();
+        scene.traverse((o) => { if (o.isSkinnedMesh) actors.add(topOf(o)); });
+        const _sph = new THREE.Sphere();
+        scene.traverse((o) => {
+            if (o.isMesh && (o.layers.mask & (1 << WEATHER_OCC_LAYER)) && actors.has(topOf(o))) o.layers.disable(WEATHER_OCC_LAYER);
+        });
+        scene.traverse((o) => {
+            if (!o.isMesh || o.isSkinnedMesh || o.userData.noWeather) return;
+            if (o.isInstancedMesh && !(batch && inBatch(o))) return;
+            if (o.onBeforeRender !== THREE.Mesh.prototype.onBeforeRender) return;   // attachment karakter dll.
+            if (o.layers.mask & (1 << WEATHER_OCC_LAYER)) return;
+            if (actors.has(topOf(o))) return;
+            if (!o.isInstancedMesh && o.geometry) {
+                if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere();
+                _sph.copy(o.geometry.boundingSphere).applyMatrix4(o.matrixWorld);
+                if (_sph.radius < 0.6) return;   // benda kecil tidak meneduhi tanah
+            }
+            const m = Array.isArray(o.material) ? o.material[0] : o.material;
+            if (!m || m.isShaderMaterial || m.transparent || m.isPointsMaterial || m.isSpriteMaterial) return;
+            o.layers.enable(WEATHER_OCC_LAYER);
+        });
+    },
+
+    renderOcclusion(dt) {
+        const occ = this.occ;
+        if (!occ || typeof renderer === 'undefined') return;
+        occ.tagTimer -= dt;
+        if (occ.tagTimer <= 0) { occ.tagTimer = 2; this.tagOccluders(); occ.timer = 0; }
+        const c = camera.position, step = occ.size / occ.res * 4;
+        const cx = Math.round(c.x / step) * step, cz = Math.round(c.z / step) * step;
+        occ.timer -= dt;
+        if (occ.timer > 0 && Math.hypot(cx - occ.cx, cz - occ.cz) < 4 && Math.abs(c.y - occ.cy) < 8) return;
+        occ.timer = 1.2;
+        occ.cx = cx; occ.cz = cz; occ.cy = c.y;
+        const top = c.y + 60;
+        occ.cam.position.set(cx, top, cz);
+        occ.cam.lookAt(cx, top - 10, cz);
+        occ.cam.updateMatrixWorld(true);
+        const prevTarget = renderer.getRenderTarget(), prevOverride = scene.overrideMaterial, prevBg = scene.background;
+        const prevAuto = renderer.shadowMap.autoUpdate, prevNeeds = renderer.shadowMap.needsUpdate;
+        const prevClear = renderer.getClearColor(new THREE.Color()), prevAlpha = renderer.getClearAlpha();
+        scene.overrideMaterial = occ.mat;
+        scene.background = null;
+        renderer.shadowMap.autoUpdate = false;
+        renderer.shadowMap.needsUpdate = false;
+        renderer.setRenderTarget(occ.rt);
+        renderer.setClearColor(0xffffff, 1);
+        renderer.clear(true, true, false);
+        renderer.render(scene, occ.cam);
+        renderer.setRenderTarget(prevTarget);
+        renderer.setClearColor(prevClear, prevAlpha);
+        scene.overrideMaterial = prevOverride;
+        scene.background = prevBg;
+        renderer.shadowMap.autoUpdate = prevAuto;
+        renderer.shadowMap.needsUpdate = prevNeeds;
+        WEATHER_UNIFORMS.uRainOccOrigin.value.set(cx, top - occ.cam.near, cz);
+    },
+
+    buildRain() {
+        const b = this.particleBudget();
+        this.buildOcclusion();
+        const group = new THREE.Group();
+        group.name = 'PandoraRain';
+        group.userData.noWeather = true;
+        // Lapis dekat: butir besar & panjang di sekitar bahu kamera; lapis tengah: hujan lebat sampai ~22 m
+        this.rainNear = this.buildRainLayer(b.rainNear, WEATHER_RAIN_NEAR_BOX, WEATHER_RAIN_NEAR_HEIGHT, 0.0026, WEATHER_RAIN_NEAR_BOX * 0.5);
+        this.rainMid = this.buildRainLayer(b.rain, WEATHER_RAIN_BOX, WEATHER_RAIN_HEIGHT, 0.0016, WEATHER_RAIN_BOX * 0.5);
+        // Tirai jauh (2 lapis) = garis hujan samar + kabut kelabu yang menurunkan jarak pandang
+        this.curtains = [this.buildCurtain(24, 46), this.buildCurtain(46, 60)];
+        group.add(this.rainNear, this.rainMid, ...this.curtains);
+        if (this.occ) {
+            this.gsplash = this.buildGpuSplash(b.splash);
+            group.add(this.gsplash);
+        }
+        group.visible = false;
+        scene.add(group);
+        this.rain = group;
     },
 
     buildSnow() {
@@ -296,7 +654,7 @@ const PandoraWeather = {
         const rain = this.type === 'rain', snow = this.type === 'snow';
         return {
             precip: rain || snow ? i : 0,
-            overcast: rain ? Math.min(1, 0.35 + Math.min(1, i) * 0.5 + storm * 0.35) : (snow ? Math.min(1, 0.25 + Math.min(1, i) * 0.35 + storm * 0.4) : 0),
+            overcast: rain ? Math.min(1, 0.45 + Math.min(1, i) * 0.5 + storm * 0.35) : (snow ? Math.min(1, 0.25 + Math.min(1, i) * 0.35 + storm * 0.4) : 0),
             wet: rain ? 1 : 0,
             puddle: rain ? Math.min(1, 0.35 + i * 0.75) : 0,
             snow: snow ? Math.min(1, 0.25 + i * 0.85) : 0
@@ -323,12 +681,12 @@ const PandoraWeather = {
         const snowy = this.type === 'snow';
         if (typeof sunLight !== 'undefined' && sunLight) {
             if (this.lastSun === null || Math.abs(sunLight.intensity - this.lastSun) > 1e-6) this.baseSun = sunLight.intensity;
-            sunLight.intensity = this.baseSun * (1 - k * (snowy ? 0.45 : 0.62));
+            sunLight.intensity = this.baseSun * (1 - k * (snowy ? 0.45 : 0.8));
             this.lastSun = sunLight.intensity;
         }
         if (typeof hemiLight !== 'undefined' && hemiLight) {
             if (this.lastHemi === null || Math.abs(hemiLight.intensity - this.lastHemi) > 1e-6) this.baseHemi = hemiLight.intensity;
-            hemiLight.intensity = this.baseHemi * (1 + k * 0.15);   // Cahaya langit merata saat mendung
+            hemiLight.intensity = this.baseHemi * (snowy ? 1 + k * 0.15 : 1 - k * 0.22);   // Salju: terang merata; hujan: suram
             this.lastHemi = hemiLight.intensity;
         }
         if (typeof skyMat === 'undefined' || !skyMat) return;
@@ -339,11 +697,11 @@ const PandoraWeather = {
         const targets = snowy ? [
             [u.uTopColor, 0x9aabbd], [u.uMidColor, 0xbcc6d1], [u.uBottomColor, 0xdce2e9]
         ] : [
-            [u.uTopColor, 0x4f5a66], [u.uMidColor, 0x737e8a], [u.uBottomColor, 0x9aa3ad]
+            [u.uTopColor, 0x353c45], [u.uMidColor, 0x525a64], [u.uBottomColor, 0x737c86]
         ];
         if (typeof volumetricCloudMat !== 'undefined' && volumetricCloudMat) {
             const cu = volumetricCloudMat.uniforms;
-            targets.push([cu.uBaseColor, snowy ? 0xdfe5ec : 0x8d97a2], [cu.uShadowColor, snowy ? 0x8e9cad : 0x4b545e]);
+            targets.push([cu.uBaseColor, snowy ? 0xdfe5ec : 0x6f7882], [cu.uShadowColor, snowy ? 0x8e9cad : 0x363d45]);
         }
         if (!this.overcastSlots) this.overcastSlots = new Map();
         targets.forEach(([uniform, greyHex]) => {
@@ -465,7 +823,7 @@ const PandoraWeather = {
         age.needsUpdate = true;
         // Tetap tampil setelah hujan berhenti selama masih ada percikan langkah
         this.splash.visible = amount > 0.01 || anyAlive;
-        if (amount <= 0.01) return;
+        if (amount <= 0.01 || this.gsplash) return;
         // Percikan muncul di depan kamera, di tanah (bukan di atas air: air punya riak sendiri)
         this.splashTimer += dt * amount * 320;   // Badai (amount > 1) otomatis lebih banyak percikan
         const fwd = new THREE.Vector3();
@@ -520,8 +878,9 @@ const PandoraWeather = {
             // - pola bintik dari posisi pose istirahat dalam meter (ruang objek), jadi pola ikut bergerak
             //   bersama tubuh dan nilainya kecil (presisi GPU ponsel tetap cukup, tanpa pola belah ketupat).
             let vs = shader.vertexShader.replace('#include <common>',
-                '#include <common>\nvarying vec3 vWeatherNormal;\nvarying vec3 vWeatherLocal;');
+                '#include <common>\nvarying vec3 vWeatherNormal;\nvarying vec3 vWeatherLocal;\nvarying float vWeatherH;');
             const restBlock = `
+                vWeatherH = 1.0;
                 #ifdef USE_INSTANCING
                     vWeatherNormal = normalize(mat3(modelMatrix) * mat3(instanceMatrix) * objectNormal);
                 #else
@@ -538,8 +897,16 @@ const PandoraWeather = {
                 // Material yang mengganti potongan normal sendiri: pakai normal akhir dalam ruang dunia
                 vs = vs.replace('#include <defaultnormal_vertex>', `#include <defaultnormal_vertex>
                     vWeatherNormal = normalize((vec4(transformedNormal, 0.0) * viewMatrix).xyz);
-                    vWeatherLocal = position * vec3(length(modelMatrix[0].xyz), length(modelMatrix[1].xyz), length(modelMatrix[2].xyz));`);
+                    vWeatherLocal = position * vec3(length(modelMatrix[0].xyz), length(modelMatrix[1].xyz), length(modelMatrix[2].xyz));
+                    vWeatherH = 1.0;`);
             }
+            // Karakter (mesh berkulit): tinggi titik di atas titik asal mesh (di game = telapak kaki, lihat
+            // PandoraFootGrounding), dalam satuan model. Salju di sepatu & betis dihilangkan: sepatu yang
+            // memutih menyatu dengan tanah bersalju membuat kaki tampak tenggelam.
+            vs = vs.replace('#include <skinning_vertex>', `#include <skinning_vertex>
+                #ifdef USE_SKINNING
+                    vWeatherH = ((modelMatrix * vec4(transformed, 1.0)).y - modelMatrix[3].y) / max(length(modelMatrix[1].xyz), 1e-4);
+                #endif`);
             shader.vertexShader = vs;
             shader.fragmentShader = shader.fragmentShader
                 .replace('#include <common>', `#include <common>
@@ -547,6 +914,7 @@ const PandoraWeather = {
                     uniform float uWetness;
                     varying vec3 vWeatherNormal;
                     varying vec3 vWeatherLocal;
+                    varying float vWeatherH;
                     float wHash(vec3 p) {
                         p = fract(p * 0.3183099 + 0.1);
                         p *= 17.0;
@@ -570,6 +938,7 @@ const PandoraWeather = {
                         float wUp = normalize(vWeatherNormal).y + (wN - 0.5) * 0.55;
                         float wLo = 0.6 - uSnowCover * 0.4;
                         wSnow = uSnowCover * smoothstep(wLo, wLo + 0.28, wUp);
+                        wSnow *= smoothstep(0.1, 0.2, vWeatherH); // tanpa salju di sepatu & betis karakter
                     }
                     diffuseColor.rgb = mix(diffuseColor.rgb * (1.0 - uWetness * 0.28), vec3(0.93, 0.95, 1.0), wSnow);`);
             if (shader.fragmentShader.includes('#include <roughnessmap_fragment>')) {
@@ -580,7 +949,7 @@ const PandoraWeather = {
         mat.onBeforeCompile.__pandoraWeather = true;
         mat.customProgramCacheKey = function () {
             const base = prevKey ? prevKey.call(this) : '';
-            return base.includes('|weather2') ? base : base + '|weather2';
+            return base.includes('|weather4') ? base : base + '|weather4';
         };
         mat.needsUpdate = true;
         return true;
@@ -639,12 +1008,52 @@ const PandoraWeather = {
         const rainAmount = this.type === 'rain' ? this.precip : 0;
         this.rain.visible = rainAmount > 0.01;
         if (this.rain.visible) {
-            const u = this.rain.material.uniforms;
-            u.uAmount.value = rainAmount / WEATHER_MAX_INTENSITY;
-            u.uCenter.value.copy(center);
-            u.uWind.value.set(1.4 * wind * gust, 0.7 * wind * gust);
-            u.uSpeedScale.value = 1 + storm * 0.45;
-            u.uOpacity.value = 0.55 + storm * 0.2;
+            this.renderOcclusion(dt);
+            const amt = rainAmount / WEATHER_MAX_INTENSITY;
+            const windV = new THREE.Vector2(1.6 * wind * gust, 0.8 * wind * gust);
+            // Warna butir = cahaya langit di cakrawala (butir membiaskan langit), sedikit lebih terang dari latar
+            const sky = (typeof skyMat !== 'undefined' && skyMat && skyMat.uniforms.uBottomColor) ? skyMat.uniforms.uBottomColor.value : null;
+            const hemi = (typeof hemiLight !== 'undefined' && hemiLight) ? hemiLight.intensity : 1;
+            const tint = this._rainTint || (this._rainTint = new THREE.Color());
+            tint.setRGB(0.78, 0.82, 0.88);
+            if (sky) tint.lerp(sky, 0.5);
+            tint.multiplyScalar(Math.min(1.25, 0.55 + hemi * 0.45));
+            [this.rainNear, this.rainMid].forEach((layer, i) => {
+                const u = layer.material.uniforms;
+                u.uAmount.value = amt;
+                u.uCenter.value.copy(center);
+                u.uWind.value.copy(windV);
+                u.uSpeedScale.value = 1 + storm * 0.35;
+                u.uPixelScale.value = pixelScale;
+                u.uColor.value.copy(tint);
+                u.uOpacity.value = (i === 0 ? 0.5 : 0.62) + storm * 0.2;
+                // Eksposur kamera ~1/30 s: garis lebih panjang saat badai (angin kencang)
+                u.uExposure.value = (i === 0 ? 1 / 34 : 1 / 26) * (1 + storm * 0.3);
+            });
+            // Tirai: kabut kelabu naik dengan intensitas -> jarak pandang turun, lapis jauh lebih pekat
+            const haze = this._hazeColor || (this._hazeColor = new THREE.Color());
+            haze.setRGB(0.42, 0.46, 0.5);
+            if (sky) haze.lerp(sky, 0.6);
+            haze.multiplyScalar(Math.min(1.1, 0.5 + hemi * 0.4));
+            this.curtains.forEach((c, i) => {
+                const u = c.material.uniforms;
+                u.uAmount.value = Math.min(1, rainAmount);
+                u.uHaze.value = Math.min(0.55, (i === 0 ? 0.07 : 0.2) * rainAmount * (1 + storm));
+                u.uStreak.value = (i === 0 ? 0.16 : 0.1) * Math.min(1.3, rainAmount);
+                u.uColor.value.copy(haze);
+                u.uCenter.value.copy(center);
+                u.uWind.value.copy(windV);
+                c.position.set(center.x, center.y + 4, center.z);
+            });
+            if (this.gsplash) {
+                const u = this.gsplash.material.uniforms;
+                u.uAmount.value = amt;
+                u.uCenter.value.copy(center);
+                u.uColor.value.copy(tint).multiplyScalar(1.1);
+            }
+        } else if (this.occ && WEATHER_UNIFORMS.uWetness.value > 0.02) {
+            // Hujan reda tapi tanah masih basah: area teduh (kering) tetap mengikuti kamera
+            this.renderOcclusion(dt);
         }
         const snowAmount = this.type === 'snow' ? this.precip : 0;
         this.snow.visible = snowAmount > 0.01;

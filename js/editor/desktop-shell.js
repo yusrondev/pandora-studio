@@ -352,7 +352,8 @@
             workspaces: [
                 { label: 'Map Editor', active: true },
                 { label: 'Hitbox Studio', href: 'hit-tool.html' },
-                { label: '3D Attachment', href: 'hit-tool.html#attachment' }
+                { label: '3D Attachment', href: 'hit-tool.html#attachment' },
+                { label: 'City Kit', href: 'city-kit.html' }
             ],
             keymap: [['lmb', 'Orbit / Pilih'], ['mmb', 'Zoom'], ['rmb', 'Geser'], ['key:P', 'Play'], ['key:I', 'Inspector'], ['key:L', 'Layers'], ['key:C', 'Timeline']]
         },

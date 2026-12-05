@@ -4,14 +4,24 @@
 // ==========================================
 let groundSize = 80;
 window.groundSize = groundSize;
-const groundSegments = 100;
+// Resolusi grid ikut ukuran map (sel ±0.8 m), dibatasi supaya map raksasa tetap ringan. Lihat setTerrainResolution.
+let groundSegments = 100;
+const TERRAIN_MAX_SIZE = 5000;
+const TERRAIN_MAX_SEGMENTS = 512;
+function terrainSegmentsFor(size) {
+    // Map >= 256 m memakai sel 0.5 m seperti Terra Paint (256 m = 512 segmen), sehingga pahat, sungai,
+    // erosi & "Terrain berbukit" (radius blur & talus dalam sel) identik dengan Terra Paint.
+    if (size >= 256) return TERRAIN_MAX_SEGMENTS;
+    return Math.max(100, Math.min(TERRAIN_MAX_SEGMENTS, Math.round(size / 0.8)));
+}
+window.terrainSegmentsFor = terrainSegmentsFor;
 let terrainHeightOverlay = null; // Diisi terrain-shapes.js saat ada dataran
 const groundGeo = new THREE.PlaneGeometry(groundSize, groundSize, groundSegments, groundSegments);
 groundGeo.rotateX(-Math.PI / 2);
 
 const vertexCount = groundGeo.attributes.position.count;
 const terrainColors = new Float32Array(vertexCount * 3);
-const defaultBaseGrassColor = new THREE.Color(0xcbb6b8);
+const defaultBaseGrassColor = new THREE.Color(0xa1998c); // warna kosong Terra Paint (.63,.6,.55)
 for (let i = 0; i < vertexCount; i++) {
     terrainColors[i * 3] = defaultBaseGrassColor.r;
     terrainColors[i * 3 + 1] = defaultBaseGrassColor.g;
@@ -55,267 +65,32 @@ function fbm(x, y) {
     return val;
 }
 
-// ========================================================
-// GENERATOR TEKSTUR TANAH LIAT & TANAH ALAMI FOTOREALISTIS
-// Membangun 350.000+ butiran tanah, silt, agregat lempung, dan kerikil mikro
-// dengan Albedo & Normal Map 1024x1024 (Bebas dari artefak garis gelombang matematis)
-// ========================================================
-function generateAuthenticClayTextures() {
-    const size = 1024;
-    const aCanvas = document.createElement('canvas');
-    aCanvas.width = size;
-    aCanvas.height = size;
-    const aCtx = aCanvas.getContext('2d');
-    const aImg = aCtx.createImageData(size, size);
-    const aData = aImg.data;
-
-    const nCanvas = document.createElement('canvas');
-    nCanvas.width = size;
-    nCanvas.height = size;
-    const nCtx = nCanvas.getContext('2d');
-    const nImg = nCtx.createImageData(size, size);
-    const nData = nImg.data;
-
-    const heightMap = new Float32Array(size * size);
-
-    // Multi-oktaf Value Noise seamless (mencegah artefak garis trigonometris/spirograf)
-    function createSeamlessNoise(gridSize) {
-        const table = new Float32Array(gridSize * gridSize);
-        for (let i = 0; i < table.length; i++) {
-            table[i] = Math.random();
-        }
-        return function sample(x, y) {
-            const gx = (x % size + size) % size;
-            const gy = (y % size + size) % size;
-            const fx = (gx / size) * gridSize;
-            const fy = (gy / size) * gridSize;
-            const x0 = Math.floor(fx) % gridSize;
-            const y0 = Math.floor(fy) % gridSize;
-            const x1 = (x0 + 1) % gridSize;
-            const y1 = (y0 + 1) % gridSize;
-            const tx = fx - Math.floor(fx);
-            const ty = fy - Math.floor(fy);
-            const sx = tx * tx * (3.0 - 2.0 * tx);
-            const sy = ty * ty * (3.0 - 2.0 * ty);
-
-            const v00 = table[y0 * gridSize + x0];
-            const v10 = table[y0 * gridSize + x1];
-            const v01 = table[y1 * gridSize + x0];
-            const v11 = table[y1 * gridSize + x1];
-
-            const top = v00 + sx * (v10 - v00);
-            const bot = v01 + sx * (v11 - v01);
-            return top + sy * (bot - top);
-        };
-    }
-
-    const n16  = createSeamlessNoise(16);
-    const n32  = createSeamlessNoise(32);
-    const n64  = createSeamlessNoise(64);
-    const n128 = createSeamlessNoise(128);
-
-    // 1. Fondasi Makro & Meso Lapisan Lempung (Variasi kelembapan & kontur tanah alami)
-    for (let y = 0; y < size; y++) {
-        for (let x = 0; x < size; x++) {
-            const idx = y * size + x;
-            const h = n16(x, y) * 0.44 + n32(x, y) * 0.28 + n64(x, y) * 0.18 + n128(x, y) * 0.10;
-            heightMap[idx] = h;
-        }
-    }
-
-    // 2. 25.000+ Agregat Tanah & Gumpalan Lempung Mikro (Soil Peds & Crumbs)
-    const numClods = 25000;
-    for (let c = 0; c < numClods; c++) {
-        const cx = (Math.random() * size) | 0;
-        const cy = (Math.random() * size) | 0;
-        const cRad = 1 + ((Math.random() * 3) | 0);
-        const cH = 0.08 + Math.random() * 0.14;
-
-        for (let dy = -cRad; dy <= cRad; dy++) {
-            for (let dx = -cRad; dx <= cRad; dx++) {
-                const dSq = dx * dx + dy * dy;
-                if (dSq <= cRad * cRad) {
-                    const gx = (cx + dx + size) % size;
-                    const gy = (cy + dy + size) % size;
-                    const gIdx = gy * size + gx;
-                    const falloff = 1.0 - Math.sqrt(dSq) / (cRad + 0.1);
-                    heightMap[gIdx] = Math.min(1.0, heightMap[gIdx] + falloff * cH);
-                }
-            }
-        }
-    }
-
-    // 3. 4.000+ Butiran Kerikil Halus Alami (Micro-Pebbles / Coarse Sand)
-    const numPebbles = 4000;
-    for (let p = 0; p < numPebbles; p++) {
-        const px = (Math.random() * size) | 0;
-        const py = (Math.random() * size) | 0;
-        const pRad = 2 + ((Math.random() * 3) | 0);
-        const pH = 0.14 + Math.random() * 0.18;
-
-        for (let dy = -pRad; dy <= pRad; dy++) {
-            for (let dx = -pRad; dx <= pRad; dx++) {
-                const dSq = dx * dx + dy * dy;
-                if (dSq <= pRad * pRad) {
-                    const gx = (px + dx + size) % size;
-                    const gy = (py + dy + size) % size;
-                    const gIdx = gy * size + gx;
-                    const falloff = Math.cos((Math.sqrt(dSq) / pRad) * Math.PI * 0.5);
-                    heightMap[gIdx] = Math.min(1.0, heightMap[gIdx] + falloff * pH);
-                }
-            }
-        }
-    }
-
-    // 4. 350.000+ Butiran Pasir & Silt Mikro (Ratusan Ribu Partikel Granular Tanah)
-    const grainTypes = new Uint8Array(size * size); // 0: Normal, 1: Humus/Gelap, 2: Silika/Terang
-    const numGrains = 350000;
-    for (let g = 0; g < numGrains; g++) {
-        const gx = (Math.random() * size) | 0;
-        const gy = (Math.random() * size) | 0;
-        const gIdx = gy * size + gx;
-        const gH = 0.05 + Math.random() * 0.12;
-        heightMap[gIdx] = Math.min(1.0, heightMap[gIdx] + gH);
-
-        const roll = Math.random();
-        if (roll < 0.14) {
-            grainTypes[gIdx] = 1; // Serat humus/organik gelap
-        } else if (roll > 0.86) {
-            grainTypes[gIdx] = 2; // Butiran pasir silika/mineral terang
-        }
-    }
-
-    // 5. Sintesis Warna Tanah Fotorealistis (Albedo) & Relief Normal Map 3x3 Sobel
-    for (let y = 0; y < size; y++) {
-        for (let x = 0; x < size; x++) {
-            const idx = y * size + x;
-            const pIdx = idx * 4;
-            const h = heightMap[idx];
-
-            let r, g, b;
-            if (h < 0.40) {
-                // Lekukan tanah lembap/celah basah
-                const t = h / 0.40;
-                r = 68 + t * (124 - 68);
-                g = 36 + t * (66 - 36);
-                b = 20 + t * (34 - 20);
-            } else if (h < 0.70) {
-                // Badan utama lempung terakota hangat
-                const t = (h - 0.40) / 0.30;
-                r = 124 + t * (178 - 124);
-                g = 66  + t * (98 - 66);
-                b = 34  + t * (54 - 34);
-            } else {
-                // Debu permukaan kering & butiran silt halus terpapar sinar
-                const t = (h - 0.70) / 0.30;
-                r = 178 + t * (222 - 178);
-                g = 98  + t * (142 - 98);
-                b = 54  + t * (86 - 54);
-            }
-
-            // Terapkan identitas tipe partikel granular
-            const gType = grainTypes[idx];
-            if (gType === 1) {
-                // Partikel humus gelap
-                r = Math.floor(r * 0.55);
-                g = Math.floor(g * 0.55);
-                b = Math.floor(b * 0.55);
-            } else if (gType === 2) {
-                // Silika/butiran pasir mineral
-                r = Math.min(255, Math.floor(r * 1.25 + 30));
-                g = Math.min(255, Math.floor(g * 1.20 + 25));
-                b = Math.min(255, Math.floor(b * 1.15 + 20));
-            }
-
-            aData[pIdx]     = Math.floor(r);
-            aData[pIdx + 1] = Math.floor(g);
-            aData[pIdx + 2] = Math.floor(b);
-            aData[pIdx + 3] = 255;
-
-            // Sobel 3x3 Filter untuk Normal Map Beresolusi Tinggi
-            const xL = (x - 1 + size) % size;
-            const xR = (x + 1) % size;
-            const yU = (y - 1 + size) % size;
-            const yD = (y + 1) % size;
-
-            const tl = heightMap[yU * size + xL];
-            const t  = heightMap[yU * size + x];
-            const tr = heightMap[yU * size + xR];
-            const l  = heightMap[y * size + xL];
-            const rVal = heightMap[y * size + xR];
-            const bl = heightMap[yD * size + xL];
-            const bVal = heightMap[yD * size + x];
-            const br = heightMap[yD * size + xR];
-
-            const dX = (tr + 2.0 * rVal + br) - (tl + 2.0 * l + bl);
-            const dY = (bl + 2.0 * bVal + br) - (tl + 2.0 * t + tr);
-
-            const nX = -dX * 3.8;
-            const nY = -dY * 3.8;
-            const nZ = 1.0;
-            const invLen = 1.0 / Math.sqrt(nX * nX + nY * nY + nZ * nZ);
-
-            nData[pIdx]     = Math.floor((nX * invLen * 0.5 + 0.5) * 255);
-            nData[pIdx + 1] = Math.floor((nY * invLen * 0.5 + 0.5) * 255);
-            nData[pIdx + 2] = Math.floor((nZ * invLen * 0.5 + 0.5) * 255);
-            nData[pIdx + 3] = 255;
-        }
-    }
-
-    aCtx.putImageData(aImg, 0, 0);
-    nCtx.putImageData(nImg, 0, 0);
-
-    const albedoTex = new THREE.CanvasTexture(aCanvas);
-    albedoTex.wrapS = THREE.RepeatWrapping;
-    albedoTex.wrapT = THREE.RepeatWrapping;
-    albedoTex.minFilter = THREE.LinearMipmapLinearFilter;
-    albedoTex.magFilter = THREE.LinearFilter;
-    albedoTex.generateMipmaps = true;
-
-    const normalTex = new THREE.CanvasTexture(nCanvas);
-    normalTex.wrapS = THREE.RepeatWrapping;
-    normalTex.wrapT = THREE.RepeatWrapping;
-    normalTex.minFilter = THREE.LinearMipmapLinearFilter;
-    normalTex.magFilter = THREE.LinearFilter;
-    normalTex.generateMipmaps = true;
-
-    return { albedo: albedoTex, normal: normalTex };
-}
-
-const claySoilTextures = generateAuthenticClayTextures();
-
-const groundMat = new THREE.MeshToonMaterial({ vertexColors: true, side: THREE.DoubleSide });
-
-// Warna rumput hijau kuas (satu sumber untuk kuas rumput & landscape)
+// Warna rumput hijau kuas (satu sumber untuk kuas rumput, landscape & build game)
 const PANDORA_GRASS_GREEN = 0x52b314;
 window.PANDORA_GRASS_GREEN = PANDORA_GRASS_GREEN;
-// Shader rumput mengeluarkan warnanya langsung (tanpa tonemap ACES & konversi sRGB), sedangkan tanah
-// ikut keduanya ditambah pencahayaan toon, jadi hex yang sama tetap tampak berbeda di layar. Bagian
-// landscape yang warnanya persis hijau rumput dirender dengan cara rumput: hex penuh di bawah matahari,
-// 0.35x di bayangan (rumput: mix(0.35, 1.05) dengan rata-rata helai ~0.95x), dan sedikit bayangan lereng.
-const groundGrassMatchUniforms = {
-    uGroundGrassColor: { value: new THREE.Color(PANDORA_GRASS_GREEN) },
-    uGroundGrassTolerance: { value: 2.5 / 255 }
-};
 
-// Kustomisasi shader tanah: Mengembalikan bayangan pada seluruh landscape,
-// namun secara cerdas menghilangkan bayangan pada area tanah yang memiliki air
-// agar bayangan tidak ganda (karena bayangan sudah tampil di permukaan air).
+// ========================================================
+// MATERIAL LANDSCAPE: Terra Paint PBR (js/terrain/terra-paint.js)
+// 9 layer material PBR (splat), jejak roda, kuas Lukis/Pahat/Tanaman di atas MeshStandardMaterial.
+// Warna vertex (warna bidang & cat jalan lama) menjadi warna dasar di area yang belum dicat layer,
+// jadi map lama tetap terbuka dengan warna dasarnya. Fitur Pandora yang dipertahankan:
+// bayangan air tidak ganda, salju & tanah tebal (cover), tanah basah & genangan hujan.
+// ========================================================
+const groundMat = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 1, metalness: 0 });
+
 groundMat.customProgramCacheKey = function () {
-    return 'groundMat_waterShadow_v18_puddleWaves';
+    return 'groundMat_terraPaint_v2_' + (window.TerraPaint && TerraPaint.enabled ? 'pbr' : 'plain');
 };
 
 groundMat.onBeforeCompile = function (shader) {
+    const terra = !!(window.TerraPaint && TerraPaint.enabled);
     shader.uniforms.uGroundWaterMask = { value: (typeof waterMaskTexture !== 'undefined') ? waterMaskTexture : new THREE.Texture() };
     shader.uniforms.uGroundWaterLevel = { value: (typeof waterCurrentLevel === 'number') ? waterCurrentLevel : 0.0 };
     shader.uniforms.uGroundWaterGroundSize = { value: groundSize };
     shader.uniforms.uGroundWaterTime = { value: 0.0 };
     shader.uniforms.uGroundWaterAmp = { value: 0.70 };
     shader.uniforms.uGroundWaterSpeed = { value: 1.00 };
-    shader.uniforms.uClaySoilAlbedo = { value: claySoilTextures.albedo };
-    shader.uniforms.uClaySoilNormal = { value: claySoilTextures.normal };
     Object.assign(shader.uniforms, groundCoverUniforms);
-    Object.assign(shader.uniforms, groundGrassMatchUniforms);
     Object.assign(shader.uniforms, WEATHER_UNIFORMS);
     // Genangan memantulkan warna cakrawala langit (objek uniform yang sama dengan kubah langit)
     shader.uniforms.uPuddleSky = (typeof skyMat !== 'undefined') ? skyMat.uniforms.uBottomColor : { value: new THREE.Color(0xb8ecff) };
@@ -340,16 +115,37 @@ groundMat.onBeforeCompile = function (shader) {
         uniform float uGroundWaterTime;
         uniform float uGroundWaterAmp;
         uniform float uGroundWaterSpeed;
-        uniform sampler2D uClaySoilAlbedo;
-        uniform sampler2D uClaySoilNormal;
-        uniform vec3 uGroundGrassColor;
-        uniform float uGroundGrassTolerance;
         uniform float uWetness;
         uniform float uPuddles;
         uniform float uRainAmount;
         uniform float uWeatherTime;
         uniform vec3 uPuddleSky;
         uniform vec4 uPuddleRipples[12];
+        uniform sampler2D uRainOcc;
+        uniform vec3 uRainOccOrigin;
+        uniform float uRainOccSize;
+        uniform float uRainOccRange;
+
+        // Terlindung hujan (0 terbuka .. 1 di bawah atap/teritis): peta kedalaman dari atas (weather.js)
+        float rainOccDiff(vec2 xz, float y) {
+            vec2 uv = vec2((xz.x - uRainOccOrigin.x) / uRainOccSize + 0.5, (uRainOccOrigin.z - xz.y) / uRainOccSize + 0.5);
+            if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) return 0.0;
+            vec4 v = texture2D(uRainOcc, uv);
+            float d = dot(v, vec4(1.0 / 16777216.0, 1.0 / 65536.0, 1.0 / 256.0, 1.0)) * (255.0 / 256.0);
+            if (d > 0.999) return 0.0;
+            return uRainOccOrigin.y - d * uRainOccRange - y;
+        }
+        float rainCover(vec2 xz, float y) { return smoothstep(0.6, 1.6, rainOccDiff(xz, y)); }
+        // Terlindung hujan (0 terbuka .. 1 di bawah atap lebar). Rata-rata 9 sampel (radius 0.6 m): tepi lembut
+        // tanpa sudut piksel; tiang & balok tipis hampir tidak berpengaruh.
+        float rainShelter(vec3 wp) {
+            float s = rainCover(wp.xz, wp.y) * 2.0;
+            s += rainCover(wp.xz + vec2(0.6, 0.0), wp.y) + rainCover(wp.xz + vec2(-0.6, 0.0), wp.y);
+            s += rainCover(wp.xz + vec2(0.0, 0.6), wp.y) + rainCover(wp.xz + vec2(0.0, -0.6), wp.y);
+            s += rainCover(wp.xz + vec2(0.42, 0.42), wp.y) + rainCover(wp.xz + vec2(-0.42, 0.42), wp.y);
+            s += rainCover(wp.xz + vec2(0.42, -0.42), wp.y) + rainCover(wp.xz + vec2(-0.42, -0.42), wp.y);
+            return s / 10.0;
+        }
 
         // Gelombang dari langkah kaki di genangan: paket cincin yang merambat ~0.85 m/s (riak air dangkal),
         // beberapa puncak di belakang muka gelombang, meredam seiring waktu & jarak, dan saling bertumpuk
@@ -370,7 +166,7 @@ groundMat.onBeforeCompile = function (shader) {
 
         // Riak tetes hujan: tiap sel punya satu tetes dengan waktu & posisi acak, cincinnya melebar lalu hilang
         float rainRipple(vec2 p, float t) {
-            vec2 g = p * 2.2;
+            vec2 g = p * (2.2 + uRainAmount * 1.6);
             vec2 id = floor(g);
             vec2 f = fract(g);
             float acc = 0.0;
@@ -382,7 +178,7 @@ groundMat.onBeforeCompile = function (shader) {
                     float h2 = fract(sin(dot(cid, vec2(269.5, 183.3))) * 43758.5453);
                     float life = fract(t * (0.9 + h * 0.6) + h2);
                     float d = length(o + vec2(h, h2) - f);
-                    acc += smoothstep(0.05, 0.0, abs(d - life * 0.5)) * (1.0 - life);
+                    acc += (smoothstep(0.05, 0.0, abs(d - life * 0.5)) + 0.5 * smoothstep(0.04, 0.0, abs(d - life * 0.32)) * step(0.12, life)) * (1.0 - life);
                 }
             }
             return acc;
@@ -413,6 +209,9 @@ groundMat.onBeforeCompile = function (shader) {
             'float getShadow(',
             'float getOriginalThreeShadow('
         ) + `
+        // Hanya bila bayangan aktif: tanpa USE_SHADOWMAP fungsi bayangan asli three.js tidak dibuat,
+        // jadi pengganti ini tidak boleh ada (kalau ada, shader tanah gagal dikompilasi)
+        #ifdef USE_SHADOWMAP
         float getShadow( sampler2D shadowMap, vec2 shadowMapSize, float shadowBias, float shadowRadius, vec4 shadowCoord ) {
             float origShadow = getOriginalThreeShadow( shadowMap, shadowMapSize, shadowBias, shadowRadius, shadowCoord );
 
@@ -450,104 +249,62 @@ groundMat.onBeforeCompile = function (shader) {
             float removeWeight = depthWeight * maskWeight;
             return mix(origShadow, 1.0, removeWeight);
         }
+        #endif
         `
     );
 
-    // ========================================================
-    // REALISTIC PROCEDURAL SOIL TEXTURE (350.000+ Butiran & Agregat Tanah)
-    // Menghasilkan tekstur tanah lempung asli dengan normal map berkedalaman tinggi
-    // ========================================================
+    // Salju & tanah tebal menutup layer. Dengan Terra Paint, warna vertex sudah menjadi warna dasar
+    // di terrainSample (map_fragment), jadi tidak dikalikan lagi di sini.
     frag = frag.replace(
         '#include <color_fragment>',
-        `#include <color_fragment>
-        // Deteksi pixel jalan tanah liat (terracotta warm reddish-brown hue)
-        float clayDet = clamp((diffuseColor.r - diffuseColor.b * 1.20) * 2.5, 0.0, 1.0)
-                      * smoothstep(0.24, 0.65, diffuseColor.r)
-                      * smoothstep(0.10, 0.50, diffuseColor.g);
-        if (clayDet > 0.02) {
-            // Sampling albedo skala makro & mikro untuk tekstur butiran tanah alami
-            vec2 soilUV = vGroundWorldPos.xz * 0.35;
-            vec4 clayTex = texture2D(uClaySoilAlbedo, soilUV);
-
-            vec2 microUV = vGroundWorldPos.xz * 1.20;
-            vec4 microTex = texture2D(uClaySoilAlbedo, microUV);
-
-            vec3 blendedSoil = clayTex.rgb * 0.75 + microTex.rgb * 0.35;
-            diffuseColor.rgb = mix(diffuseColor.rgb, blendedSoil, clayDet);
-        }
-        // Salju dan tanah tebal
+        `${terra ? '' : '#include <color_fragment>'}
         vec4 coverColor = groundCover(vGroundWorldPos.xz, vec3(0.0, 1.0, 0.0));
-        diffuseColor.rgb = mix(diffuseColor.rgb, coverColor.rgb, coverColor.a);
-        // Bobot "tanah = warna rumput hijau" (vertex color persis #52B314, tidak tertutup salju)
-        float grassMatch = 0.0;
-        #ifdef USE_COLOR
-            vec3 gDiff = abs(vColor.rgb - uGroundGrassColor);
-            grassMatch = step(max(max(gDiff.r, gDiff.g), gDiff.b), uGroundGrassTolerance) * (1.0 - coverColor.a);
-        #endif`
+        diffuseColor.rgb = mix(diffuseColor.rgb, coverColor.rgb, coverColor.a);`
     );
 
-    frag = frag.replace(
-        '#include <normal_fragment_begin>',
-        `#include <normal_fragment_begin>
-        #ifdef USE_COLOR
-            float cDetNorm = clamp((vColor.r - vColor.b * 1.20) * 2.5, 0.0, 1.0)
-                           * smoothstep(0.24, 0.65, vColor.r);
-            if (cDetNorm > 0.03) {
-                vec2 soilUV = vGroundWorldPos.xz * 0.35;
-                vec3 clayNormalRaw = texture2D(uClaySoilNormal, soilUV).xyz * 2.0 - 1.0;
-
-                vec2 microUV = vGroundWorldPos.xz * 1.20;
-                vec3 microNormalRaw = texture2D(uClaySoilNormal, microUV).xyz * 2.0 - 1.0;
-
-                vec3 combinedN = normalize(clayNormalRaw + microNormalRaw * 0.65);
-                vec3 clayWorldN = vec3(combinedN.x * 0.85, combinedN.z, combinedN.y * 0.85);
-                vec3 clayViewN = normalize((viewMatrix * vec4(clayWorldN, 0.0)).xyz);
-                normal = normalize(mix(normal, clayViewN, cDetNorm * 0.90));
-            }
-        #endif`
-    );
-
-    // Ganti hasil akhir piksel hijau-rumput sebelum kabut (rumput juga memberi kabut setelah warnanya)
+    // Tanah basah & genangan hujan (sebelum kabut)
     frag = frag.replace(
         '#include <fog_fragment>',
-        `if (grassMatch > 0.5) {
-            float gShadow = 1.0;
-            #if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0
-                gShadow = getShadow(directionalShadowMap[0], directionalLightShadows[0].shadowMapSize,
-                    directionalLightShadows[0].shadowBias, directionalLightShadows[0].shadowRadius, vDirectionalShadowCoord[0]);
-            #endif
-            float gSun = smoothstep(0.0, 0.9, gShadow);
-            // Lereng yang membelakangi matahari sedikit lebih gelap; tanah datar = 1.0 (hex persis)
-            float relief = 1.0;
-            #if NUM_DIR_LIGHTS > 0
-                vec3 upView = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
-                vec3 lightView = directionalLights[0].direction;
-                // Kemiringan sangat kecil (normal tanah tidak 100% datar) dianggap datar agar hex tetap persis
-                relief = clamp(dot(normal, lightView) / max(dot(upView, lightView), 0.2) / 0.95, 0.7, 1.0);
-            #endif
-            gl_FragColor = vec4(uGroundGrassColor * mix(0.35 / 1.05, 1.0, gSun) * relief, gl_FragColor.a);
-        }
-
+        `
         // ── Hujan: tanah basah & genangan ──
         float wetK = uWetness * (1.0 - coverColor.a);
         if (wetK > 0.001) {
+            // Di bawah atap / teritis / tajuk lebat hujan tidak sampai: tanah hanya lembap, tanpa genangan & riak
+            float shelter = rainShelter(vGroundWorldPos);
+            // Di bawah atap tanah tetap gelap lembap (hujan tertiup angin, air mengalir), hanya tanpa genangan,
+            // riak & kilau: tidak ada petak kering terang yang mencolok
+            float wetPuddle = 1.0 - shelter;
+            wetK *= 1.0 - shelter * 0.15;
             vec3 upV = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
             float flatness = smoothstep(0.93, 0.995, dot(normalize(normal), upV));
             // Genangan di cekungan acak tanah datar; makin lama hujan makin luas dan menyatu
             float pn = texture2D(uCoverNoise, vGroundWorldPos.xz * 0.045).r * 0.65
                      + texture2D(uCoverNoise, vGroundWorldPos.xz * 0.16).r * 0.35;
             float thr = mix(0.9, 0.5, uPuddles);
-            float puddle = smoothstep(thr, thr + 0.05, pn) * flatness * min(1.0, uPuddles * 2.0) * (1.0 - coverColor.a);
+            float puddle = smoothstep(thr, thr + 0.05, pn) * flatness * min(1.0, uPuddles * 2.0) * (1.0 - coverColor.a) * (1.0 - shelter);
             // Tanah basah lebih gelap; tepi genangan paling gelap karena paling jenuh air
             float rim = smoothstep(thr - 0.08, thr, pn) * (1.0 - puddle);
-            gl_FragColor.rgb *= mix(1.0, 0.64 - rim * 0.1, wetK);
+            gl_FragColor.rgb *= mix(1.0, 0.6 - rim * 0.1, wetK);
+            vec3 V = normalize(vViewPosition);
+            float ndv = clamp(dot(V, upV), 0.0, 1.0);
+            // Lapisan air tipis memantulkan langit di sudut rendah (kamera setinggi bahu)
+            float sheen = pow(1.0 - ndv, 5.0) * flatness;
+            gl_FragColor.rgb = mix(gl_FragColor.rgb, uPuddleSky * 0.8, sheen * 0.4 * wetK * wetPuddle);
             if (puddle > 0.001) {
-                vec3 V = normalize(vViewPosition);
-                float fres = 0.04 + 0.96 * pow(1.0 - clamp(dot(V, upV), 0.0, 1.0), 4.0);
-                float ripple = uRainAmount > 0.01 ? rainRipple(vGroundWorldPos.xz, uWeatherTime) * uRainAmount : 0.0;
-                // Air keruh menyerap warna tanah, permukaannya memantulkan langit
-                vec3 puddleCol = mix(gl_FragColor.rgb * 0.5, uPuddleSky * 0.92, clamp(fres * 0.9 + 0.12, 0.0, 1.0));
-                puddleCol += ripple * 0.16;
+                float fres = 0.04 + 0.96 * pow(1.0 - ndv, 4.0);
+                float ripple = 0.0;
+                vec2 slope = vec2(0.0);
+                if (uRainAmount > 0.01) {
+                    vec2 pp = vGroundWorldPos.xz;
+                    float r0 = rainRipple(pp, uWeatherTime);
+                    slope = vec2(rainRipple(pp + vec2(0.035, 0.0), uWeatherTime) - r0, rainRipple(pp + vec2(0.0, 0.035), uWeatherTime) - r0);
+                    ripple = r0 * min(1.0, uRainAmount);
+                    slope *= min(1.0, uRainAmount);
+                }
+                // Riak membelokkan pantulan: puncak memantul langit terang, lereng menampakkan dasar gelap
+                float distort = clamp(slope.x * 1.6 + slope.y * 1.1, -1.0, 1.0);
+                vec3 puddleCol = mix(gl_FragColor.rgb * 0.42, uPuddleSky * 0.9, clamp(fres * 0.9 + 0.12 + distort * 0.35, 0.0, 1.0));
+                puddleCol += ripple * 0.12 * uPuddleSky;
                 // Riak dari langkah karakter: puncak memantulkan langit lebih terang, lembah lebih gelap
                 float wave = puddleWaves(vGroundWorldPos.xz, uWeatherTime);
                 puddleCol = mix(puddleCol, uPuddleSky, clamp(wave, 0.0, 1.0) * 0.55);
@@ -559,24 +316,136 @@ groundMat.onBeforeCompile = function (shader) {
     );
 
     shader.fragmentShader = frag;
+    if (terra) {
+        TerraPaint.patchGroundShader(shader);
+        // Normal detail layer; di bawah salju/tanah tebal permukaan kembali halus
+        shader.fragmentShader = shader.fragmentShader.replace(
+            '#include <normal_fragment_maps>',
+            'normal = normalize((viewMatrix * vec4(normalize(mix(gNW, normalize(vWNrm), coverColor.a * 0.85)), 0.0)).xyz);'
+        );
+    }
     groundMat.userData.shader = shader;
 };
 
 const ground = new THREE.Mesh(groundGeo, groundMat);
 ground.receiveShadow = true; // Seluruh landscape menerima bayangan secara normal
+ground.castShadow = true;    // Tebing & bukit Terra Paint membayangi lembah (saat bermain ikut cache bayangan statis)
 scene.add(ground);
 
+// Dataran di sekeliling canvas (seperti Terra Paint): cakrawala tidak berakhir tiba-tiba saat lautan
+// pengelilingi pulau dimatikan. Warnanya = warna bidang, lalu ditelan kabut di kejauhan.
+const terrainSkirtMat = new THREE.MeshStandardMaterial({ roughness: 0.95, metalness: 0 });
+const terrainSkirt = new THREE.Group();
+terrainSkirt.name = 'TerrainSkirt';
+terrainSkirt.visible = false;
+scene.add(terrainSkirt);
+function updateTerrainSkirt() {
+    terrainSkirtMat.color.copy(defaultBaseGrassColor).convertSRGBToLinear();
+    terrainSkirt.children.forEach(m => { m.geometry.dispose(); });
+    terrainSkirt.clear();
+    const E = 6000, h = groundSize / 2;
+    const parts = [[0, -(E + h) / 2, 2 * E + groundSize, E - h], [0, (E + h) / 2, 2 * E + groundSize, E - h], [-(E + h) / 2, 0, E - h, groundSize], [(E + h) / 2, 0, E - h, groundSize]];
+    for (const [x, z, w, d] of parts) {
+        const g = new THREE.PlaneGeometry(w, d, 1, 1); g.rotateX(-Math.PI / 2);
+        const m = new THREE.Mesh(g, terrainSkirtMat); m.position.set(x, -0.01, z); m.receiveShadow = true; m.raycast = () => {};
+        terrainSkirt.add(m);
+    }
+}
+function setTerrainSkirtVisible(v) {
+    if (v && !terrainSkirt.children.length) updateTerrainSkirt();
+    terrainSkirt.visible = !!v;
+}
+window.updateTerrainSkirt = updateTerrainSkirt;
+window.setTerrainSkirtVisible = setTerrainSkirtVisible;
+
 // Studio Canvas Grid Lines (seperti new-character.html)
-let studioGrid = new THREE.GridHelper(groundSize, groundSize, 0x6e5d5f, 0x8c797b);
+// Map raksasa: garis grid tiap 10 m / 50 m supaya tidak jadi ribuan garis
+function studioGridDivisions(size) { return size <= 400 ? Math.round(size) : Math.round(size / (size <= 2000 ? 10 : 50)); }
+let studioGrid = new THREE.GridHelper(groundSize, studioGridDivisions(groundSize), 0x6e5d5f, 0x8c797b);
 studioGrid.position.y = 0.008;
 studioGrid.material.opacity = 0.32;
 studioGrid.material.transparent = true;
 scene.add(studioGrid);
 window.studioGrid = studioGrid;
 
-function setCanvasSize(newSize) {
-    newSize = Math.max(30, Math.min(300, parseFloat(newSize) || 80));
-    if (Math.abs(newSize - groundSize) < 0.001) return;
+// Ambil ulang grid (n+1)x(n+1) berisi comps nilai per titik ke grid baru (bilinear, koordinat ternormalisasi)
+function resampleTerrainGrid(src, srcN, comps, dstN) {
+    const ss = srcN + 1, ds = dstN + 1, out = new Float32Array(ds * ds * comps);
+    for (let r = 0; r < ds; r++) {
+        const fy = r / dstN * srcN, y0 = Math.min(srcN, Math.floor(fy)), y1 = Math.min(srcN, y0 + 1), ty = fy - y0;
+        for (let c = 0; c < ds; c++) {
+            const fx = c / dstN * srcN, x0 = Math.min(srcN, Math.floor(fx)), x1 = Math.min(srcN, x0 + 1), tx = fx - x0;
+            const a = (y0 * ss + x0) * comps, b = (y0 * ss + x1) * comps, d = (y1 * ss + x0) * comps, e = (y1 * ss + x1) * comps, o = (r * ds + c) * comps;
+            for (let k = 0; k < comps; k++) {
+                out[o + k] = (src[a + k] * (1 - tx) + src[b + k] * tx) * (1 - ty) + (src[d + k] * (1 - tx) + src[e + k] * tx) * ty;
+            }
+        }
+    }
+    return out;
+}
+window.resampleTerrainGrid = resampleTerrainGrid;
+
+// Grid data (tinggi / warna) dari map tersimpan dengan resolusi apa pun -> grid sekarang
+function terrainGridFromSaved(values, comps) {
+    if (!values || !values.length) return null;
+    const n = Math.round(Math.sqrt(values.length / comps)) - 1;
+    if (n < 1 || (n + 1) * (n + 1) * comps !== values.length) return null;
+    const src = values instanceof Float32Array ? values : Float32Array.from(values);
+    return n === groundSegments ? src : resampleTerrainGrid(src, n, comps, groundSegments);
+}
+window.terrainGridFromSaved = terrainGridFromSaved;
+
+// Ganti jumlah segmen terrain di tempat (objek groundGeo tetap sama), sculpt & warna ikut diambil ulang
+function setTerrainResolution(segs) {
+    segs = Math.max(2, Math.round(segs));
+    if (segs === groundSegments) return false;
+    const pos = groundGeo.attributes.position, col = groundGeo.attributes.color;
+    const oldH = new Float32Array(pos.count);
+    for (let i = 0; i < pos.count; i++) oldH[i] = pos.getY(i);
+    const newH = resampleTerrainGrid(oldH, groundSegments, 1, segs);
+    const newC = resampleTerrainGrid(col.array, groundSegments, 3, segs);
+    const g = new THREE.PlaneGeometry(groundSize, groundSize, segs, segs);
+    g.rotateX(-Math.PI / 2);
+    const p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) p.setY(i, newH[i]);
+    groundGeo.dispose();
+    groundGeo.setIndex(g.index);
+    groundGeo.setAttribute('position', p);
+    groundGeo.setAttribute('uv', g.attributes.uv);
+    // computeVertexNormals memakai ulang atribut normal lama bila ada, jadi ukurannya harus ikut diganti
+    groundGeo.setAttribute('normal', g.attributes.normal);
+    groundGeo.setAttribute('color', new THREE.BufferAttribute(newC, 3));
+    groundGeo.computeVertexNormals();
+    groundGeo.computeBoundingBox();
+    groundGeo.computeBoundingSphere();
+    groundSegments = segs;
+    window.groundSegments = segs;
+    if (typeof resizeTerrainHeightTexture === 'function') resizeTerrainHeightTexture(segs + 1);
+    if (typeof syncTerrainHeightToWater === 'function') syncTerrainHeightToWater();
+    if (window.PandoraGroundCover && typeof PandoraGroundCover.rebuildHeights === 'function' && PandoraGroundCover.uniforms) {
+        try { PandoraGroundCover.rebuildHeights(); } catch (err) { /* penutup tanah belum aktif */ }
+    }
+    return true;
+}
+window.setTerrainResolution = setTerrainResolution;
+
+let terrainResolutionTimer = null;
+// opts.immediate: resolusi langsung diganti (memuat map). Dari slider ditunda supaya tidak dihitung tiap geser.
+function setCanvasSize(newSize, opts) {
+    newSize = Math.max(30, Math.min(TERRAIN_MAX_SIZE, parseFloat(newSize) || 80));
+    const immediate = !!(opts && opts.immediate);
+    const applyResolution = () => {
+        terrainResolutionTimer = null;
+        if (setTerrainResolution(terrainSegmentsFor(groundSize))) {
+            if (typeof updateWaterCanvasSize === 'function') updateWaterCanvasSize(groundSize);
+            if (typeof syncTerrainHeightToWater === 'function') syncTerrainHeightToWater();
+            if (typeof updateTreesAndGrassPositions === 'function') updateTreesAndGrassPositions();
+        }
+    };
+    if (Math.abs(newSize - groundSize) < 0.001) {
+        if (immediate && terrainSegmentsFor(groundSize) !== groundSegments) applyResolution();
+        return;
+    }
 
     const oldSize = groundSize;
     const scaleFactor = newSize / oldSize;
@@ -603,7 +472,7 @@ function setCanvasSize(newSize) {
         if (studioGrid.geometry) studioGrid.geometry.dispose();
         if (studioGrid.material) studioGrid.material.dispose();
 
-        studioGrid = new THREE.GridHelper(groundSize, groundSize, 0x6e5d5f, 0x8c797b);
+        studioGrid = new THREE.GridHelper(groundSize, studioGridDivisions(groundSize), 0x6e5d5f, 0x8c797b);
         studioGrid.position.y = 0.008;
         studioGrid.material.opacity = 0.32;
         studioGrid.material.transparent = true;
@@ -611,6 +480,7 @@ function setCanvasSize(newSize) {
         scene.add(studioGrid);
         window.studioGrid = studioGrid;
     }
+    if (terrainSkirt.children.length) updateTerrainSkirt();
 
     // 3. Update uniform uGroundWaterGroundSize pada custom shader groundMat
     if (typeof groundMat !== 'undefined' && groundMat.userData && groundMat.userData.shader) {
@@ -628,6 +498,18 @@ function setCanvasSize(newSize) {
     if (typeof syncTerrainHeightToWater === 'function') {
         syncTerrainHeightToWater();
     }
+
+    // 5b. Resolusi grid mengikuti ukuran baru (detail sculpt tetap ±0.8 m per sel sampai batas)
+    if (terrainResolutionTimer) clearTimeout(terrainResolutionTimer);
+    if (immediate) applyResolution();
+    else terrainResolutionTimer = setTimeout(applyResolution, 300);
+
+    // 5c. Kamera editor & jarak pandang ikut ukuran map
+    if (typeof camera !== 'undefined' && camera) {
+        camera.far = Math.max(1000, newSize * 2.2);
+        camera.updateProjectionMatrix();
+    }
+    if (typeof controls !== 'undefined' && controls) controls.maxDistance = Math.max(160, newSize * 0.9);
 
     // 6. Update UI Slider & Badge
     const slider = document.getElementById('slider-canvas-size');
@@ -662,6 +544,7 @@ function setTerrainPlaneColor(colorHex) {
         colors[i * 3 + 2] = col.b;
     }
     groundGeo.attributes.color.needsUpdate = true;
+    if (terrainSkirt.children.length) terrainSkirtMat.color.copy(defaultBaseGrassColor).convertSRGBToLinear();
     if (typeof clearClayPebbles === 'function') {
         clearClayPebbles();
     }
@@ -969,9 +852,171 @@ function getTerrainNormalAt(x, z) {
     return normal.normalize();
 }
 
-function sculptTerrain(hitPoint, mode, radius) {
+/* ---------- Pahat tanah lanjutan ----------
+ * raise / lower : naik-turun lembut (kekuatan bisa diatur)
+ * hill          : bukit alami membulat + variasi noise, puncak dibatasi Tinggi Target
+ * mesa          : dataran tinggi rata (puncak datar di Tinggi Target, lereng halus) — cocok untuk jalan
+ * flatten       : ratakan ke tinggi titik awal sapuan (naik & turun)
+ * ramp          : tanjakan lurus dari titik awal ke titik kursor (tinggi awal → tinggi akhir), untuk jalan naik bukit
+ * smooth        : haluskan tonjolan / lekukan
+ */
+const sculptStroke = { active: false, mode: null, startX: 0, startZ: 0, startH: 0, snapshot: null };
+
+function sculptParam(id, fallback) {
+    const el = document.getElementById(id);
+    const v = el ? parseFloat(el.value) : NaN;
+    return Number.isFinite(v) ? v : fallback;
+}
+
+// noise nilai halus untuk variasi bentuk bukit
+function sculptNoise(x, z) {
+    const h = (ix, iz) => { let n = Math.imul(ix | 0, 374761393) + Math.imul(iz | 0, 668265263); n = Math.imul(n ^ (n >>> 13), 1274126177); return ((n ^ (n >>> 16)) >>> 0) / 4294967296; };
+    const xi = Math.floor(x), zi = Math.floor(z), xf = x - xi, zf = z - zi, u = xf * xf * (3 - 2 * xf), v = zf * zf * (3 - 2 * zf);
+    return h(xi, zi) * (1 - u) * (1 - v) + h(xi + 1, zi) * u * (1 - v) + h(xi, zi + 1) * (1 - u) * v + h(xi + 1, zi + 1) * u * v;
+}
+
+function beginSculptStroke(hitPoint, mode) {
     const posAttr = groundGeo.attributes.position;
-    const delta = mode === 'raise' ? 0.15 : -0.15;
+    sculptStroke.active = true;
+    sculptStroke.mode = mode;
+    sculptStroke.startX = hitPoint.x;
+    sculptStroke.startZ = hitPoint.z;
+    sculptStroke.startH = getTerrainHeightFast(hitPoint.x, hitPoint.z);
+    // Tanjakan digambar ulang dari bentuk awal setiap kali kursor bergerak
+    sculptStroke.snapshot = null;
+    if (mode === 'ramp') {
+        sculptStroke.snapshot = new Float32Array(posAttr.count);
+        for (let i = 0; i < posAttr.count; i++) sculptStroke.snapshot[i] = posAttr.getY(i);
+    }
+}
+
+function endSculptStroke() {
+    sculptStroke.active = false;
+    sculptStroke.snapshot = null;
+}
+
+// Bobot lereng: 1 di dalam inti datar, turun halus sampai 0 di tepi radius
+function sculptFalloff(dist, radius, slope) {
+    const inner = radius * (1 - slope);
+    if (dist <= inner) return 1;
+    if (dist >= radius) return 0;
+    return smoothstep(radius, inner, dist);
+}
+
+function sculptTerrainAdvanced(hitPoint, mode, radius) {
+    const posAttr = groundGeo.attributes.position;
+    const strength = sculptParam('slider-sculpt-strength', 0.5);
+    const target = sculptParam('slider-sculpt-height', 4);
+    const slope = sculptParam('slider-sculpt-slope', 0.5);
+    const halfSize = groundSize / 2;
+    const stride = groundSegments + 1;
+    if (!sculptStroke.active || sculptStroke.mode !== mode) beginSculptStroke(hitPoint, mode);
+
+    if (mode === 'ramp') {
+        const snap = sculptStroke.snapshot;
+        if (!snap) return;
+        const ax = sculptStroke.startX, az = sculptStroke.startZ, bx = hitPoint.x, bz = hitPoint.z;
+        const ha = sculptStroke.startH;
+        // tinggi ujung = tanah asli di titik kursor (sebelum sapuan ini)
+        const hb = sampleSnapshotHeight(snap, bx, bz);
+        const dx = bx - ax, dz = bz - az, L2 = dx * dx + dz * dz;
+        for (let i = 0; i < posAttr.count; i++) posAttr.setY(i, snap[i]);
+        if (L2 > 0.25) {
+            const minX = Math.min(ax, bx) - radius, maxX = Math.max(ax, bx) + radius;
+            const minZ = Math.min(az, bz) - radius, maxZ = Math.max(az, bz) + radius;
+            const gx0 = Math.max(0, Math.floor((minX + halfSize) / groundSize * groundSegments));
+            const gx1 = Math.min(groundSegments, Math.ceil((maxX + halfSize) / groundSize * groundSegments));
+            const gz0 = Math.max(0, Math.floor((minZ + halfSize) / groundSize * groundSegments));
+            const gz1 = Math.min(groundSegments, Math.ceil((maxZ + halfSize) / groundSize * groundSegments));
+            for (let gz = gz0; gz <= gz1; gz++) for (let gx = gx0; gx <= gx1; gx++) {
+                const idx = gz * stride + gx, vx = posAttr.getX(idx), vz = posAttr.getZ(idx);
+                const t = Math.max(0, Math.min(1, ((vx - ax) * dx + (vz - az) * dz) / L2));
+                const px = ax + dx * t, pz = az + dz * t;
+                const w = sculptFalloff(Math.hypot(vx - px, vz - pz), radius, slope);
+                if (w <= 0) continue;
+                const tt = t * t * (3 - 2 * t) * 0.35 + t * 0.65; // ujung sedikit melandai
+                const want = ha + (hb - ha) * tt;
+                posAttr.setY(idx, snap[idx] + (want - snap[idx]) * w);
+            }
+        }
+        posAttr.needsUpdate = true;
+        if (typeof syncTerrainHeightToWater === 'function') syncTerrainHeightToWater();
+        return;
+    }
+
+    const centerGX = ((hitPoint.x + halfSize) / groundSize) * groundSegments;
+    const centerGZ = ((hitPoint.z + halfSize) / groundSize) * groundSegments;
+    const gridRadius = Math.ceil((radius / groundSize) * groundSegments) + 1;
+    const minX = Math.max(0, Math.floor(centerGX - gridRadius)), maxX = Math.min(groundSegments, Math.ceil(centerGX + gridRadius));
+    const minZ = Math.max(0, Math.floor(centerGZ - gridRadius)), maxZ = Math.min(groundSegments, Math.ceil(centerGZ + gridRadius));
+
+    // Haluskan memakai salinan, agar hasil tidak bergantung urutan vertex
+    let src = null;
+    if (mode === 'smooth') {
+        src = new Float32Array(posAttr.count);
+        for (let i = 0; i < posAttr.count; i++) src[i] = posAttr.getY(i);
+    }
+
+    let modified = false;
+    for (let gz = minZ; gz <= maxZ; gz++) {
+        for (let gx = minX; gx <= maxX; gx++) {
+            const idx = gz * stride + gx;
+            const vx = posAttr.getX(idx), vz = posAttr.getZ(idx);
+            const dist = Math.hypot(vx - hitPoint.x, vz - hitPoint.z);
+            if (dist > radius) continue;
+            const y = posAttr.getY(idx);
+            let ny = y;
+
+            if (mode === 'hill') {
+                // profil lonceng + noise, tumbuh perlahan sampai tinggi target
+                const bell = Math.pow(Math.cos(Math.min(1, dist / radius) * Math.PI / 2), 1.6);
+                const n = sculptNoise(vx * 0.18 + 7.3, vz * 0.18 - 3.1) * 0.65 + sculptNoise(vx * 0.45, vz * 0.45) * 0.35;
+                const want = target * bell * (0.78 + 0.44 * n);
+                if (want > y) ny = y + (want - y) * (0.08 + 0.32 * strength);
+            } else if (mode === 'mesa') {
+                const w = sculptFalloff(dist, radius, slope);
+                const want = target * w;
+                if (want > y) ny = y + (want - y) * (0.25 + 0.75 * strength);
+            } else if (mode === 'flatten') {
+                const w = sculptFalloff(dist, radius, slope);
+                ny = y + (sculptStroke.startH - y) * w * (0.2 + 0.8 * strength);
+            } else if (mode === 'smooth') {
+                let sum = 0, cnt = 0;
+                for (let oz = -1; oz <= 1; oz++) for (let ox = -1; ox <= 1; ox++) {
+                    const nx = gx + ox, nz = gz + oz;
+                    if (nx < 0 || nz < 0 || nx > groundSegments || nz > groundSegments) continue;
+                    sum += src[nz * stride + nx]; cnt++;
+                }
+                const w = Math.cos((dist / radius) * (Math.PI / 2));
+                ny = y + (sum / cnt - y) * w * (0.15 + 0.7 * strength);
+            }
+            if (ny !== y) { posAttr.setY(idx, ny); modified = true; }
+        }
+    }
+    if (modified) {
+        posAttr.needsUpdate = true;
+        if (typeof syncTerrainHeightToWater === 'function') syncTerrainHeightToWater();
+    }
+}
+
+function sampleSnapshotHeight(snap, x, z) {
+    const halfSize = groundSize / 2;
+    const gx = Math.max(0, Math.min(groundSegments, ((x + halfSize) / groundSize) * groundSegments));
+    const gz = Math.max(0, Math.min(groundSegments, ((z + halfSize) / groundSize) * groundSegments));
+    const x0 = Math.min(groundSegments - 1, Math.floor(gx)), z0 = Math.min(groundSegments - 1, Math.floor(gz));
+    const tx = gx - x0, tz = gz - z0, s = groundSegments + 1;
+    const a = snap[z0 * s + x0], b = snap[z0 * s + x0 + 1], c = snap[(z0 + 1) * s + x0], d = snap[(z0 + 1) * s + x0 + 1];
+    return (a * (1 - tx) + b * tx) * (1 - tz) + (c * (1 - tx) + d * tx) * tz;
+}
+
+function sculptTerrain(hitPoint, mode, radius) {
+    if (mode !== 'raise' && mode !== 'lower') {
+        sculptTerrainAdvanced(hitPoint, mode, radius);
+        return;
+    }
+    const posAttr = groundGeo.attributes.position;
+    const strength = sculptParam('slider-sculpt-strength', 0.5);
+    const delta = (mode === 'raise' ? 0.15 : -0.15) * (0.3 + strength * 1.4);
 
     const halfSize = groundSize / 2;
     const centerGX = ((hitPoint.x + halfSize) / groundSize) * groundSegments;

@@ -4,6 +4,15 @@
 // ==========================================
 const clock = new THREE.Clock();
 
+// Render scene utama ke target (null = layar). Sungai Terra Paint butuh pass volume (dasar, batu & ikan
+// terlihat menembus air) dan pantulan planar, jadi semua jalur render lewat sini.
+function renderSceneTo(target) {
+    if (window.TerraPaint && TerraPaint.renderScene && TerraPaint.renderScene(target)) return;
+    renderer.setRenderTarget(target);
+    renderer.render(scene, camera);
+}
+window.renderSceneTo = renderSceneTo;
+
 // Material yang dipakai bersama InstancedMesh berwarna dan tanpa warna membuat Three membaca instanceColor
 // yang null, dan galat itu menghentikan render tiap frame. Mesh tersebut diberi warna putih (tampilan sama).
 const renderBufferDirectOriginal = renderer.renderBufferDirect;
@@ -85,6 +94,10 @@ const ShadowCache = {
         treeBarkGroup.traverse(collect);
         treeLeafGroup.traverse(collect);
         PandoraPlateaus.group.traverse(collect);
+        // Landscape & tanaman Terra Paint diam selama bermain (dipanggang ulang saat diubah)
+        if (typeof ground !== 'undefined' && ground.castShadow) casters.push(ground);
+        const terraPlants = scene.getObjectByName('TerraPlants');
+        if (terraPlants) terraPlants.traverse(collect);
         return casters;
     },
 
@@ -255,7 +268,7 @@ function animate() {
     if (window.PandoraGamePaused) {
         clock.getDelta();
         // Saat stage disiapkan di balik menu judul, menggambar hanya memboroskan baterai
-        if (!window.PandoraRenderHold) renderer.render(scene, camera);
+        if (!window.PandoraRenderHold) renderSceneTo(null);
         return;
     }
     updateShadowSchedule(isGameplay);
@@ -314,6 +327,7 @@ function animate() {
     }
     if (window.PandoraWeather) PandoraWeather.update(delta);
     if (window.PandoraImportBatcher) PandoraImportBatcher.update(delta);
+    if (window.PandoraCityRuntime) PandoraCityRuntime.update(delta);
     if (typeof updateFog === 'function') {
         updateFog(delta, elapsedTime);
     }
@@ -432,9 +446,13 @@ function animate() {
         BossKillCam.render();
         BossKillCam.afterRender();
     } else if (PandoraPostFX.enabled()) {
+        if (window.PandoraTone) PandoraTone.tick(realDelta);
         PandoraPostFX.render();
+    } else if (window.PandoraTone && PandoraTone.active()) {
+        PandoraTone.tick(realDelta);
+        PandoraTone.render();
     } else {
-        renderer.render(scene, camera);
+        renderSceneTo(null);
     }
     FpsCounter.note(updatesDone - frameNow, performance.now() - updatesDone);
 }

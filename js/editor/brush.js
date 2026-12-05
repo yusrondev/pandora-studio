@@ -36,7 +36,8 @@ function updateToolControlsState() {
         (typeof selectBushBrush !== 'undefined' && selectBushBrush.value !== 'none') ||
         (typeof selectButterflyBrush !== 'undefined' && selectButterflyBrush.value !== 'none') ||
         (typeof selectFogBrush !== 'undefined' && selectFogBrush.value !== 'none') ||
-        (typeof selectTreeMode !== 'undefined' && selectTreeMode.value !== 'none')
+        (typeof selectTreeMode !== 'undefined' && selectTreeMode.value !== 'none') ||
+        (window.TerraPaint && TerraPaint.isActive())
     );
 
     controls.enabled = true;
@@ -69,6 +70,7 @@ function isSpawnerToolActive() {
         !!window.isPlayerSpawnModeActive ||
         !!window.isPortalPlacementActive ||
         !!window.isTriggerPlacementActive ||
+        !!(window.TerraPaint && TerraPaint.isActive()) ||
         (typeof CinematicManager !== 'undefined' && (CinematicManager.isDrawingMode || CinematicManager.isDrawingFoxMode));
 }
 window.isSpawnerToolActive = isSpawnerToolActive;
@@ -133,6 +135,11 @@ function handleBrushAction(event) {
 
         const roadBrush = selectRoadBrush.value;
         if (roadBrush !== 'none') {
+            if (roadBrush === 'road_asphalt' || roadBrush === 'road_sidewalk') {
+                // Jalan raya / trotoar: tekan = titik awal, seret = pratinjau garis, lepas = bangun ruas (lihat pointerup)
+                if (window.PandoraRoads) PandoraRoads.drag(hitPoint, !!event.shiftKey);
+                return;
+            }
             if (roadBrush === 'road_stone_floor') {
                 if (typeof spawnStoneFloorGrid === 'function') {
                     spawnStoneFloorGrid(hitPoint);
@@ -547,6 +554,16 @@ function handleCanvasPointerDown(e) {
                 }
             }
 
+            if (hitPoint && (selectRoadBrush.value === 'road_asphalt' || selectRoadBrush.value === 'road_sidewalk')) {
+                // Klik kanan: hapus satu ruas jalan raya di bawah kursor
+                if (window.PandoraRoads) {
+                    if (PandoraRoads.isDrawing()) PandoraRoads.cancel();
+                    saveState();
+                    if (!PandoraRoads.removeAt(hitPoint)) undoStack.pop();
+                }
+                if (e.stopPropagation) e.stopPropagation();
+                return;
+            }
             if (hitPoint) {
                 saveState();
                 isRightMouseDown = true;
@@ -684,6 +701,10 @@ function handleCanvasPointerDown(e) {
                 if (typeof selectFernBrush !== 'undefined' && selectFernBrush.value === 'spawn_fern_single') {
                     lastFernSingleDragPos = hitPoint.clone();
                 }
+                // Pahat lanjutan butuh titik awal sapuan (ratakan, tanjakan)
+                if (selectTerrainMode.value !== 'none' && !selectTerrainMode.value.startsWith('shape_') && typeof beginSculptStroke === 'function') {
+                    beginSculptStroke(hitPoint, selectTerrainMode.value);
+                }
                 if (typeof controls !== 'undefined') controls.enabled = false;
                 handleBrushAction(e);
                 if (e.stopPropagation) e.stopPropagation();
@@ -792,7 +813,8 @@ treeCrownPreviewMesh.renderOrder = 1002;
 treeReticleGroup.add(treeCrownPreviewMesh);
 
 function updateBrushReticle(hitPoint, normal) {
-    if ((typeof isPlayMode !== 'undefined' && isPlayMode) || (typeof CinematicManager !== 'undefined' && CinematicManager.isPlaying)) {
+    // Kuas Terra Paint menggambar cincinnya sendiri di shader landscape (mengikuti lekuk tanah)
+    if ((window.TerraPaint && TerraPaint.isActive()) || (typeof isPlayMode !== 'undefined' && isPlayMode) || (typeof CinematicManager !== 'undefined' && CinematicManager.isPlaying)) {
         brushReticleGroup.visible = false;
         return;
     }
@@ -835,7 +857,16 @@ function updateBrushReticle(hitPoint, normal) {
         else if (sculptMode === 'lower') colorHex = 0xf97316;  // Oranye merah (Turunkan lembah)
         else colorHex = 0xeab308;                              // Kuning emas (Ratakan tanah)
     } else if (roadBrush !== 'none') {
-        if (roadBrush === 'road_stone_floor') {
+        if (roadBrush === 'road_asphalt' || roadBrush === 'road_sidewalk') {
+            radius = (window.PandoraRoads) ? PandoraRoads.halfWidth() : 3.6;
+            colorHex = 0xff9a1f;
+            if (window.PandoraRoads) {
+                const sn = PandoraRoads.snapPreview(hitPoint, false);
+                brushReticleGroup.position.set(sn.x, getTerrainHeightFast(sn.x, sn.z) + 0.08, sn.z);
+                if (sn.kind !== 'free') colorHex = 0x22d3ee; // menempel ke simpul / jalan lain
+            }
+            brushReticleGroup.quaternion.identity();
+        } else if (roadBrush === 'road_stone_floor') {
             const sz = (typeof StoneFloorBrush !== 'undefined' && StoneFloorBrush.getGridSize) ? StoneFloorBrush.getGridSize() : 4;
             const TILE = (typeof StoneFloorBrush !== 'undefined' && StoneFloorBrush.getActiveTileSize) ? StoneFloorBrush.getActiveTileSize() : 3.50;
             // Radius reticle mengikuti ukuran ubin dan grid (sz * TILE) / 2
@@ -1033,6 +1064,11 @@ window.addEventListener('mousemove', handleCanvasPointerMove);
 
 window.addEventListener('mouseleave', () => {
     brushReticleGroup.visible = false;
+    if (typeof endSculptStroke === 'function') endSculptStroke();
+    if (window.PandoraRoads && PandoraRoads.isDrawing()) {
+        PandoraRoads.cancel();
+        if (typeof undoStack !== 'undefined') undoStack.pop();
+    }
     isMouseDown = false;
     isRightMouseDown = false;
     lastFernSingleDragPos = null;
@@ -1144,10 +1180,16 @@ if (typeof sliderFogRadius !== 'undefined') {
 
 function handleCanvasPointerUp(e) {
     if (typeof isPlayMode !== 'undefined' && isPlayMode) return;
+    if (typeof endSculptStroke === 'function') endSculptStroke();
     if (isMouseDown && selectTerrainMode.value !== 'none') {
         groundGeo.computeVertexNormals();
         updateTreesAndGrassPositions();
         if (typeof syncWaterGeometryWithTerrain === 'function') syncWaterGeometryWithTerrain();
+        if (window.PandoraRoads) PandoraRoads.refresh(); // jalan raya ikut lekuk tanah baru
+    }
+    if (window.PandoraRoads && PandoraRoads.isDrawing()) {
+        // Ruas terlalu pendek / batal: buang snapshot undo yang diambil saat pointerdown
+        if (!PandoraRoads.end() && typeof undoStack !== 'undefined') undoStack.pop();
     }
     isMouseDown = false;
     isRightMouseDown = false;

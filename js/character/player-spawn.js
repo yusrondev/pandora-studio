@@ -263,13 +263,9 @@ class PlayerSpawnManagerClass {
 
         const btnInspector = document.getElementById('btn-player-spawn-pick');
         if (btnInspector) {
-            if (nextState) {
-                btnInspector.classList.add('active');
-                btnInspector.innerHTML = '<span>🎯 Klik pada Map... (ESC Batal)</span>';
-            } else {
-                btnInspector.classList.remove('active');
-                btnInspector.innerHTML = '<span>🎯 Klik Map untuk Pindah</span>';
-            }
+            btnInspector.classList.toggle('active', nextState);
+            const txt = document.getElementById('txt-player-spawn-pick');
+            if (txt) txt.textContent = nextState ? 'Klik di Map... (Esc batal)' : 'Klik Map untuk Pindah';
         }
 
         // Matikan mode tool lain jika aktif dan buka accordion

@@ -830,6 +830,67 @@ function removeSidewaysPart(offset) {
     offset.z -= rightZ * side;
 }
 
+// ========================================================
+// KAMERA EKSPLORASI (gaya Phantom Blade Zero) <-> KAMERA PERTARUNGAN
+// Tanpa musuh di sekitar: kamera di atas bahu kanan, karakter di sepertiga kiri layar, titik fokus
+// setinggi dada, kamera setinggi bahu & hampir datar, sedikit lebih dekat dan lebih lebar (pemandangan
+// terlihat). Begitu ada bos / minion hidup di dekat pemain, kamera kembali ke kamera pertarungan
+// (karakter di tengah) dengan transisi halus, dan sebaliknya.
+// ========================================================
+const EXPLORE_CAM_FOV = 50;            // derajat (kamera pertarungan: BASE_CAM_FOV)
+const BASE_CAM_FOV = 45;
+const EXPLORE_CAM_SHOULDER = 0.16;     // karakter di ~34% lebar layar dari kiri
+// Framing diukur dari tinggi asli karakter, jadi sama persis untuk karakter mana pun:
+const EXPLORE_CAM_BODY_FILL = 0.655;   // dari persamaan proyeksi: kepala tepat ~34% dari atas, kaki ~98% (pitch 4°, FOV 50°)
+const EXPLORE_CAM_FOCUS = 0.758;       // tengah layar = 75.8% tinggi tubuh dari kaki (dada atas)
+const COMBAT_CAM_FOCUS = 0.95;         // pertarungan: x skala karakter (seperti sebelumnya)
+const EXPLORE_CAM_PITCH = 4.0;         // derajat: hampir datar, sedikit menunduk (kamera setinggi bahu)
+const EXPLORE_CAM_PITCH_RETURN = 1.2;  // kembali ke sudut eksplorasi saat kamera tidak digeser pemain
+const EXPLORE_ENEMY_NEAR = 15.0;       // musuh sedekat ini -> kamera pertarungan
+const EXPLORE_ENEMY_FAR = 19.0;        // ...dan baru kembali eksplorasi setelah musuh sejauh ini (tidak berkedip)
+const EXPLORE_BLEND_IN_TIME = 1.0;     // detik transisi ke kamera eksplorasi
+const EXPLORE_BLEND_OUT_TIME = 0.8;    // detik transisi ke kamera pertarungan
+let _exploreBlend = 1.0;
+let _enemyNearCam = false;
+
+/** Ada musuh (bos maupun minion) yang masih hidup di dekat pemain? */
+function isAnyEnemyNear(playerRoot) {
+    if (!playerRoot) return false;
+    const list = (typeof spawnedFoxesList !== 'undefined' && Array.isArray(spawnedFoxesList))
+        ? spawnedFoxesList
+        : ((typeof window !== 'undefined' && Array.isArray(window.spawnedFoxesList)) ? window.spawnedFoxesList : []);
+    const range = _enemyNearCam ? EXPLORE_ENEMY_FAR : EXPLORE_ENEMY_NEAR;
+    const r2 = range * range;
+    for (let i = 0; i < list.length; i++) {
+        const item = list[i];
+        if (!item || !isEnemyAlive(item)) continue;
+        const dx = item.root.position.x - playerRoot.position.x, dz = item.root.position.z - playerRoot.position.z;
+        if (dx * dx + dz * dz <= r2) return true;
+    }
+    return false;
+}
+window.isAnyEnemyNear = isAnyEnemyNear;
+
+/** Tinggi berdiri karakter (dunia), dari mesh tubuh pose ikat; disimpan per karakter. */
+function characterStandHeight(playerRoot, fallbackScale) {
+    const ud = playerRoot.userData;
+    if (ud.__camStandHeight && ud.__camStandHeightAt > performance.now() - 5000) return ud.__camStandHeight;
+    let h = 0;
+    playerRoot.traverse(m => {
+        if (!m.isSkinnedMesh || !m.geometry || (m.userData && (m.userData.isClothCape || m.userData.isEagleVisionTwin))) return;
+        for (let p = m.parent; p; p = p.parent) if (p.userData && p.userData.isAttachmentSocket) return;
+        if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
+        const bb = m.geometry.boundingBox;
+        _camScaleTmp.setFromMatrixScale(m.matrixWorld);
+        h = Math.max(h, (bb.max.y - bb.min.y) * _camScaleTmp.y);
+    });
+    if (!(h > 0.2)) h = 0.93 * (fallbackScale || 1.85);
+    ud.__camStandHeight = h;
+    ud.__camStandHeightAt = performance.now();
+    return h;
+}
+const _camScaleTmp = new THREE.Vector3();
+
 function stepEncounterBlend(value, isActive, dt) {
     return isActive
         ? Math.min(1.0, value + dt / ENCOUNTER_BLEND_IN_TIME)
@@ -846,6 +907,9 @@ let _deathCam = null;
 
 function updateDeathCamera(dt, playerRoot) {
     if (!_deathCam) {
+        // kamera gugur selalu di tengah, tanpa geser bahu / FOV eksplorasi
+        if (camera.view && camera.view.enabled) camera.clearViewOffset();
+        if (camera.fov !== BASE_CAM_FOV) { camera.fov = BASE_CAM_FOV; camera.updateProjectionMatrix(); }
         // Animasi jatuh menggeser tubuh menjauh dari root, jadi kamera mengikuti tulang pinggul
         let hips = null;
         playerRoot.traverse(child => {
@@ -1227,6 +1291,17 @@ function updateWolfPhysics(dt, elapsed) {
                     }
                 }
             }
+        }
+    }
+
+    // ========================================================
+    // 1A2. COLLISION TERRA PAINT: batang pohon (presisi bentuk batang) & garis collision buatan di editor
+    // ========================================================
+    if (window.TerraPaint && TerraPaint.collideCircle) {
+        const tc = TerraPaint.collideCircle(foxRoot.position.x, foxRoot.position.z, foxRoot.position.y, heroRadius);
+        if (tc) {
+            foxRoot.position.x += tc.dx; foxRoot.position.z += tc.dz;
+            camera.position.x += tc.dx; camera.position.z += tc.dz;
         }
     }
 
@@ -1796,15 +1871,24 @@ function updateWolfPhysics(dt, elapsed) {
     // 3. FREE ORBIT SPRING-ARM CAMERA DENGAN SMOOTH ANTI-OBSTACLE OCCLUSION & COMBAT AUTO-LOCK
     // ========================================================
     // Titik fokus kamera mengikuti dada/kepala Hero character atau midpoint antara Hero dan Enemy yang di-lock
-    const playerTargetPos = new THREE.Vector3(
-        foxRoot.position.x,
-        foxRoot.position.y + 0.95 * foxScale,
-        foxRoot.position.z
-    );
-
     const activeBoss = findActiveBossEnemy(foxRoot);
     window.activeBossEncounter = activeBoss;
     if (!activeBoss) _bossAimPos = null;
+
+    // Eksplorasi (tanpa musuh) <-> pertarungan, dengan transisi halus
+    _enemyNearCam = !!activeBoss || !!window.currentCombatLockTarget || isAnyEnemyNear(foxRoot);
+    _exploreBlend = _enemyNearCam
+        ? Math.max(0.0, _exploreBlend - dt / EXPLORE_BLEND_OUT_TIME)
+        : Math.min(1.0, _exploreBlend + dt / EXPLORE_BLEND_IN_TIME);
+    const exploreWeight = THREE.MathUtils.smoothstep(_exploreBlend, 0, 1);
+    window.cameraExploreWeight = exploreWeight;
+
+    const standH = characterStandHeight(foxRoot, foxScale);
+    const playerTargetPos = new THREE.Vector3(
+        foxRoot.position.x,
+        foxRoot.position.y + THREE.MathUtils.lerp(COMBAT_CAM_FOCUS * foxScale, EXPLORE_CAM_FOCUS * standH, exploreWeight),
+        foxRoot.position.z
+    );
 
     // Lock combat melepas target di luar jangkauan; target lama tidak boleh terus menarik kamera
     let combatLockTarget = window.currentCombatLockTarget || null;
@@ -1882,6 +1966,9 @@ function updateWolfPhysics(dt, elapsed) {
         _bossEncounter = null;
         _bossCamBlend = 0.0;
         _combatCamBlend = 0.0;
+        _enemyNearCam = isAnyEnemyNear(foxRoot);
+        _exploreBlend = _enemyNearCam ? 0.0 : 1.0;
+        camOrbitPitch = THREE.MathUtils.degToRad(THREE.MathUtils.lerp(PLAY_CAMERA_START_PITCH, EXPLORE_CAM_PITCH, _exploreBlend));
     }
 
     // Inisialisasi camOrbitYaw & camOrbitPitch jika belum ada
@@ -1930,6 +2017,12 @@ function updateWolfPhysics(dt, elapsed) {
         }
     }
 
+    // Eksplorasi: sudut naik-turun kamera pelan kembali setinggi bahu saat pemain tidak menggeser kamera
+    if (!isUserHoldingCamera && !PandoraDodge.active && exploreWeight > 0.001) {
+        const goal = THREE.MathUtils.degToRad(EXPLORE_CAM_PITCH);
+        camOrbitPitch += (goal - camOrbitPitch) * Math.min(1, EXPLORE_CAM_PITCH_RETURN * dt) * exploreWeight;
+    }
+
     window.camOrbitYaw = camOrbitYaw;
     window.camOrbitPitch = camOrbitPitch;
 
@@ -1953,7 +2046,10 @@ function updateWolfPhysics(dt, elapsed) {
     // Smoothstep easing agar transisi zoom terasa organik & sinematik
     const smoothEdge = edgeFactor * edgeFactor * (3.0 - 2.0 * edgeFactor);
 
-    const userTargetDist = THREE.MathUtils.clamp(userPreferredDist, 2.4, 18.0);
+    // Eksplorasi: jarak supaya tubuh mengisi EXPLORE_CAM_BODY_FILL tinggi layar (zoom pemain tetap berlaku)
+    const exploreDist = standH / (EXPLORE_CAM_BODY_FILL * 2 * Math.tan(THREE.MathUtils.degToRad(EXPLORE_CAM_FOV) / 2))
+        * (userPreferredDist / PLAY_CAMERA_START_DIST);
+    const userTargetDist = THREE.MathUtils.lerp(THREE.MathUtils.clamp(userPreferredDist, 2.4, 18.0), Math.max(1.6, exploreDist), exploreWeight);
     // Jarak zoom mendekat saat di ujung map
     const edgeZoomDist = Math.min(userTargetDist, Math.max(4.2, userTargetDist * 0.75));
     let effectiveTargetDist = THREE.MathUtils.lerp(userTargetDist, edgeZoomDist, smoothEdge);
@@ -2023,9 +2119,15 @@ function updateWolfPhysics(dt, elapsed) {
     }
     camera.position.copy(controls.target).addScaledVector(rayDir, Math.min(currentCamDist, _springArmDist));
 
-    // setViewOffset menurunkan aspect dari ukuran penuh, jadi ukurannya harus mengikuti aspect layar
-    if (PLAY_CAMERA_SHOULDER !== 0) {
-        camera.setViewOffset(camera.aspect, 1, camera.aspect * PLAY_CAMERA_SHOULDER, 0, camera.aspect, 1);
+    // FOV: eksplorasi sedikit lebih lebar (pemandangan), pertarungan kembali normal
+    const camFov = THREE.MathUtils.lerp(BASE_CAM_FOV, EXPLORE_CAM_FOV, exploreWeight);
+    if (Math.abs(camera.fov - camFov) > 0.001) { camera.fov = camFov; camera.updateProjectionMatrix(); }
+    // Kamera bahu: gambarnya yang digeser (terhadap lebar layar), bukan posisi kamera, karena yaw kamera
+    // dihitung ulang dari posisi kamera tiap frame. setViewOffset menurunkan aspect dari ukuran penuh,
+    // jadi ukurannya harus mengikuti aspect layar.
+    const camShoulder = PLAY_CAMERA_SHOULDER + EXPLORE_CAM_SHOULDER * exploreWeight;
+    if (Math.abs(camShoulder) > 0.0005) {
+        camera.setViewOffset(camera.aspect, 1, camera.aspect * camShoulder, 0, camera.aspect, 1);
     } else if (camera.view && camera.view.enabled) {
         camera.clearViewOffset();
     }

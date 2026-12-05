@@ -24,6 +24,17 @@ class GLBImporterManager {
         this.isDraggingGizmo = false;
         this.raycaster = new THREE.Raycaster();
         this.mousePos = new THREE.Vector2();
+        // Multi-seleksi: kumpulan record terpilih; selectedIndex = objek aktif (panel properti)
+        this.selection = new Set();
+        this.pivot = new THREE.Object3D();
+        this.pivot.name = 'GLBSelectionPivot';
+        this.boxHelpers = new Map();
+        this._drag = null;
+        // Mode geser: 'snap' = Tempel (sisi objek menempel ke objek lain tanpa celah), 'free' = Bebas
+        this.snapMode = (() => { try { return localStorage.getItem('pandora_snap_mode') || 'snap'; } catch (e) { return 'snap'; } })();
+        this.snapDistance = 0.35;   // jarak tarik (m)
+        this._altHeld = false;
+        this._snapBoxes = null;
     }
 
     init() {
@@ -49,10 +60,31 @@ class GLBImporterManager {
                 }
             });
 
+            // Undo sebelum objek digeser; untuk banyak objek simpan posisi relatif terhadap pivot
+            this.transformControl.addEventListener('mouseDown', () => {
+                if (typeof saveState === 'function') saveState();
+                this.prepareSnap();
+                const recs = this.selectedRecords();
+                if (recs.length > 1) {
+                    this.pivot.updateMatrixWorld(true);
+                    const inv = new THREE.Matrix4().copy(this.pivot.matrixWorld).invert();
+                    this._drag = recs.map(r => { r.root.updateMatrixWorld(true); return { r, rel: inv.clone().multiply(r.root.matrixWorld) }; });
+                }
+            });
+            this.transformControl.addEventListener('mouseUp', () => {
+                this._drag = null;
+                this._snapBoxes = null;
+                this.selectedRecords().forEach(r => { r._meshCollider = null; });
+                this.updateHelpers();
+            });
+
             this.transformControl.addEventListener('change', () => {
-                if (this.selectedIndex >= 0 && this.importedObjectsList[this.selectedIndex]) {
+                if (this._drag) this.applyGroupTransform();
+                if (this.isDraggingGizmo && this._snapBoxes) this.applySnap();
+                if (!this._drag && this.selectedIndex >= 0 && this.importedObjectsList[this.selectedIndex]) {
                     this.syncUIFromTransform(this.selectedIndex);
                 }
+                if (this.boxHelpers.size) this.boxHelpers.forEach(h => h.update());
             });
 
             scene.add(this.transformControl);
@@ -85,6 +117,12 @@ class GLBImporterManager {
 
             viewport.addEventListener('drop', (e) => {
                 e.preventDefault();
+                const libFile = e.dataTransfer && e.dataTransfer.getData('application/x-pandora-asset');
+                if (libFile) {
+                    const point = this.groundPointAt(e.clientX, e.clientY);
+                    this.addFromLibrary(libFile, e.dataTransfer.getData('text/plain'), point);
+                    return;
+                }
                 if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length > 0) {
                     const file = e.dataTransfer.files[0];
                     const ext = file.name.split('.').pop().toLowerCase();
@@ -92,6 +130,29 @@ class GLBImporterManager {
                         this.importFile(file);
                     }
                 }
+            });
+
+            // 3a. Shift/Ctrl + klik = tambah/kurangi pilihan, Shift/Ctrl + seret = kotak seleksi.
+            // Fase capture: mendahului OrbitControls sehingga kamera tidak ikut berputar/geser.
+            viewport.addEventListener('pointerdown', (e) => {
+                if (e.button !== 0 || !(e.shiftKey || e.ctrlKey || e.metaKey)) return;
+                if (e.target !== renderer.domElement) return;
+                if (!this.canPickInViewport()) return;
+                if (this.transformControl && this.transformControl.axis) return;   // sedang di atas gizmo
+                e.stopPropagation();
+                e.preventDefault();
+                this.startMarquee(e);
+            }, true);
+            // 3b. Klik (tanpa seret) di area kosong = batal pilih, seperti editor profesional
+            viewport.addEventListener('pointerdown', (e) => {
+                if (e.button !== 0 || e.target !== renderer.domElement) return;
+                this._clickStart = { x: e.clientX, y: e.clientY, gizmo: !!(this.transformControl && this.transformControl.axis) };
+            });
+            viewport.addEventListener('pointerup', (e) => {
+                const st = this._clickStart; this._clickStart = null;
+                if (!st || e.button !== 0 || st.gizmo || Math.hypot(e.clientX - st.x, e.clientY - st.y) > 4) return;
+                if (!this.canPickInViewport() || this.selection.size === 0) return;
+                if (this.pickAt(e.clientX, e.clientY) === -1) this.selectObject(-1);
             });
 
             // 3. Click to Select Asset directly in 3D Viewport
@@ -125,22 +186,44 @@ class GLBImporterManager {
             });
         }
 
+        window.addEventListener('keydown', (e) => { if (e.key === 'Alt') this._altHeld = true; });
+        window.addEventListener('keyup', (e) => { if (e.key === 'Alt') this._altHeld = false; });
+        window.addEventListener('blur', () => { this._altHeld = false; });
+
         // 4. Desktop Blender-style Hotkeys
         window.addEventListener('keydown', (e) => {
             if (typeof isPlayMode !== 'undefined' && isPlayMode) return;
             const tag = (e.target && e.target.tagName) ? e.target.tagName.toUpperCase() : '';
             if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
 
-            // Shift + D: Duplicate selected asset (Blender standard)
-            if ((e.key === 'd' || e.key === 'D') && e.shiftKey) {
-                if (this.selectedIndex >= 0) {
+            const key = e.key.toLowerCase();
+            // Ctrl+D / Shift+D: duplikat semua objek terpilih
+            if (key === 'd' && (e.shiftKey || e.ctrlKey || e.metaKey)) {
+                if (this.selection.size) { e.preventDefault(); this.duplicateSelection(); }
+                return;
+            }
+            // Ctrl+A: pilih semua objek impor
+            if (key === 'a' && (e.ctrlKey || e.metaKey) && !e.shiftKey) {
+                if (this.importedObjectsList.length && this.canPickInViewport()) {
                     e.preventDefault();
-                    this.duplicateObject(this.selectedIndex);
+                    this.setSelection(this.importedObjectsList.slice());
                 }
                 return;
             }
+            if (e.ctrlKey || e.metaKey || e.altKey) return;   // Ctrl+S, Ctrl+Z, dll. milik pintasan lain
+            if (key === 'm') {
+                e.preventDefault();
+                this.setSnapMode(this.snapMode === 'snap' ? 'free' : 'snap');
+                return;
+            }
 
-            if (this.selectedIndex < 0) return;
+            if (this.selectedIndex < 0 && !this.selection.size) return;
+
+            if (e.key === 'Delete' || key === 'x') {
+                e.preventDefault();
+                this.deleteSelection();
+                return;
+            }
 
             // Transform mode shortcuts: G/W for Move, R/E for Rotate, S for Scale
             if (e.key === 'g' || e.key === 'G' || e.key === 'w' || e.key === 'W') {
@@ -199,32 +282,77 @@ class GLBImporterManager {
         }
 
         const reader = new FileReader();
-        reader.onload = async (e) => {
-            const arrayBuffer = e.target.result;
-            if (window.MeshoptDecoder) {
-                await window.MeshoptDecoder.ready;
-                this.gltfLoader.setMeshoptDecoder(window.MeshoptDecoder);
-            }
-            const storedFile = await this.storeModelFile(arrayBuffer);
-            this.gltfLoader.parse(
-                arrayBuffer,
-                '',
-                (gltf) => {
-                    this.handleLoadedGLTF(gltf, file.name, storedFile);
-                },
-                (error) => {
-                    console.error('[GLBImporter] Gagal mem-parse file GLB:', error);
-                    alert('Gagal memproses file 3D GLB. Pastikan file valid.');
-                }
-            );
-        };
+        reader.onload = (e) => this.processImport(e.target.result, file.name);
         reader.readAsArrayBuffer(file);
     }
 
-    // Tanpa file di project, objek hanya hidup sampai halaman ditutup dan tidak bisa ikut ke build
-    async storeModelFile(arrayBuffer) {
+    parseBuffer(arrayBuffer) {
+        return new Promise((resolve, reject) => this.gltfLoader.parse(arrayBuffer, '', resolve, reject));
+    }
+
+    // Parse -> dialog opsi (kompres ya/tidak) -> kompres -> simpan ke project -> masuk scene
+    async processImport(rawBuffer, fileName) {
+        if (window.MeshoptDecoder) {
+            await window.MeshoptDecoder.ready;
+            this.gltfLoader.setMeshoptDecoder(window.MeshoptDecoder);
+        }
+        let gltf;
         try {
-            return await window.PandoraModelUpload.upload(arrayBuffer);
+            gltf = await this.parseBuffer(rawBuffer);
+        } catch (error) {
+            console.error('[GLBImporter] Gagal mem-parse file GLB:', error);
+            alert('Gagal memproses file 3D GLB. Pastikan file valid.');
+            return;
+        }
+
+        const mc = window.PandoraModelCompress;
+        let finalBuffer = rawBuffer;
+        if (mc) {
+            const opts = await mc.askOptions(fileName, rawBuffer.byteLength, mc.analyze(gltf.scene, gltf.animations));
+            if (!opts) return; // dibatalkan
+            if (opts.compress) {
+                const dlg = mc.progress('Kompres Model 3D');
+                try {
+                    const res = await mc.compress(gltf.scene, gltf.animations, opts, (v, t) => dlg.update(v, t));
+                    if (res.buffer && res.buffer.byteLength < rawBuffer.byteLength) {
+                        finalBuffer = res.buffer;
+                        // Scene di memori sudah sama dengan hasil kompres, tidak perlu parse ulang
+                        console.info(`[GLBImporter] ${fileName}: ${mc.fmtBytes(rawBuffer.byteLength)} -> ${mc.fmtBytes(finalBuffer.byteLength)}, segitiga ${res.triangles.before} -> ${res.triangles.after}`);
+                    } else {
+                        // Hasil tidak lebih kecil atau export gagal: pakai file asli, scene dikembalikan dari file asli
+                        dlg.update(0.85, 'File asli sudah ringkas, memakai file asli');
+                        gltf = await this.parseBuffer(rawBuffer);
+                    }
+                } catch (err) {
+                    console.warn('[GLBImporter] Kompres gagal, memakai file asli:', err);
+                    gltf = await this.parseBuffer(rawBuffer);
+                }
+                dlg.update(0.9, 'Menyimpan ke project');
+                this.lastCompress = { before: rawBuffer.byteLength, after: finalBuffer.byteLength };
+                const storedFile = await this.storeModelFile(finalBuffer, fileName);
+                dlg.close();
+                this.finishImport(gltf, fileName, storedFile);
+                return;
+            }
+        }
+        const storedFile = await this.storeModelFile(finalBuffer, fileName);
+        this.finishImport(gltf, fileName, storedFile);
+    }
+
+    finishImport(gltf, fileName, storedFile) {
+        if (storedFile && window.PandoraAssetLibrary) PandoraAssetLibrary.refresh();
+        this.handleLoadedGLTF(gltf, fileName, storedFile);
+        if (this.lastCompress && window.PandoraAssetLibrary) {
+            const mc = window.PandoraModelCompress;
+            PandoraAssetLibrary.toast(`Dikompres: ${mc.fmtBytes(this.lastCompress.before)} → ${mc.fmtBytes(this.lastCompress.after)}`);
+        }
+        this.lastCompress = null;
+    }
+
+    // Tanpa file di project, objek hanya hidup sampai halaman ditutup dan tidak bisa ikut ke build
+    async storeModelFile(arrayBuffer, originalName = '') {
+        try {
+            return await window.PandoraModelUpload.upload(arrayBuffer, null, originalName);
         } catch (err) {
             console.error('[GLBImporter] Gagal menyimpan file model:', err);
             alert('File 3D gagal disimpan ke project, jadi tidak akan tersimpan bersama map: ' + err.message);
@@ -235,6 +363,8 @@ class GLBImporterManager {
     handleLoadedGLTF(gltf, fileName, storedFile = null) {
         const model = gltf.scene;
         if (!model) return;
+        if (window.PandoraCityRuntime) PandoraCityRuntime.prepare(model);
+        if (window.PandoraChinaRuntime) PandoraChinaRuntime.prepare(model);
 
         model.traverse((child) => {
             if (child.isMesh) {
@@ -259,10 +389,13 @@ class GLBImporterManager {
         model.position.set(-center.x, -bbox.min.y, -center.z);
         rootGroup.add(model);
 
-        // Auto-scale normalized
+        // Auto-scale normalized (kecuali aset berskala asli dari City Kit)
         const maxDim = Math.max(size.x, size.y, size.z);
+        const flags = window.PandoraImportedObjects ? PandoraImportedObjects.assetFlags(model) : {};
         let defaultScale = 1.0;
-        if (maxDim > 8.0) {
+        if (flags.realScale) {
+            defaultScale = 1.0;
+        } else if (maxDim > 8.0) {
             defaultScale = 3.5 / maxDim;
         } else if (maxDim < 0.25) {
             defaultScale = 1.2 / maxDim;
@@ -297,7 +430,7 @@ class GLBImporterManager {
             baseSize: { x: size.x, y: size.y, z: size.z },
             scale: defaultScale,
             rotY: 0,
-            hasCollision: true,
+            hasCollision: !flags.noCollision,
             collisionRadius: Math.max(0.35, colRadius),
             collisionHeight: Math.max(0.6, colHeight),
             gltfAnimations: gltf.animations || [],
@@ -310,6 +443,59 @@ class GLBImporterManager {
             PandoraImportedObjects.restoreMissing(cleanName, assetRecord, { scene: model.clone(true), animations: gltf.animations || [] });
         }
         this.selectObject(this.importedObjectsList.indexOf(assetRecord));
+    }
+
+    // Asset Library: pakai file yang sudah ada di project tanpa upload ulang.
+    // point (opsional) = titik di tanah tempat asset dijatuhkan dari Asset Browser.
+    async addFromLibrary(file, name, point = null) {
+        if (!file || !window.PandoraImportedObjects) return null;
+        let loaded;
+        try {
+            loaded = await PandoraImportedObjects.loadModel(file);
+        } catch (err) {
+            console.error('[GLBImporter] Gagal memuat asset library:', err);
+            if (typeof PandoraToast !== 'undefined') PandoraToast.show('Gagal memuat asset: ' + name, 'error');
+            return null;
+        }
+        const baseName = String(name || 'Asset').replace(/\.\d{3}$/, '');
+        const taken = this.importedObjectsList.filter(item => item.name.replace(/\.\d{3}$/, '') === baseName).length;
+        const finalName = taken > 0 ? `${baseName}.${String(taken).padStart(3, '0')}` : baseName;
+
+        const record = PandoraImportedObjects.createRecord(loaded.scene, loaded.animations, finalName, file);
+        const flags = PandoraImportedObjects.assetFlags(loaded.scene);
+        const maxDim = Math.max(record.baseSize.x, record.baseSize.y, record.baseSize.z);
+        let scaleVal = 1.0;
+        // Aset City Kit sudah berskala meter asli: jangan dikecilkan/dibesarkan otomatis
+        if (!flags.realScale) {
+            if (maxDim > 8.0) scaleVal = 3.5 / maxDim;
+            else if (maxDim > 0 && maxDim < 0.25) scaleVal = 1.2 / maxDim;
+        }
+
+        const tx = point ? point.x : ((typeof controls !== 'undefined' && controls.target) ? controls.target.x : 0);
+        const tz = point ? point.z : ((typeof controls !== 'undefined' && controls.target) ? controls.target.z : 0);
+        const ty = point ? point.y : ((typeof getTerrainHeightFast === 'function') ? getTerrainHeightFast(tx, tz) : 0);
+        PandoraImportedObjects.placeRecord(record, { posX: tx, posY: ty, posZ: tz, rotY: 0, scale: scaleVal, hasCollision: !flags.noCollision });
+
+        this.containerGroup.add(record.root);
+        this.importedObjectsList.push(record);
+        window.importedObjectsList = this.importedObjectsList;
+        this.selectObject(this.importedObjectsList.length - 1);
+        return record;
+    }
+
+    // Titik di tanah di bawah kursor (untuk drop dari Asset Browser)
+    groundPointAt(clientX, clientY) {
+        const rect = renderer.domElement.getBoundingClientRect();
+        this.mousePos.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+        this.mousePos.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+        this.raycaster.setFromCamera(this.mousePos, camera);
+        if (typeof ground !== 'undefined' && ground) {
+            const hit = this.raycaster.intersectObject(ground)[0];
+            if (hit) return hit.point;
+        }
+        const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+        const p = new THREE.Vector3();
+        return this.raycaster.ray.intersectPlane(plane, p) ? p : null;
     }
 
     /* ===================================================================
@@ -409,21 +595,346 @@ class GLBImporterManager {
         return newRecord;
     }
 
-    selectObject(idx) {
-        if (idx < 0 || idx >= this.importedObjectsList.length) {
-            this.selectedIndex = -1;
-            if (this.transformControl) this.transformControl.detach();
-            this.renderUI();
-            return;
-        }
-
-        this.selectedIndex = idx;
-        const item = this.importedObjectsList[idx];
-        if (this.transformControl && item && item.root) {
-            this.transformControl.attach(item.root);
-            this.transformControl.setMode(this.currentGizmoMode);
-        }
+    /* ===================================================================
+       MODE TEMPEL (SNAP): saat digeser, sisi kotak objek terpilih ditarik ke sisi objek lain
+       yang berjarak < snapDistance -> lantai, dinding, pagar menempel rapat tanpa celah.
+       Juga meratakan tepi (min-min / max-max) dan menumpuk (dasar ke puncak) pada sumbu Y.
+       =================================================================== */
+    setSnapMode(mode) {
+        this.snapMode = mode === 'free' ? 'free' : 'snap';
+        try { localStorage.setItem('pandora_snap_mode', this.snapMode); } catch (e) { }
         this.renderUI();
+    }
+
+    snapActive() {
+        return (this.snapMode === 'snap') !== !!this._altHeld;
+    }
+
+    prepareSnap() {
+        this._snapBoxes = null;
+        if (this.currentGizmoMode !== 'translate') return;
+        const sel = this.selection;
+        const boxes = [];
+        this.importedObjectsList.forEach(r => {
+            if (sel.has(r) || !r.root || !r.root.visible || !r.root.parent) return;
+            r.root.updateMatrixWorld(true);
+            const b = new THREE.Box3().setFromObject(r.root);
+            if (!b.isEmpty()) boxes.push(b);
+        });
+        this._snapBoxes = boxes;
+    }
+
+    selectionBox() {
+        const box = new THREE.Box3();
+        this.selectedRecords().forEach(r => { r.root.updateMatrixWorld(true); box.union(new THREE.Box3().setFromObject(r.root)); });
+        return box;
+    }
+
+    applySnap() {
+        if (!this.snapActive() || this.currentGizmoMode !== 'translate' || !this._snapBoxes || !this._snapBoxes.length) return;
+        const axisName = (this.transformControl && this.transformControl.axis) || '';
+        const axes = ['x', 'y', 'z'].filter(a => axisName.indexOf(a.toUpperCase()) >= 0);
+        if (!axes.length) return;
+        const S = this.selectionBox();
+        if (S.isEmpty()) return;
+        const thr = this.snapDistance;
+        const near = S.clone().expandByScalar(thr * 1.5);
+        const gap = (B, a) => Math.max(B.min[a] - S.max[a], S.min[a] - B.max[a]);   // <0 = bertumpuk
+        const delta = new THREE.Vector3();
+        axes.forEach(a => {
+            const others = ['x', 'y', 'z'].filter(b => b !== a);
+            let best = thr, d = 0;
+            const tryD = (v) => { if (Math.abs(v) < best) { best = Math.abs(v); d = v; } };
+            this._snapBoxes.forEach(B => {
+                if (!B.intersectsBox(near)) return;
+                // Sisi ke sisi: hanya bila kedua kotak saling berhadapan (bertumpuk di dua sumbu lain)
+                if (others.every(b => gap(B, b) < -0.01)) {
+                    tryD(B.max[a] - S.min[a]);
+                    tryD(B.min[a] - S.max[a]);
+                }
+                // Ratakan tepi: bila kotak bersebelahan / berdekatan di sumbu lain
+                if (others.every(b => gap(B, b) <= thr)) {
+                    tryD(B.min[a] - S.min[a]);
+                    tryD(B.max[a] - S.max[a]);
+                }
+            });
+            delta[a] = d;
+        });
+        if (delta.lengthSq() < 1e-10) return;
+        if (this._drag) {
+            this.pivot.position.add(delta);
+            this.applyGroupTransform();
+        } else {
+            const rec = this.importedObjectsList[this.selectedIndex];
+            if (rec) rec.root.position.add(delta);
+        }
+        this._snapFlash = performance.now();
+    }
+
+    /* ===================================================================
+       MULTI-SELEKSI
+       =================================================================== */
+    canPickInViewport() {
+        if (typeof isPlayMode !== 'undefined' && isPlayMode) return false;
+        const brush = (
+            (typeof selectTerrainMode !== 'undefined' && selectTerrainMode.value !== 'none') ||
+            (typeof selectRoadBrush !== 'undefined' && selectRoadBrush.value !== 'none') ||
+            (typeof selectTreeMode !== 'undefined' && selectTreeMode.value !== 'none')
+        );
+        return !brush && !(window.isSpawnerToolActive && window.isSpawnerToolActive());
+    }
+
+    pickAt(clientX, clientY) {
+        const rect = renderer.domElement.getBoundingClientRect();
+        this.mousePos.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+        this.mousePos.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+        this.raycaster.setFromCamera(this.mousePos, camera);
+        const hits = this.raycaster.intersectObjects(this.containerGroup.children, true);
+        for (const h of hits) {
+            const idx = this.findAssetIndexFromChild(h.object);
+            if (idx !== -1) return idx;
+        }
+        return -1;
+    }
+
+    selectedRecords() {
+        return this.importedObjectsList.filter(r => this.selection.has(r));
+    }
+
+    isSelected(idx) {
+        return this.selection.has(this.importedObjectsList[idx]);
+    }
+
+    // records = daftar record terpilih; active = record untuk panel properti (default: terakhir)
+    setSelection(records, active) {
+        records = records.filter(Boolean);
+        this.selection = new Set(records);
+        const act = active && this.selection.has(active) ? active : records[records.length - 1];
+        this.selectedIndex = act ? this.importedObjectsList.indexOf(act) : -1;
+        this.updateAttach();
+        this.updateHelpers();
+        this.renderUI();
+    }
+
+    // additive = Shift/Ctrl: tambah bila belum terpilih, lepas bila sudah
+    selectObject(idx, additive = false) {
+        const rec = this.importedObjectsList[idx];
+        if (!additive) { this.setSelection(rec ? [rec] : [], rec); return; }
+        if (!rec) return;
+        const recs = this.selectedRecords();
+        if (this.selection.has(rec)) this.setSelection(recs.filter(r => r !== rec));
+        else this.setSelection(recs.concat([rec]), rec);
+    }
+
+    onRowClick(e, idx) {
+        if (e && e.shiftKey && this.selectedIndex >= 0) {
+            // Shift di outliner: pilih rentang dari objek aktif
+            const a = Math.min(this.selectedIndex, idx), b = Math.max(this.selectedIndex, idx);
+            const range = this.importedObjectsList.slice(a, b + 1);
+            const set = new Set(this.selectedRecords().concat(range));
+            this.setSelection([...set], this.importedObjectsList[idx]);
+        } else {
+            this.selectObject(idx, !!(e && (e.ctrlKey || e.metaKey)));
+        }
+    }
+
+    updateAttach() {
+        if (!this.transformControl) return;
+        const recs = this.selectedRecords();
+        if (recs.length === 0) { this.transformControl.detach(); return; }
+        if (recs.length === 1) {
+            this.transformControl.attach(recs[0].root);
+        } else {
+            // Pivot di tengah-bawah kelompok
+            const c = new THREE.Vector3();
+            let minY = Infinity;
+            recs.forEach(r => { c.add(r.root.position); minY = Math.min(minY, r.root.position.y); });
+            c.divideScalar(recs.length);
+            if (!this.pivot.parent) scene.add(this.pivot);
+            this.pivot.position.set(c.x, minY, c.z);
+            this.pivot.quaternion.identity();
+            this.pivot.scale.set(1, 1, 1);
+            this.pivot.updateMatrixWorld(true);
+            this.transformControl.attach(this.pivot);
+        }
+        this.transformControl.setMode(this.currentGizmoMode);
+    }
+
+    applyGroupTransform() {
+        const p = this.pivot;
+        if (this.currentGizmoMode === 'scale') {
+            // Objek impor hanya berskala seragam: ikut sumbu yang paling banyak berubah
+            const v = [p.scale.x, p.scale.y, p.scale.z].reduce((m, x) => Math.abs(x - 1) > Math.abs(m - 1) ? x : m, 1);
+            p.scale.setScalar(Math.max(0.02, v));
+        }
+        p.updateMatrixWorld(true);
+        const parentInv = new THREE.Matrix4().copy(this.containerGroup.matrixWorld).invert();
+        const m = new THREE.Matrix4();
+        this._drag.forEach(({ r, rel }) => {
+            m.multiplyMatrices(p.matrixWorld, rel).premultiply(parentInv);
+            m.decompose(r.root.position, r.root.quaternion, r.root.scale);
+            const s = Math.max(0.02, (r.root.scale.x + r.root.scale.y + r.root.scale.z) / 3);
+            r.root.scale.setScalar(s);
+            const idx = this.importedObjectsList.indexOf(r);
+            if (idx >= 0) this.syncUIFromTransform(idx);
+        });
+    }
+
+    updateHelpers() {
+        const want = this.selection.size > 1 ? this.selectedRecords() : [];
+        this.boxHelpers.forEach((h, r) => {
+            if (!want.includes(r)) { if (h.parent) h.parent.remove(h); h.geometry.dispose(); this.boxHelpers.delete(r); }
+        });
+        want.forEach(r => {
+            let h = this.boxHelpers.get(r);
+            if (!h) {
+                h = new THREE.BoxHelper(r.root, 0xffa040);
+                h.userData.noWeather = true;
+                h.raycast = () => {};
+                scene.add(h);
+                this.boxHelpers.set(r, h);
+            }
+            h.update();
+        });
+    }
+
+    // Kotak seleksi (Shift/Ctrl + seret). Tanpa seret = klik tambah/kurangi satu objek. Alt + seret = kurangi.
+    startMarquee(e) {
+        const host = renderer.domElement.parentElement || document.body;
+        const hostRect = host.getBoundingClientRect();
+        const x0 = e.clientX, y0 = e.clientY;
+        const remove = e.altKey;
+        let box = null;
+        const onMove = (ev) => {
+            if (!box && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 4) return;
+            if (!box) {
+                box = document.createElement('div');
+                box.className = 'gi-marquee';
+                box.style.cssText = 'position:absolute;z-index:50;pointer-events:none;border:1px solid #ffa040;background:rgba(255,160,64,0.12);';
+                if (getComputedStyle(host).position === 'static') host.style.position = 'relative';
+                host.appendChild(box);
+            }
+            const l = Math.min(x0, ev.clientX) - hostRect.left, t = Math.min(y0, ev.clientY) - hostRect.top;
+            box.style.left = l + 'px'; box.style.top = t + 'px';
+            box.style.width = Math.abs(ev.clientX - x0) + 'px'; box.style.height = Math.abs(ev.clientY - y0) + 'px';
+        };
+        const onUp = (ev) => {
+            window.removeEventListener('pointermove', onMove);
+            window.removeEventListener('pointerup', onUp);
+            if (!box) {
+                const idx = this.pickAt(ev.clientX, ev.clientY);
+                if (idx !== -1) this.selectObject(idx, true);
+                return;
+            }
+            box.remove();
+            const rect = renderer.domElement.getBoundingClientRect();
+            const L = Math.min(x0, ev.clientX), R = Math.max(x0, ev.clientX), T = Math.min(y0, ev.clientY), B = Math.max(y0, ev.clientY);
+            const bb = new THREE.Box3(), v = new THREE.Vector3();
+            const inside = this.importedObjectsList.filter(r => {
+                if (!r.root || !r.root.visible) return false;
+                bb.setFromObject(r.root);
+                bb.getCenter(v).project(camera);
+                if (v.z < -1 || v.z > 1) return false;
+                const sx = rect.left + (v.x + 1) / 2 * rect.width, sy = rect.top + (1 - v.y) / 2 * rect.height;
+                return sx >= L && sx <= R && sy >= T && sy <= B;
+            });
+            const cur = this.selectedRecords();
+            if (remove) this.setSelection(cur.filter(r => !inside.includes(r)));
+            else this.setSelection([...new Set(cur.concat(inside))]);
+        };
+        window.addEventListener('pointermove', onMove);
+        window.addEventListener('pointerup', onUp);
+    }
+
+    nextCopyName(name) {
+        const baseName = name.replace(/\.\d{3}$/, '');
+        let maxIdx = 0;
+        this.importedObjectsList.forEach(item => {
+            if (item.name.replace(/\.\d{3}$/, '') !== baseName) return;
+            const match = item.name.match(/\.(\d{3})$/);
+            if (match) maxIdx = Math.max(maxIdx, parseInt(match[1], 10));
+        });
+        return `${baseName}.${String(maxIdx + 1).padStart(3, '0')}`;
+    }
+
+    // Duplikat semua objek terpilih (geser 1.5 m), lalu salinan menjadi pilihan baru
+    async duplicateSelection() {
+        const recs = this.selectedRecords();
+        if (!recs.length || this._duplicating) return;
+        this._duplicating = true;
+        if (typeof saveState === 'function') saveState();
+        const out = [];
+        try {
+            for (const src of recs) {
+                let rec = null;
+                if (src.file && window.PandoraImportedObjects) {
+                    const loaded = await PandoraImportedObjects.loadModel(src.file);
+                    rec = PandoraImportedObjects.createRecord(loaded.scene, loaded.animations, this.nextCopyName(src.name), src.file);
+                    PandoraImportedObjects.placeRecord(rec, {
+                        posX: src.root.position.x + 1.5, posY: src.root.position.y, posZ: src.root.position.z + 1.5,
+                        rotX: src.root.rotation.x, rotY: src.rotY || 0, rotZ: src.root.rotation.z,
+                        scale: src.scale || 1, hasCollision: src.hasCollision
+                    });
+                    rec.root.quaternion.copy(src.root.quaternion);
+                    this.containerGroup.add(rec.root);
+                    this.importedObjectsList.push(rec);
+                } else {
+                    rec = this.duplicateObject(this.importedObjectsList.indexOf(src));
+                }
+                if (rec) out.push(rec);
+            }
+        } catch (err) {
+            console.error('[GLBImporter] Gagal menduplikat:', err);
+        }
+        this._duplicating = false;
+        window.importedObjectsList = this.importedObjectsList;
+        this.currentGizmoMode = 'translate';
+        this.setSelection(out);
+    }
+
+    deleteSelection() {
+        const recs = this.selectedRecords();
+        if (!recs.length) return;
+        if (typeof saveState === 'function') saveState();
+        this.selection.clear();
+        recs.forEach(r => { const i = this.importedObjectsList.indexOf(r); if (i >= 0) this.deleteObject(i, true); });
+        this.setSelection([]);
+    }
+
+    groundSelection() {
+        const recs = this.selectedRecords();
+        if (!recs.length) return;
+        if (typeof saveState === 'function') saveState();
+        recs.forEach(r => this.groundToTerrain(this.importedObjectsList.indexOf(r)));
+        this.updateAttach();
+        this.updateHelpers();
+    }
+
+    // Undo/redo (history.js): ingat record + transform; objek terhapus dikembalikan utuh
+    captureImported() {
+        return this.importedObjectsList.map(r => ({
+            r, p: r.root.position.clone(), q: r.root.quaternion.clone(), s: r.root.scale.x,
+            rotY: r.rotY, scale: r.scale, hasCollision: r.hasCollision
+        }));
+    }
+
+    restoreImported(snap) {
+        if (!Array.isArray(snap)) return;
+        const keep = new Set(snap.map(e => e.r));
+        this.importedObjectsList.forEach(r => { if (!keep.has(r) && r.root.parent) r.root.parent.remove(r.root); });
+        this.importedObjectsList.length = 0;
+        snap.forEach(e => {
+            const r = e.r;
+            if (!r.root.parent) this.containerGroup.add(r.root);
+            r.root.position.copy(e.p);
+            r.root.quaternion.copy(e.q);
+            r.root.scale.setScalar(e.s);
+            r.rotY = e.rotY; r.scale = e.scale; r.hasCollision = e.hasCollision;
+            r._meshCollider = null;
+            this.importedObjectsList.push(r);
+        });
+        window.importedObjectsList = this.importedObjectsList;
+        this.setSelection(this.selectedRecords());
     }
 
     setGizmoMode(mode) {
@@ -492,9 +1003,11 @@ class GLBImporterManager {
         this.syncUIFromTransform(idx);
     }
 
-    deleteObject(idx) {
+    deleteObject(idx, batch = false) {
         const item = this.importedObjectsList[idx];
         if (!item) return;
+        if (!batch && typeof saveState === 'function') saveState();
+        this.selection.delete(item);
 
         if (this.transformControl && this.selectedIndex === idx) {
             this.transformControl.detach();
@@ -504,31 +1017,13 @@ class GLBImporterManager {
             item.root.parent.remove(item.root);
         }
 
-        if (item.model) {
-            item.model.traverse((child) => {
-                if (child.isMesh) {
-                    if (child.geometry) child.geometry.dispose();
-                    if (child.material) {
-                        if (Array.isArray(child.material)) child.material.forEach(m => m.dispose());
-                        else child.material.dispose();
-                    }
-                }
-            });
-        }
+        // Geometri & material dipakai bersama salinan lain (clone) dan dibutuhkan undo: tidak di-dispose
 
         this.importedObjectsList.splice(idx, 1);
         window.importedObjectsList = this.importedObjectsList;
 
-        if (this.selectedIndex === idx) {
-            this.selectedIndex = this.importedObjectsList.length - 1;
-            if (this.selectedIndex >= 0) {
-                this.selectObject(this.selectedIndex);
-            }
-        } else if (this.selectedIndex > idx) {
-            this.selectedIndex--;
-        }
-
-        this.renderUI();
+        if (batch) return;
+        this.setSelection(this.selectedRecords());
     }
 
     syncUIFromTransform(idx) {
@@ -573,184 +1068,103 @@ class GLBImporterManager {
         const container = document.getElementById('glb-objects-container');
         if (!container) return;
 
-        let html = '<div class="blender-root">';
+        const ICON = {
+            move: '<path d="M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3"/>',
+            rotate: '<path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5"/>',
+            scale: '<path d="M4 20V10h10v10zM14 10l6-6M15 4h5v5"/>',
+            dup: '<rect x="8" y="8" width="12" height="12" rx="1"/><path d="M16 8V4H4v12h4"/>',
+            ground: '<path d="M12 3v11M8 10l4 4 4-4M4 19h16"/>',
+            focus: '<circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/>',
+            trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',
+            mesh: '<path d="M12 4l8 15H4z"/>',
+            solid: '<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/>',
+            magnet: '<path d="M6 4v8a6 6 0 0 0 12 0V4"/><path d="M6 8h4M14 8h4M10 4v8a2 2 0 0 0 4 0V4"/>',
+            free: '<path d="M5 12h14M12 5v14"/><circle cx="12" cy="12" r="2.5"/>'
+        };
+        const ico = (name) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${ICON[name]}</svg>`;
+        const esc = (s) => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+        const sel = this.selectedIndex;
+        const hasSel = sel >= 0 && !!this.importedObjectsList[sel];
+        const mode = (m, icon, title) => `<button type="button" class="gi-tool${this.currentGizmoMode === m ? ' active' : ''}" onclick="window.glbImporterInstance.setGizmoMode('${m}')" title="${title}">${ico(icon)}</button>`;
+        // Tombol aksi tetap tampil (disabled) supaya tata letak tidak bergeser saat seleksi berubah
+        const nSel = this.selection.size;
+        const act = (icon, fn, title) => `<button type="button" class="gi-tool" ${hasSel || nSel ? `onclick="window.glbImporterInstance.${fn}(${sel})"` : 'disabled'} title="${title}">${ico(icon)}</button>`;
 
-        // 1. Top Blender Toolbar
-        html += `
-            <div class="blender-toolbar">
-                <button type="button" class="blender-btn blender-btn-primary" id="blender-btn-import" title="Import file 3D (.glb / .gltf)">
-                    + Import GLB
-                </button>
-                <div style="width:1px; height:16px; background:#333; margin:0 2px;"></div>
-                <button type="button" class="blender-btn ${this.currentGizmoMode === 'translate' ? 'active' : ''}" onclick="window.glbImporterInstance.setGizmoMode('translate')" title="Translate / Geser (G / W)">
-                    Move
-                </button>
-                <button type="button" class="blender-btn ${this.currentGizmoMode === 'rotate' ? 'active' : ''}" onclick="window.glbImporterInstance.setGizmoMode('rotate')" title="Rotate / Putar (R / E)">
-                    Rot
-                </button>
-                <button type="button" class="blender-btn ${this.currentGizmoMode === 'scale' ? 'active' : ''}" onclick="window.glbImporterInstance.setGizmoMode('scale')" title="Scale / Ukuran (S)">
-                    Scale
-                </button>
-                <div style="flex:1;"></div>
-                ${this.selectedIndex >= 0 ? `
-                    <button type="button" class="blender-btn" onclick="window.glbImporterInstance.duplicateObject(${this.selectedIndex})" title="Duplikat Objek Terpilih (Shift + D)">
-                        ⎘ Dup
-                    </button>
-                    <button type="button" class="blender-btn" onclick="window.glbImporterInstance.groundToTerrain(${this.selectedIndex})" title="Snap ke Permukaan Tanah (Ground)">
-                        ⚓
-                    </button>
-                    <button type="button" class="blender-btn" onclick="window.glbImporterInstance.focusObject(${this.selectedIndex})" title="Fokus Kamera ke Objek (F)">
-                        📍
-                    </button>
-                    <button type="button" class="blender-btn blender-btn-danger" onclick="window.glbImporterInstance.deleteObject(${this.selectedIndex})" title="Hapus Objek (Del / X)">
-                        ✕
-                    </button>
-                ` : ''}
-            </div>
-        `;
+        let html = '<div class="gi">';
 
-        // 2. Outliner Panel (Scene Collections)
+        // 1. Outliner objek di scene + alat transform
         html += `
-            <div class="blender-panel">
-                <div class="blender-panel-header">
-                    <span>Scene Collection (${this.importedObjectsList.length})</span>
-                    <span style="font-size:9px; color:#888;">Outliner</span>
+            <div class="gi-panel">
+                <div class="gi-panel-head"><span>Objek di Scene</span><span class="gi-dim">${this.importedObjectsList.length}</span></div>
+                <div class="gi-toolbar">
+                    <div class="gi-tools">
+                        ${mode('translate', 'move', 'Geser (G)')}
+                        ${mode('rotate', 'rotate', 'Putar (R)')}
+                        ${mode('scale', 'scale', 'Skala (S)')}
+                    </div>
+                    <div class="gi-tools gi-snap">
+                        <button type="button" class="gi-tool gi-tool-text${this.snapMode === 'snap' ? ' active' : ''}" onclick="window.glbImporterInstance.setSnapMode('snap')" title="Tempel: sisi objek menempel rapat ke objek lain saat digeser (M). Tahan Alt untuk geser bebas sementara.">${ico('magnet')}<span>Tempel</span></button>
+                        <button type="button" class="gi-tool gi-tool-text${this.snapMode === 'free' ? ' active' : ''}" onclick="window.glbImporterInstance.setSnapMode('free')" title="Bebas: geser tanpa menempel (M). Tahan Alt untuk menempel sementara.">${ico('free')}<span>Bebas</span></button>
+                    </div>
+                    <div class="gi-tools">
+                        ${act('dup', 'duplicateSelection', 'Duplikat pilihan (Ctrl+D)')}
+                        ${act('ground', 'groundSelection', 'Turunkan pilihan ke tanah')}
+                        ${act('focus', 'focusObject', 'Fokus kamera (F)')}
+                        ${act('trash', 'deleteSelection', 'Hapus pilihan (Del)')}
+                    </div>
                 </div>
-                <div class="blender-outliner">
-        `;
+                <div class="gi-hint">Shift/Ctrl+klik: tambah pilihan · Shift+seret: kotak seleksi · Ctrl+A: semua · Ctrl+D: duplikat · M: Tempel/Bebas (Alt saat menggeser = sebaliknya)</div>
+                <div class="gi-outliner">`;
 
         if (this.importedObjectsList.length === 0) {
-            html += `
-                <div style="font-size:10.5px; color:#777; text-align:center; padding:16px 8px; line-height:1.5;">
-                    Belum ada asset 3D di map.<br>
-                    Klik <b>+ Import GLB</b> di atas atau Drag & Drop file ke viewport.
-                </div>
-            `;
+            html += `<div class="gi-empty">Belum ada objek. Klik ganda asset di Library atau seret ke viewport.</div>`;
         } else {
             this.importedObjectsList.forEach((item, idx) => {
-                const isSelected = (idx === this.selectedIndex);
                 html += `
-                    <div class="blender-outliner-row ${isSelected ? 'selected' : ''}" onclick="window.glbImporterInstance.selectObject(${idx})">
-                        <div class="blender-outliner-item-left">
-                            <span class="blender-icon-mesh">◬</span>
-                            <span style="font-weight:${isSelected ? '600' : '400'};">${item.name}</span>
-                        </div>
-                        <div class="blender-outliner-actions">
-                            <span class="blender-pill-badge ${item.hasCollision ? 'blender-badge-solid' : 'blender-badge-ghost'}" title="Status Collision">
-                                ${item.hasCollision ? 'SOLID' : 'GHOST'}
-                            </span>
-                            <button type="button" class="blender-btn" style="padding:1px 5px; font-size:9.5px;" onclick="event.stopPropagation(); window.glbImporterInstance.duplicateObject(${idx});" title="Duplikasi (Shift+D)">
-                                ⎘
-                            </button>
-                            <button type="button" class="blender-btn blender-btn-danger" style="padding:1px 5px; font-size:9.5px;" onclick="event.stopPropagation(); window.glbImporterInstance.deleteObject(${idx});" title="Hapus (Del)">
-                                ✕
-                            </button>
-                        </div>
-                    </div>
-                `;
+                    <div class="gi-row${idx === sel ? ' selected' : this.selection.has(item) ? ' selected multi' : ''}" onclick="window.glbImporterInstance.onRowClick(event, ${idx})">
+                        <span class="gi-row-icon">${ico('mesh')}</span>
+                        <span class="gi-row-name">${esc(item.name)}</span>
+                        <button type="button" class="gi-row-toggle${item.hasCollision ? ' on' : ''}" onclick="event.stopPropagation(); window.glbImporterInstance.setCollision(${idx}, ${!item.hasCollision})" title="${item.hasCollision ? 'Collision aktif: karakter tertahan objek ini' : 'Collision mati: bisa ditembus'}">${ico('solid')}</button>
+                    </div>`;
             });
         }
+        html += `</div></div>`;
 
-        html += `
-                </div>
-            </div>
-        `;
-
-        // 3. Properties Panel (Active Selection Transform & Collision)
-        if (this.selectedIndex >= 0 && this.importedObjectsList[this.selectedIndex]) {
-            const selItem = this.importedObjectsList[this.selectedIndex];
-            const posX = selItem.root.position.x;
-            const posY = selItem.root.position.y;
-            const posZ = selItem.root.position.z;
-
+        // 2. Properti objek terpilih
+        if (nSel > 1) {
             html += `
-                <!-- Transform Properties -->
-                <div class="blender-panel">
-                    <div class="blender-panel-header">
-                        <span>▼ Transform</span>
-                        <span style="font-size:9.5px; color:#888;">${selItem.name}</span>
-                    </div>
-                    <div class="blender-panel-body">
-                        <!-- Location XYZ -->
-                        <div class="blender-property-row">
-                            <span class="blender-property-label">Location</span>
-                            <div class="blender-scrub-group">
-                                <div class="blender-scrub-field" data-axis="x" data-idx="${this.selectedIndex}" title="Geser horizontal untuk scrub, atau klik untuk mengetik nilai X">
-                                    <span class="blender-axis-tag blender-tag-x">X</span>
-                                    <input type="text" class="blender-scrub-input" id="in-glb-x-${this.selectedIndex}" value="${posX.toFixed(2)}">
-                                </div>
-                                <div class="blender-scrub-field" data-axis="y" data-idx="${this.selectedIndex}" title="Ketinggian Y (Bisa minus untuk menembus/tenggelam ke bawah tanah)">
-                                    <span class="blender-axis-tag blender-tag-y">Y</span>
-                                    <input type="text" class="blender-scrub-input" id="in-glb-y-${this.selectedIndex}" value="${posY.toFixed(2)}">
-                                </div>
-                                <div class="blender-scrub-field" data-axis="z" data-idx="${this.selectedIndex}" title="Geser horizontal untuk scrub, atau klik untuk mengetik nilai Z">
-                                    <span class="blender-axis-tag blender-tag-z">Z</span>
-                                    <input type="text" class="blender-scrub-input" id="in-glb-z-${this.selectedIndex}" value="${posZ.toFixed(2)}">
-                                </div>
-                            </div>
-                        </div>
-
-                        <!-- Rotation Y -->
-                        <div class="blender-property-row">
-                            <span class="blender-property-label">Rotation</span>
-                            <div class="blender-scrub-group">
-                                <div class="blender-scrub-field" data-axis="rot" data-idx="${this.selectedIndex}" title="Rotasi Sudut Sumbu Y">
-                                    <span class="blender-axis-tag blender-tag-rot">Y</span>
-                                    <input type="text" class="blender-scrub-input" id="in-glb-rot-${this.selectedIndex}" value="${Math.round(selItem.rotY)}°">
-                                </div>
-                            </div>
-                        </div>
-
-                        <!-- Scale -->
-                        <div class="blender-property-row">
-                            <span class="blender-property-label">Scale</span>
-                            <div class="blender-scrub-group">
-                                <div class="blender-scrub-field" data-axis="scale" data-idx="${this.selectedIndex}" title="Faktor Skala Seragam">
-                                    <span class="blender-axis-tag blender-tag-scale">S</span>
-                                    <input type="text" class="blender-scrub-input" id="in-glb-scale-${this.selectedIndex}" value="${selItem.scale.toFixed(2)}">
-                                </div>
-                            </div>
-                        </div>
+                <div class="gi-panel">
+                    <div class="gi-panel-head"><span>Transform</span><span class="gi-dim">${nSel} objek dipilih</span></div>
+                    <div class="gi-empty">Gizmo menggeser, memutar, dan menskala semua objek terpilih bersamaan di sekitar titik tengahnya.</div>
+                </div>`;
+        } else if (hasSel) {
+            const item = this.importedObjectsList[sel];
+            const p = item.root.position;
+            const field = (axis, id, value, title, pos) => `<div class="gi-field ${pos}" data-axis="${axis}" data-idx="${sel}" title="${title}"><input type="text" class="gi-input" id="${id}" value="${value}"></div>`;
+            html += `
+                <div class="gi-panel">
+                    <div class="gi-panel-head"><span>Transform</span><span class="gi-dim gi-ellipsis">${esc(item.name)}</span></div>
+                    <div class="gi-props">
+                        <span class="gi-label">Location X</span>${field('x', `in-glb-x-${sel}`, p.x.toFixed(2), 'Seret untuk ubah, klik untuk ketik', 'top')}
+                        <span class="gi-label">Y</span>${field('y', `in-glb-y-${sel}`, p.y.toFixed(2), 'Ketinggian (boleh minus)', 'mid')}
+                        <span class="gi-label">Z</span>${field('z', `in-glb-z-${sel}`, p.z.toFixed(2), 'Seret untuk ubah, klik untuk ketik', 'bot')}
+                        <span class="gi-gap"></span>
+                        <span class="gi-label">Rotation Y</span>${field('rot', `in-glb-rot-${sel}`, Math.round(item.rotY) + '°', 'Putaran sumbu Y', 'solo')}
+                        <span class="gi-gap"></span>
+                        <span class="gi-label">Scale</span>${field('scale', `in-glb-scale-${sel}`, item.scale.toFixed(2), 'Skala seragam', 'solo')}
                     </div>
                 </div>
-
-                <!-- Collision Physics Panel -->
-                <div class="blender-panel">
-                    <div class="blender-panel-header">
-                        <span>▼ Collision / Physics</span>
-                    </div>
-                    <div class="blender-panel-body">
-                        <div class="blender-checkbox-row">
-                            <label class="blender-checkbox-label">
-                                <input type="checkbox" class="blender-checkbox" ${selItem.hasCollision ? 'checked' : ''} onchange="window.glbImporterInstance.setCollision(${this.selectedIndex}, this.checked)">
-                                <span>Rigid Collision Body</span>
-                            </label>
-                            <span class="blender-pill-badge ${selItem.hasCollision ? 'blender-badge-solid' : 'blender-badge-ghost'}">
-                                ${selItem.hasCollision ? 'SOLID' : 'GHOST'}
-                            </span>
-                        </div>
-                    </div>
-                </div>
-            `;
+                <div class="gi-panel">
+                    <div class="gi-panel-head"><span>Collision</span></div>
+                    <label class="gi-check">
+                        <input type="checkbox" ${item.hasCollision ? 'checked' : ''} onchange="window.glbImporterInstance.setCollision(${sel}, this.checked)">
+                        <span>Rigid Collision Body</span>
+                    </label>
+                </div>`;
         }
 
-        // 4. Desktop Shortcuts Hint Bar
-        html += `
-            <div class="blender-hint-bar">
-                <span><b>Hotkeys:</b> G Move · R Rot · S Scale · Shift+D Dup · Del Hapus</span>
-            </div>
-        `;
-
-        html += '</div>'; // End blender-root
-
+        html += '</div>';
         container.innerHTML = html;
-
-        // Wire up File Import button
-        const btnImport = document.getElementById('blender-btn-import');
-        const fileInput = document.getElementById('input-import-glb');
-        if (btnImport && fileInput) {
-            btnImport.onclick = () => fileInput.click();
-        }
 
         // Attach interactive scrubber behavior
         this.bindScrubberEvents(container);
@@ -762,11 +1176,11 @@ class GLBImporterManager {
        Single click to focus and type directly.
        =================================================================== */
     bindScrubberEvents(container) {
-        const fields = container.querySelectorAll('.blender-scrub-field');
+        const fields = container.querySelectorAll('.gi-field');
         fields.forEach((field) => {
             const axis = field.dataset.axis;
             const idx = parseInt(field.dataset.idx, 10);
-            const input = field.querySelector('.blender-scrub-input');
+            const input = field.querySelector('.gi-input');
             if (!input) return;
 
             // Handle typing and commit on change/Enter
@@ -798,6 +1212,8 @@ class GLBImporterManager {
             field.addEventListener('pointerdown', (e) => {
                 // If input is already focused, let user edit text naturally
                 if (document.activeElement === input) return;
+                // Jangan biarkan input langsung fokus: fokus hanya saat klik tanpa seret (lihat onPointerUp)
+                e.preventDefault();
 
                 let isScrubbing = false;
                 const startX = e.clientX;

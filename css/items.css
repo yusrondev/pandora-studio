@@ -629,27 +629,6 @@ body.play-mode-active .item-slot-hud.visible {
     80% { transform: translate(2px, 0); }
 }
 
-/* Panel pickup */
-.pickup-type-switch { display: flex; gap: 6px; margin-bottom: 8px; }
-.pickup-type-btn {
-    flex: 1;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 7px;
-    height: 28px;
-    background: transparent;
-    border: 1px solid rgba(255, 255, 255, 0.16);
-    border-radius: 4px;
-    color: inherit;
-    font: inherit;
-    cursor: pointer;
-}
-.pickup-type-btn.active { background: rgba(255, 255, 255, 0.1); border-color: rgba(255, 255, 255, 0.45); }
-.pickup-dot { width: 9px; height: 9px; border-radius: 50%; }
-.pickup-dot.heal { background: #35f07a; box-shadow: 0 0 6px #35f07a; }
-.pickup-dot.stamina { background: #ff9d1f; box-shadow: 0 0 6px #ff9d1f; }
-
 /* Bar berkilau saat stat dipulihkan */
 .bar-restored { animation: bar-restored 0.8s ease-out; }
 /* Posisi busur stamina memakai transform, jadi yang dianimasikan isi di dalamnya */
@@ -692,7 +671,6 @@ body.play-mode-active .item-slot-hud.visible {
 #portal-locked-hint.visible { opacity: 1; transform: translateX(-50%) translateY(0); }
 
 /* Ultimate */
-.pickup-dot.mana { background: #2f8cff; box-shadow: 0 0 6px #2f8cff; }
 
 #player-mana-orbs { display: flex; gap: 5px; margin-bottom: 5px; }
 #player-mana-orbs span {

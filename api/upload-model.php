@@ -77,4 +77,14 @@ if (!is_file($path) && file_put_contents($path, $data) === false) {
     respond(500, ['success' => false, 'error' => 'Gagal menyimpan file model']);
 }
 
+// Catat nama asli untuk Asset Library (hanya saat pertama kali, supaya rename tidak tertimpa)
+$indexPath = $dir . '/library.json';
+$index = is_file($indexPath) ? (json_decode((string) file_get_contents($indexPath), true) ?: []) : [];
+if (empty($index[$fileName]['name'])) {
+    $name = trim(preg_replace('/[^\p{L}\p{N} _.\-]+/u', '', pathinfo((string) ($_GET['name'] ?? ''), PATHINFO_FILENAME)));
+    $index[$fileName] = ['name' => $name !== '' ? mb_substr($name, 0, 60) : pathinfo($fileName, PATHINFO_FILENAME), 'added' => time()];
+    ksort($index);
+    file_put_contents($indexPath, json_encode($index, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), LOCK_EX);
+}
+
 respond(200, ['success' => true, 'file' => 'assets/imported/' . $fileName]);

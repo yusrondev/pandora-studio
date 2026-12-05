@@ -54,9 +54,17 @@ function captureStateSnapshot() {
                 seed: t.userData.seed // Menyimpan seed pohon untuk menjaga konsistensi bentuk
             };
         }),
+        imported: (window.glbImporterInstance && glbImporterInstance.captureImported) ? glbImporterInstance.captureImported() : null,
         rockMoss: typeof getRockMossStrokes === 'function' ? getRockMossStrokes().slice() : [],
         plateaus: PandoraPlateaus.serialize(),
         dirt: getDirtStrokes().slice(),
+        // Terra Paint: daftar tanaman (ringan). Splat/jejak roda/mask lewat catatan terraRec per sapuan.
+        terraFoliage: window.TerraPaint ? TerraPaint.captureFoliage() : null,
+        // Terra Paint: air sungai (dipotong ke area sungai, dibagi antar snapshot selama tidak berubah)
+        terraWater: window.TerraPaint && TerraPaint.captureWater ? TerraPaint.captureWater() : null,
+        // Terra Paint: garis collision buatan
+        terraLines: window.TerraPaint && TerraPaint.captureLines ? TerraPaint.captureLines() : null,
+        roads: window.PandoraRoads ? PandoraRoads.serialize() : null,
         rocks: (typeof rocksList !== 'undefined') ? rocksList.map(r => ({
             posX: r.position.x,
             posY: r.position.y,
@@ -124,8 +132,13 @@ function saveState() {
 
 function applyState(state) {
     if (!state) return;
+    if (state.imported && window.glbImporterInstance && glbImporterInstance.restoreImported) glbImporterInstance.restoreImported(state.imported);
 
-    if (state.terrainHeights && groundGeo && groundGeo.attributes.position) {
+    // Undo melewati perubahan ukuran map: kembalikan dulu resolusi grid saat snapshot diambil
+    if (state.terrainHeights && groundGeo && typeof setTerrainResolution === 'function' && state.terrainHeights.length !== groundGeo.attributes.position.array.length) {
+        setTerrainResolution(Math.round(Math.sqrt(state.terrainHeights.length / 3)) - 1);
+    }
+    if (state.terrainHeights && groundGeo && groundGeo.attributes.position && state.terrainHeights.length === groundGeo.attributes.position.array.length) {
         const posAttr = groundGeo.attributes.position;
         posAttr.array.set(state.terrainHeights);
         posAttr.needsUpdate = true;
@@ -133,11 +146,14 @@ function applyState(state) {
         if (typeof syncWaterGeometryWithTerrain === 'function') syncWaterGeometryWithTerrain();
     }
 
-    if (state.terrainColors && groundGeo && groundGeo.attributes.color) {
+    if (state.terrainColors && groundGeo && groundGeo.attributes.color && state.terrainColors.length === groundGeo.attributes.color.array.length) {
         const colAttr = groundGeo.attributes.color;
         colAttr.array.set(state.terrainColors);
         colAttr.needsUpdate = true;
     }
+
+    // Terra Paint setelah tinggi tanah dipulihkan (tanaman ditanam ulang di tinggi yang benar)
+    if (window.TerraPaint) TerraPaint.applyHistory(state);
 
     if (state.grassData && typeof grassActiveStates !== 'undefined') {
         if (state.grassData instanceof Uint8Array) {
@@ -273,6 +289,12 @@ function applyState(state) {
         PandoraPlateaus.refreshContents();
     }
 
+    // 3b2. Restore Jalan Raya (setelah tinggi tanah dipulihkan)
+    if (state.roads && window.PandoraRoads) {
+        if (PandoraRoads.isDrawing()) PandoraRoads.cancel();
+        PandoraRoads.load(state.roads);
+    }
+
     // 3c. Restore Bunga (Flowers)
     if (state.flowers && typeof flowersList !== 'undefined' && typeof recreateFlower === 'function') {
         clearAllFlowers();
@@ -328,10 +350,14 @@ function applyState(state) {
     }
 }
 
+// Catatan Terra Paint (perubahan splat/jejak roda/mask) menempel pada snapshot sebelum perubahan.
+// Undo menerapkan sisi 'before', lalu catatan yang sama dipindah ke snapshot redo dengan sisi 'after'.
 function performUndo() {
     if (undoStack.length > 0) {
-        redoStack.push(captureStateSnapshot());
+        const current = captureStateSnapshot();
         const prevState = undoStack.pop();
+        if (prevState.terraRec) { current.terraRec = prevState.terraRec; current.terraSide = 'after'; }
+        redoStack.push(current);
         applyState(prevState);
         if (typeof PandoraToast !== 'undefined') {
             PandoraToast.show('↩ Undo berhasil (Ctrl+Z)', 'info');
@@ -341,8 +367,10 @@ function performUndo() {
 
 function performRedo() {
     if (redoStack.length > 0) {
-        undoStack.push(captureStateSnapshot());
+        const current = captureStateSnapshot();
         const nextState = redoStack.pop();
+        if (nextState.terraRec) { current.terraRec = nextState.terraRec; current.terraSide = 'before'; }
+        undoStack.push(current);
         applyState(nextState);
         if (typeof PandoraToast !== 'undefined') {
             PandoraToast.show('↪ Redo berhasil (Ctrl+Y)', 'info');

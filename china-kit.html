@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<title>Pandora China Kit — Kuil & Kota Kuno</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+html,body{margin:0;height:100%;background:#15171c;overflow:hidden;font-family:-apple-system,Segoe UI,Roboto,sans-serif;color:#e8e6e3}
+#app,#app canvas{position:fixed;top:0;bottom:0;right:0;left:400px;width:auto;height:100%;display:block}
+#kit{position:fixed;left:0;top:0;bottom:0;width:400px;display:flex;flex-direction:column;background:#1d2027;border-right:1px solid #2c313b;z-index:5}
+#kit header{padding:14px 16px 10px;border-bottom:1px solid #2c313b}
+#kit h1{margin:0;font-size:15px;font-weight:700;letter-spacing:.02em}
+#kit .sub{margin-top:4px;font-size:12px;color:#9aa1ad;line-height:1.4}
+#kit .bar{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+#kit button{font:600 12px inherit;font-family:inherit;color:#e8e6e3;background:#2a2f39;border:1px solid #3a404c;border-radius:6px;padding:6px 10px;cursor:pointer}
+#kit button:hover{background:#333946}
+#kit button.primary{background:#b8402c;border-color:#b8402c;color:#fff}
+#kit button.primary:hover{background:#cf5038}
+#kit button:disabled{opacity:.45;cursor:default}
+#kit label.opt{display:flex;align-items:center;gap:6px;font-size:12px;color:#c3c8d1;margin-top:8px}
+#kit input[type=checkbox]{accent-color:#b8402c}
+#kit .search{width:100%;box-sizing:border-box;margin-top:10px;padding:7px 9px;background:#15171c;border:1px solid #3a404c;border-radius:6px;color:#e8e6e3;font:12px inherit;font-family:inherit}
+#list{flex:1;overflow:auto;padding:6px 0 20px}
+.cat{margin-top:6px}
+.cat-h{display:flex;align-items:center;gap:8px;padding:6px 16px;font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#9aa1ad;cursor:pointer;user-select:none}
+.cat-h .n{margin-left:auto;font-weight:600;letter-spacing:0;text-transform:none}
+.item{display:flex;align-items:center;gap:6px;padding:4px 16px 4px 22px;font-size:12.5px;cursor:pointer}
+.item:hover{background:#252a33}
+.item.active{background:#2f3542}
+.item .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.badge{font-size:10.5px;padding:1px 6px;border-radius:9px;background:#2a2f39;color:#9aa1ad;white-space:nowrap}
+.badge.have{background:#20352a;color:#8fd6a5}
+.badge.old{background:#2e2a22;color:#c9b48a}
+.badge.clean{background:#22303a;color:#9ac4e0}
+.badge.busy{background:#3d3220;color:#f0c27a}
+.badge.err{background:#3d2222;color:#f09a9a}
+#foot{border-top:1px solid #2c313b;padding:10px 16px;font-size:12px;color:#9aa1ad}
+#prog{height:4px;background:#2a2f39;border-radius:2px;overflow:hidden;margin-bottom:6px}
+#prog i{display:block;height:100%;width:0;background:#b8402c;transition:width .2s}
+#info{position:fixed;left:416px;top:12px;font-size:12px;color:#c3c8d1;background:rgba(21,23,28,.75);padding:6px 10px;border-radius:6px;z-index:4;pointer-events:none;max-width:calc(100vw - 440px)}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<aside id="kit">
+  <header>
+    <h1>China Kit · Kuil & Kota Kuno</h1>
+    <div class="sub">Aula kuil, paifang, pagoda, menara lonceng/genderang, paviliun, rumah rakyat & siheyuan, tembok & gerbang kota, jembatan batu, tungku dupa, lentera, lampion, singa batu, prasasti, pinus & bambu. Semua prosedural (PBR + tekstur canvas), kebanyakan tua berlumut. Ekspor ke Asset Library, lalu pasang dari Map Editor (filter <b>China</b> atau cari "CN").</div>
+    <div class="bar">
+      <button class="primary" id="btn-export">Ekspor terpilih</button>
+      <button id="btn-all">Pilih semua</button>
+      <button id="btn-none">Kosongkan</button>
+      <button id="btn-new">Pilih yang belum ada</button>
+      <button id="btn-low" title="Pratinjau dari setinggi bahu">Sudut bahu</button>
+      <button id="btn-back" title="Kembali ke Map Editor">← Editor</button>
+    </div>
+    <label class="opt"><input type="checkbox" id="opt-replace"> Perbarui aset yang sudah ada (versi lama dihapus bila belum dipakai map)</label>
+    <input class="search" id="kit-search" placeholder="Cari elemen…" spellcheck="false">
+  </header>
+  <div id="list"></div>
+  <div id="foot"><div id="prog"><i></i></div><span id="status">Memuat…</span></div>
+</aside>
+<div id="info"></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/exporters/GLTFExporter.js"></script>
+<script src="js/editor/model-upload.js"></script>
+<script src="js/city-kit/city-kit-runtime.js"></script>
+<script src="js/china-kit/china-kit-tex.js"></script>
+<script src="js/china-kit/china-kit-geo.js"></script>
+<script src="js/china-kit/china-kit-catalog.js"></script>
+<script src="js/china-kit/china-kit.js"></script>
+</body>
+</html>

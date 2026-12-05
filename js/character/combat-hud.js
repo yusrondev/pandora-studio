@@ -108,6 +108,7 @@ const STAMINA_SMOOTHING = 12;
 const STAMINA_ANCHOR_HEIGHT = 0.68; // Dikali skala karakter: kira-kira setinggi dada
 const STAMINA_SIDE_GAP = 0.1;       // Terhadap tinggi layar, jarak dari tubuh karakter
 const STAMINA_FOLLOW_RATE = 16;
+const STAMINA_FULL_HIDE_DELAY = 0.8; // Detik busur tetap terlihat setelah penuh sebelum memudar
 const StaminaGauge = {
     el: null,
     fill: null,
@@ -215,10 +216,15 @@ const StaminaGauge = {
 
         const playing = typeof isPlayMode !== 'undefined' && isPlayMode && !PlayerHealthState.isDead;
         const inSkill = !!window.PandoraUltimateCasting;
-        this.el.classList.toggle('visible', !!(playing && !inSkill));
 
         const ratio = Math.max(0, Math.min(1, FoxStaminaState.current / FoxStaminaState.max));
         this.shown += (ratio - this.shown) * (1 - Math.exp(-STAMINA_SMOOTHING * dt));
+
+        // Stamina penuh: busur memudar setelah isinya tampak penuh sesaat, muncul lagi begitu terpakai
+        const full = ratio >= 0.999 && this.shown >= 0.995;
+        this.fullFor = full ? (this.fullFor || 0) + dt : 0;
+        const idleFull = this.fullFor >= STAMINA_FULL_HIDE_DELAY;
+        this.el.classList.toggle('visible', !!(playing && !inSkill && !idleFull));
         if (Math.abs(this.shown - this.rendered) > 0.0004) {
             this.rendered = this.shown;
             this.render(this.shown);

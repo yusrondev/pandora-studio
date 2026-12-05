@@ -4710,10 +4710,14 @@ if (typeof window !== 'undefined') {
 // terlihat jelas. Di sini titik terendah telapak dalam pose idle diukur sekali per jenis model (skinning
 // di CPU), lalu model diturunkan tepat sebesar itu: telapak menempel di permukaan pijak, untuk hero, musuh,
 // boss, maupun bunshin, berapa pun skalanya.
+// Animasi jalan/lari menurunkan pinggul & menekuk ujung kaki lebih rendah dari pose idle, jadi tiap frame
+// beberapa titik telapak dicek: bila ada yang masuk ke tanah, badan diangkat secukupnya (halus, seperti
+// penyesuaian pinggul di game aksi). Diam / melayang di udara: tidak diangkat.
 // =========================================================
 const PandoraFootGrounding = {
-    offsets: new Map(),   // geometry.uuid mesh berkulit -> jarak telapak ke titik asal modelMesh (satuan induk)
+    offsets: new Map(),   // geometry.uuid mesh berkulit -> { sole, idx } (jarak telapak & titik-titik telapak)
     _v: new THREE.Vector3(),
+    _s: new THREE.Vector3(),
     _inv: new THREE.Matrix4(),
 
     apply(model) {
@@ -4733,12 +4737,13 @@ const PandoraFootGrounding = {
         if (!skinned) { model._feetGrounded = true; return; }
 
         const key = skinned.geometry.uuid;
-        let sole = this.offsets.get(key);
-        if (sole === undefined) {
+        let rec = this.offsets.get(key);
+        if (rec === undefined) {
             parent.updateMatrixWorld(true);
             this._inv.copy(parent.matrixWorld).invert();
             let minY = Infinity;
             const v = this._v;
+            const mainY = [];
             mesh.traverse((o) => {
                 if (!o.isSkinnedMesh || !o.geometry.attributes.position) return;
                 const pos = o.geometry.attributes.position;
@@ -4747,24 +4752,62 @@ const PandoraFootGrounding = {
                     o.boneTransform(i, v);
                     v.applyMatrix4(o.matrixWorld).applyMatrix4(this._inv);
                     if (v.y < minY) minY = v.y;
+                    if (o === skinned) mainY.push(i, v.y);
                 }
             });
-            sole = minY - mesh.position.y;
-            this.offsets.set(key, sole);
+            // titik-titik telapak (tumit, telapak, ujung jari) untuk dicek tiap frame: maks. ~120 titik
+            const cand = [];
+            for (let q = 0; q < mainY.length; q += 2) if (mainY[q + 1] < minY + 0.035) cand.push(mainY[q]);
+            const stepI = Math.max(1, Math.ceil(cand.length / 120));
+            const idx = [];
+            for (let q = 0; q < cand.length; q += stepI) idx.push(cand[q]);
+            rec = { sole: minY - mesh.position.y, idx: new Int32Array(idx) };
+            this.offsets.set(key, rec);
         }
         // Batas aman: model dengan titik asal yang aneh tidak digeser
-        if (isFinite(sole) && Math.abs(sole) < 0.5) mesh.position.y = -sole;
+        if (isFinite(rec.sole) && Math.abs(rec.sole) < 0.5) {
+            mesh.position.y = -rec.sole;
+            if (rec.idx.length) model._soleCheck = { mesh: skinned, idx: rec.idx, base: -rec.sole };
+        }
+        model._footLift = 0;
         model._feetGrounded = true;
+    },
+
+    /** Telapak tidak boleh masuk ke tanah saat berjalan/berlari: badan diangkat secukupnya. */
+    lift(model, now) {
+        const S = model._soleCheck;
+        if (!S || !model.root || !model.root.visible || !model.modelMesh || !model.modelMesh.parent) return;
+        const sk = S.mesh, pos = sk.geometry.attributes.position, idx = S.idx, v = this._v;
+        let minY = Infinity;
+        for (let q = 0; q < idx.length; q++) {
+            v.fromBufferAttribute(pos, idx[q]);
+            sk.boneTransform(idx[q], v);
+            v.applyMatrix4(sk.matrixWorld);
+            if (v.y < minY) minY = v.y;
+        }
+        const cur = model._footLift || 0;               // angkatan saat ini (satuan dunia), sudah termasuk di minY
+        let need = Math.max(0, model.root.position.y + 0.004 - (minY - cur));
+        // Berenang: kaki memang di bawah permukaan air, jangan angkat badan
+        if (model === (typeof wolfCharacter !== 'undefined' ? wolfCharacter : null) && typeof isFoxSwimmingDeep !== 'undefined' && isFoxSwimmingDeep) need = 0;
+        need = Math.min(need, 0.25);
+        const dt = Math.min(0.1, Math.max(0, (now - (model._footLiftT || now)) / 1000));
+        model._footLiftT = now;
+        const next = cur + (need - cur) * Math.min(1, (need > cur ? 30 : 8) * dt);
+        model._footLift = next;
+        const scaleY = this._s.setFromMatrixScale(model.modelMesh.parent.matrixWorld).y || 1;
+        model.modelMesh.position.y = S.base + next / scaleY;
     },
 
     // Dipanggil tiap frame dari render loop; setelah semua karakter tertapak biayanya hampir nol
     update() {
-        if (typeof wolfCharacter !== 'undefined' && wolfCharacter) this.apply(wolfCharacter);
+        const now = performance.now();
+        const run = (model) => { this.apply(model); if (model._feetGrounded) this.lift(model, now); };
+        if (typeof wolfCharacter !== 'undefined' && wolfCharacter) run(wolfCharacter);
         if (typeof FoxAIManager !== 'undefined' && FoxAIManager.agents) {
-            FoxAIManager.agents.forEach((agent) => { if (agent && agent.model) this.apply(agent.model); });
+            FoxAIManager.agents.forEach((agent) => { if (agent && agent.model) run(agent.model); });
         }
         if (window.PandoraUltimate && PandoraUltimate.bunshins) {
-            PandoraUltimate.bunshins.forEach((b) => { if (b) this.apply(b.model || b); });
+            PandoraUltimate.bunshins.forEach((b) => { if (b) run(b.model || b); });
         }
     }
 };

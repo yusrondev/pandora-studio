@@ -48,7 +48,7 @@ function applyMapDataToScene(mapData) {
 
         // Canvas Size
         if (typeof env.canvasSize !== 'undefined' && typeof setCanvasSize === 'function') {
-            setCanvasSize(parseFloat(env.canvasSize));
+            setCanvasSize(parseFloat(env.canvasSize), { immediate: true });
         }
 
         // Plane color
@@ -70,6 +70,9 @@ function applyMapDataToScene(mapData) {
         }
 
         // Sky Preset
+        // Mode tone sinematik (map lama tanpa data = Normal)
+        if (window.PandoraTone) PandoraTone.load(env.tone);
+
         if (env.skyPreset && typeof applySkyPreset === 'function') {
             const selectSky = document.getElementById('select-sky-preset');
             if (selectSky) selectSky.value = env.skyPreset;
@@ -128,9 +131,12 @@ function applyMapDataToScene(mapData) {
     // 2. Terapkan Terrain Heights & Colors
     if (mapData.terrain) {
         const posAttr = groundGeo.attributes.position;
-        if (mapData.terrain.heights && mapData.terrain.heights.length === posAttr.count) {
+        // Map dari resolusi lain (mis. map lama 100 segmen di canvas besar) diambil ulang ke grid sekarang
+        const savedHeights = typeof terrainGridFromSaved === 'function' ? terrainGridFromSaved(mapData.terrain.heights, 1)
+            : (mapData.terrain.heights && mapData.terrain.heights.length === posAttr.count ? mapData.terrain.heights : null);
+        if (savedHeights && savedHeights.length === posAttr.count) {
             for (let i = 0; i < posAttr.count; i++) {
-                posAttr.setY(i, mapData.terrain.heights[i]);
+                posAttr.setY(i, savedHeights[i]);
             }
             posAttr.needsUpdate = true;
             groundGeo.computeVertexNormals();
@@ -143,18 +149,36 @@ function applyMapDataToScene(mapData) {
             groundGeo.computeVertexNormals();
         }
         if (typeof syncWaterGeometryWithTerrain === 'function') syncWaterGeometryWithTerrain();
+        // Shader air memakai tekstur tinggi tanah sendiri untuk menentukan di mana air terlihat.
+        // Tanpa sinkron ini tekstur tetap rata setelah map dibuka, sehingga genangan di tanah
+        // yang diturunkan dianggap tertutup tanah dan hilang.
+        if (typeof syncTerrainHeightToWater === 'function') syncTerrainHeightToWater();
 
         // Terrain Vertex Colors (Jalan & Paint)
         const colAttr = groundGeo.attributes.color;
-        if (mapData.terrain.colors && mapData.terrain.colors.length === colAttr.count * 3) {
-            colAttr.array.set(mapData.terrain.colors);
+        const savedColors = typeof terrainGridFromSaved === 'function' ? terrainGridFromSaved(mapData.terrain.colors, 3)
+            : (mapData.terrain.colors && mapData.terrain.colors.length === colAttr.count * 3 ? mapData.terrain.colors : null);
+        if (savedColors && savedColors.length === colAttr.count * 3) {
+            colAttr.array.set(savedColors);
             colAttr.needsUpdate = true;
         }
+    }
+
+    // Landscape Terra Paint (map lama tanpa data = layer kosong, warna dasar tetap warna bidang)
+    if (window.TerraPaint) {
+        const terraBefore = !mapData._skipHistory && typeof saveState === 'function' ? TerraPaint.beginMapLoad() : null;
+        TerraPaint.load(mapData.terra || null);
+        TerraPaint.endMapLoad(terraBefore);
     }
 
     // Dataran dan jalan tanah dulu, supaya rumput dan pohon mengikuti ketinggiannya
     PandoraPlateaus.load(mapData.plateaus);
     setDirtStrokes(mapData.dirt);
+    // Jalan raya aspal (map lama tanpa data jalan = kosong)
+    if (window.PandoraRoads) {
+        if (PandoraRoads.isDrawing()) PandoraRoads.cancel();
+        PandoraRoads.load(mapData.roads || null);
+    }
 
     // 3. Terapkan Active Grass
     if (typeof maxGrassCapacity !== 'undefined' && typeof grassActiveStates !== 'undefined') {
@@ -407,6 +431,11 @@ function applyMapDataToScene(mapData) {
             setOuterOceanEnabled(mapData.water.outerOcean);
             const c = document.getElementById('check-outer-ocean');
             if (c) c.checked = mapData.water.outerOcean;
+        } else if (typeof setOuterOceanEnabled === 'function') {
+            // Map lama tanpa pilihan lautan: bawaan dulu = lautan aktif (kanvas kosong Terra mematikannya)
+            setOuterOceanEnabled(true);
+            const c = document.getElementById('check-outer-ocean');
+            if (c) c.checked = true;
         }
         if (mapData.water.mask && typeof waterCanvas !== 'undefined' && typeof waterCtx !== 'undefined') {
             const img = new Image();

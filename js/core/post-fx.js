@@ -170,6 +170,7 @@ const PandoraPostFX = {
             uniform float uAspect;
             varying vec2 vUv;
             varying float vVisible;
+            ${typeof TONE_GRADE_GLSL !== 'undefined' ? TONE_GRADE_GLSL : 'vec3 toneGrade(vec3 c, vec2 uv, float m) { return c; }'}
             vec3 screen(vec3 a, vec3 b) {
                 return 1.0 - (1.0 - a) * (1.0 - clamp(b, 0.0, 1.0));
             }
@@ -193,14 +194,16 @@ const PandoraPostFX = {
                 // Halo cincin tipis mengelilingi matahari
                 flare += vec3(1.0, 0.9, 0.75) * smoothstep(0.02, 0.0, abs(dist - 0.32)) * 0.035;
                 color = screen(color, flare * vVisible);
-                gl_FragColor = vec4(color, 1.0);
+                // Mode tone sinematik (tone-grade.js) di akhir, setelah cahaya & flare
+                gl_FragColor = vec4(toneGrade(color, vUv, texture2D(tColor, vUv).a), 1.0);
             }
         `, {
             tColor: { value: null },
             tLight: { value: null },
             uStrength: { value: new THREE.Vector3(POST_FX_BLOOM_STRENGTH, POST_FX_SHAFT_STRENGTH, POST_FX_GLOW) },
             uSun: { value: new THREE.Vector3() },
-            uAspect: { value: 1 }
+            uAspect: { value: 1 },
+            ...(window.PandoraTone ? PandoraTone.uniforms : {})
         });
         const quadScene = new THREE.Scene();
         const mesh = new THREE.Mesh(new THREE.PlaneBufferGeometry(2, 2), light);
@@ -219,8 +222,7 @@ const PandoraPostFX = {
         const quad = this.getQuad();
         const lightMat = lite ? quad.lightLite : quad.light;
 
-        renderer.setRenderTarget(this.target);
-        renderer.render(scene, camera);
+        renderSceneTo(this.target);
 
         // Matahari di layar; di belakang kamera berarti tidak ada berkas maupun flare
         this.sun.copy(sunLight.position).sub(sunLight.target.position).normalize();

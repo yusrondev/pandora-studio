@@ -19,7 +19,8 @@ async function readModelUploadResponse(res) {
 
 const PandoraModelUpload = {
     // onProgress(0..1) dipanggil tiap potongan terkirim. Mengembalikan path file di project.
-    async upload(arrayBuffer, onProgress) {
+    // name (opsional) = nama file asli, dicatat ke Asset Library (assets/imported/library.json).
+    async upload(arrayBuffer, onProgress, name = '') {
         if (!arrayBuffer || arrayBuffer.byteLength === 0) throw new Error('Data model 3D kosong');
         const bytes = new Uint8Array(arrayBuffer);
         const total = Math.max(1, Math.ceil(bytes.length / MODEL_UPLOAD_CHUNK_BYTES));
@@ -27,7 +28,7 @@ const PandoraModelUpload = {
         let json = null;
         for (let index = 0; index < total; index++) {
             const part = bytes.subarray(index * MODEL_UPLOAD_CHUNK_BYTES, Math.min(bytes.length, (index + 1) * MODEL_UPLOAD_CHUNK_BYTES));
-            const res = await fetch(`api/upload-model.php?upload=${id}&index=${index}&total=${total}`, {
+            const res = await fetch(`api/upload-model.php?upload=${id}&index=${index}&total=${total}${name ? '&name=' + encodeURIComponent(name) : ''}`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/x-pandora-model' },
                 body: part

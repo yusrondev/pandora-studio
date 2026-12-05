@@ -1,13 +1,17 @@
 {
-    "name": "Pandora Game",
-    "startStageId": "taron",
+    "name": "Pandora Games",
+    "startStageId": "sweethome",
     "stageOrder": [
         "garden",
         "noxis",
         "padang-rumput",
         "lembah-suram",
         "stage-5",
-        "taron"
+        "taron",
+        "sweethome",
+        "blank",
+        "kota-metropolis",
+        "kuil-awan-senja"
     ],
     "allowedDomains": ""
 }

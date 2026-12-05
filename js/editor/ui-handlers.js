@@ -274,6 +274,9 @@ function updateActiveModeHUD() {
         const text = selectFogBrush.options[selectFogBrush.selectedIndex] ? selectFogBrush.options[selectFogBrush.selectedIndex].text : selectFogBrush.value;
         modeLabel = `Kuas Kabut: ${text}`;
         modeIcon = '🌫️';
+    } else if (window.TerraPaint && TerraPaint.modeLabel()) {
+        modeLabel = TerraPaint.modeLabel();
+        modeIcon = TerraPaint.S.mode === 'foliage' ? '🌿' : '🎨';
     } else if (selectTerrainMode && selectTerrainMode.value !== 'none') {
         const text = selectTerrainMode.options[selectTerrainMode.selectedIndex] ? selectTerrainMode.options[selectTerrainMode.selectedIndex].text : selectTerrainMode.value;
         modeLabel = `Sculpt Tanah: ${text}`;
@@ -421,7 +424,11 @@ function cancelAllSelections() {
     if (typeof selectButterflyBrush !== 'undefined' && selectButterflyBrush) selectButterflyBrush.value = 'none';
     if (typeof selectWaterBrush !== 'undefined' && selectWaterBrush) selectWaterBrush.value = 'none';
     if (typeof selectFogBrush !== 'undefined' && selectFogBrush) selectFogBrush.value = 'none';
-    if (selectTerrainMode) selectTerrainMode.value = 'none';
+    if (selectTerrainMode) {
+        selectTerrainMode.value = 'none';
+        selectTerrainMode.dispatchEvent(new Event('change'));
+    }
+    if (window.TerraPaint) TerraPaint.setMode('off');
 
     if (window.isItemBoxSpawnerActive && window.itemBoxManagerInstance) {
         window.itemBoxManagerInstance.toggleSpawnerMode(false);
@@ -657,6 +664,7 @@ allBrushTabs.forEach(tab => {
 
 // Mutual exclusivity helper across all tool modes
 function unsetOtherTools(activeToolName) {
+    if (activeToolName !== 'terra' && window.TerraPaint && TerraPaint.S.mode !== 'off') TerraPaint.setMode('off');
     if (activeToolName !== 'rock' && typeof selectRockBrush !== 'undefined' && selectRockBrush && selectRockBrush.value !== 'none') {
         selectRockBrush.value = 'none';
         selectRockBrush.dispatchEvent(new Event('change'));

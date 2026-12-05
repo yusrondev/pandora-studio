@@ -723,6 +723,13 @@
             wrapper.scale.set(Number(s[0]) || 1, Number(s[1]) || 1, Number(s[2]) || 1);
             wrapper.visible = (att.visible !== false) && (att.enabled !== false);
 
+            // Jubah kain (simulasi realtime, js/character/cloth-cape.js): tidak memuat file 3D
+            if (att.type === 'cape' || att.type === 'scarf') {
+                if (window.PandoraCloth) window.PandoraCloth.createCape(wrapper, att);
+                else console.warn('[AttachmentSystem] cloth-cape.js belum dimuat; jubah dilewati.');
+                return wrapper;
+            }
+
             // Placeholder ringan saat model sedang dimuat — HANYA dibuat di editor T-Pose (hit-tool.html)
             // Di demo mode (index.html), jangan pernah tampilkan kubus wireframe apapun di tubuh karakter
             const isEditorMode = (typeof document !== 'undefined' &&

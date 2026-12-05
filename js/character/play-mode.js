@@ -414,6 +414,9 @@ function startPlayMode() {
     isPlayMode = true;
     // Pohon digabung seperti di build selama bermain; dikembalikan di stopPlayMode
     if (!window.PANDORA_RUNTIME && typeof bakeTreesForRuntime === 'function') bakeTreesForRuntime();
+    if (typeof window.glbImporterInstance !== 'undefined' && window.glbImporterInstance.boxHelpers) {
+        window.glbImporterInstance.boxHelpers.forEach(h => { h.visible = false; });
+    }
     if (typeof window.glbImporterInstance !== 'undefined' && window.glbImporterInstance.transformControl) {
         window.glbImporterInstance.transformControl.detach();
     }
@@ -587,6 +590,9 @@ function stopPlayMode() {
     }
 
     controls.enableRotate = true;
+    // Kamera eksplorasi menggeser gambar & melebarkan FOV: editor memakai kamera normal lagi
+    if (camera.view && camera.view.enabled) camera.clearViewOffset();
+    if (typeof BASE_CAM_FOV !== 'undefined' && camera.fov !== BASE_CAM_FOV) { camera.fov = BASE_CAM_FOV; camera.updateProjectionMatrix(); }
     camera.position.copy(savedEditorCamera.position);
     controls.target.copy(savedEditorCamera.target);
     controls.update();
@@ -626,8 +632,11 @@ function stopPlayMode() {
         window.plasmaWeaponInstance.clearMissiles();
     }
     document.body.classList.remove('play-mode-active');
-    if (typeof window.glbImporterInstance !== 'undefined' && window.glbImporterInstance.selectedIndex >= 0) {
-        window.glbImporterInstance.selectObject(window.glbImporterInstance.selectedIndex);
+    if (typeof window.glbImporterInstance !== 'undefined') {
+        const gi = window.glbImporterInstance;
+        if (gi.setSelection && gi.selection) gi.setSelection(gi.selectedRecords(), gi.importedObjectsList[gi.selectedIndex]);
+        else if (gi.selectedIndex >= 0) gi.selectObject(gi.selectedIndex);
+        if (gi.boxHelpers) gi.boxHelpers.forEach(h => { h.visible = true; });
     }
     if (typeof updateViewportSize === 'function') updateViewportSize();
     if (typeof updateActiveModeHUD === 'function') {

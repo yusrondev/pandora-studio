@@ -1743,8 +1743,8 @@
                     const card = document.createElement('div');
                     card.className = 'ht-att-card' + (att.id === selectedAttachmentId ? ' active' : '');
 
-                    const ext = (att.fileType || (att.fileUrl ? att.fileUrl.split('.').pop() : '3d')).toUpperCase();
-                    const badgeColor = ext === 'FBX' ? '#f59e0b' : '#38bdf8';
+                    const ext = att.type === 'cape' ? 'KAIN' : att.type === 'scarf' ? 'SYAL' : (att.fileType || (att.fileUrl ? att.fileUrl.split('.').pop() : '3d')).toUpperCase();
+                    const badgeColor = (att.type === 'cape' || att.type === 'scarf') ? '#e879f9' : (ext === 'FBX' ? '#f59e0b' : '#38bdf8');
 
                     card.innerHTML = `
                         <div class="ht-att-card-left">
@@ -1993,7 +1993,7 @@
 
         // Hubungkan TransformControls ke attachment yang sedang aktif dipilih
         if (transformControl) {
-            if (currentStudioMode === 'attachment' && targetSelectedWrapper && targetSelectedWrapper.visible) {
+            if (currentStudioMode === 'attachment' && targetSelectedWrapper && targetSelectedWrapper.visible && !targetSelectedWrapper.userData.cloth) {
                 transformControl.attach(targetSelectedWrapper);
                 transformControl.visible = true;
                 transformControl.enabled = true;
@@ -2012,6 +2012,7 @@
         const attList = getActiveCharacterAttachments();
         const att = attList.find(a => a.id === selectedAttachmentId);
 
+        if (window.PandoraCapeEditor) window.PandoraCapeEditor.sync(att || null, att ? attachmentVisualMap.get(att.id) : null);
         if (!att) {
             if (secInspector) secInspector.style.opacity = '0.45';
             if (badgeBone) badgeBone.innerText = '-';
@@ -2030,7 +2031,7 @@
         if (selectBone) selectBone.value = att.bone || 'RightArm';
         if (lblSource) {
             const ext = (att.fileType || (att.fileUrl ? att.fileUrl.split('.').pop() : '3D')).toUpperCase();
-            const src = att.fileUrl || att.fileName || 'Memori Lokal (Buffer)';
+            const src = (att.type === 'cape' || att.type === 'scarf') ? 'Simulasi kain (digambar di bawah)' : (att.fileUrl || att.fileName || 'Memori Lokal (Buffer)');
             lblSource.innerHTML = `<strong>[${ext}]</strong> ${src}`;
         }
         if (chkVis) chkVis.checked = att.visible !== false;
@@ -3316,5 +3317,18 @@
         loadCharacters();
         animate();
     });
+    // Jembatan untuk js/editor/cape-editor.js (editor jubah kain)
+    window.PandoraHitToolBridge = {
+        getAttachments: () => getActiveCharacterAttachments(),
+        getSelected: () => getActiveCharacterAttachments().find(a => a.id === selectedAttachmentId) || null,
+        getVisual: (id) => attachmentVisualMap.get(id) || null,
+        addAttachment(att) {
+            getActiveCharacterAttachments().push(att);
+            selectedAttachmentId = att.id;
+            renderAttachmentUI();
+        },
+        refresh: () => { refreshAttachmentMeshesInStudio(); syncAttachmentInspectorFromSelected(true); },
+        toast: (msg, color) => showToast(msg, color)
+    };
 })();
 

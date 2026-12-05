@@ -269,13 +269,12 @@ const BossKillCam = {
 
     render() {
         if (!this.active || !this.supportsBokeh()) {
-            renderer.render(scene, camera);
+            renderSceneTo(null);
             return;
         }
         const size = renderer.getDrawingBufferSize(new THREE.Vector2());
         const target = this.ensureTarget(Math.max(1, size.x), Math.max(1, size.y));
-        renderer.setRenderTarget(target);
-        renderer.render(scene, camera);
+        renderSceneTo(target);
         renderer.setRenderTarget(null);
 
         const quad = this.getQuad();

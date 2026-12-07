@@ -268,7 +268,7 @@ vec2 hullField(vec2 q, vec3 objPos, vec2 objDir, vec2 objSize, float objSpd, flo
     vec2 lp;
     float sdf = hullSDF(q, objPos.xz, objDir, objSize, lp);
     if(sdf > 3.0) return vec2(0.0);
-    float spd = clamp(objSpd * 0.12, 0.0, 1.4);
+    float spd = clamp(objSpd * 0.30, 0.0, 1.4);
     float hy = objSize.y * 0.95;
     float bow = smoothstep(-hy, hy, lp.y);
     float h = 0.0, foam = 0.0;
@@ -279,10 +279,11 @@ vec2 hullField(vec2 q, vec3 objPos, vec2 objDir, vec2 objSize, float objSpd, flo
     // Riak dada sangat halus di depan badan saat berenang
     vec2 bp = vec2(lp.x * 0.85, lp.y - hy - 0.10);
     float bowBump = exp(-dot(bp, bp) / (0.4 + spd * 0.4));
-    h += bowBump * spd * 0.12 * submerge;
+    h += bowBump * spd * 0.16 * submerge;
 
     // Buih kontak HANYA di garis air tepat menempel pada bulu rubah (tidak menjalar ke belakang mengikuti posisi rubah)
-    foam += exp(-sq(max(0.0, sdf) / 0.12)) * (0.20 + 0.35 * spd * bow) * submerge;
+    // Busa kontak terkumpul di sisi depan (haluan) saat bergerak, bukan cincin rata di sekeliling badan
+    foam += exp(-sq(max(0.0, sdf) / 0.10)) * (0.06 + 0.45 * spd * bow * bow) * submerge;
     foam += bowBump * spd * 0.35 * submerge;
     return vec2(h, clamp(foam, 0.0, 1.0));
 }
@@ -313,8 +314,40 @@ float mhgt(vec2 p){
 }
 vec2 mdN(vec2 p){ float e = 0.07, c = mhgt(p); return vec2(mhgt(p + vec2(e, 0.0)) - c, mhgt(p + vec2(0.0, e)) - c) / e; }
 
-// Fox/rubah wake (Multi-harmonic concentric circular dispersion ripples & cellular foam trail)
-vec4 foxWakeField(vec2 q, vec4 trailPos[${OCEAN_TRAIL_MAX}], float t) {
+// Kelvin wake karakter yang berjalan / berlari di air (bentuk V di belakang badan, seperti di dunia nyata).
+// Pola Kelvin diam terhadap karakter: dua lengan V bersudut ~19.5 derajat dari lintasan, masing-masing
+// berisi puncak gelombang miring pendek (gelombang divergen, tampak seperti sirip/chevron). Gelombang
+// melintang di dalam V sengaja lemah supaya bentuk V tetap tegas dan tidak menjadi distorsi bergelombang.
+// .x = tinggi, .y = kekuatan pita lengan V (untuk buih)
+vec2 kelvinWake(vec2 q, vec3 foxPos, vec2 foxDir, float foxSpeed){
+    if (foxPos.y < -900.0 || foxSpeed < 0.15) return vec2(0.0);
+    vec2 fwd = normalize(foxDir);
+    vec2 right = vec2(fwd.y, -fwd.x);
+    vec2 rel = q - foxPos.xz;
+    float sb = -dot(rel, fwd) + 0.25;       // jarak di belakang karakter (lengan mulai dari sisi badan)
+    if (sb <= 0.0 || sb > 14.0) return vec2(0.0);
+    float al = abs(dot(rel, right));        // jarak menyamping dari garis lintasan
+    float U = clamp(foxSpeed, 0.0, 6.0);
+    float lambda = clamp(6.2832 * U * U / 9.8, 0.55, 2.4);
+    float k = 6.2832 / lambda;
+    float cusp = 0.34 * sb + 0.12;          // ~tan(19.47 derajat), mulai dari lebar badan
+    // Pita lengan V: tipis & tegas
+    float dc = (al - cusp) / (0.09 + 0.035 * sb);
+    float arm = exp(-dc * dc);
+    // Puncak divergen miring di sepanjang lengan (chevron) - bergerak bersama karakter
+    float diverg = cos(k * 1.5 * (al * 0.82 + sb * 0.57));
+    // Gelombang melintang lemah di dalam V
+    float inside = 1.0 - smoothstep(cusp * 0.70, cusp, al);
+    float trans = cos(k * sb) * inside * 0.18;
+    float env = smoothstep(0.0, 0.45, sb) * exp(-sb * 0.17);
+    float amp = 0.20 * clamp(U / 2.0, 0.0, 1.4);
+    float h = amp * env * (arm * (0.55 + 0.45 * diverg) + trans);
+    return vec2(h, arm * env * clamp(U / 1.4, 0.0, 1.0));
+}
+
+// Wake karakter: Kelvin wake berbentuk V + buih turbulen di jejak lintasan. Riak melingkar hanya untuk
+// hantaman (jatuh / mendarat di air, intensitas positif); jejak langkah memakai intensitas negatif = buih saja.
+vec4 foxWakeField(vec2 q, vec4 trailPos[${OCEAN_TRAIL_MAX}], float t, vec3 foxPos, vec2 foxDir, float foxSpeed) {
     float h = 0.0, foam = 0.0;
     vec2 g = vec2(0.0);
     for(int i = 0; i < ${OCEAN_TRAIL_MAX}; i++){
@@ -323,23 +356,25 @@ vec4 foxWakeField(vec2 q, vec4 trailPos[${OCEAN_TRAIL_MAX}], float t) {
         vec2 rel = q - trailPos[i].xy;
         float d = length(rel);
         if(d > 8.5) continue;
+        bool isStep = trailPos[i].w < 0.0;
+        float inten = abs(trailPos[i].w);
+        float a = 1.0 - age / 3.8;
+        float fa = pow(a, 1.15) * inten;
+
+        // Jejak langkah tidak membuat riak / buih bulat: bentuk V sepenuhnya dari kelvinWake
+        if (isStep) continue;
+        float rFoam = 0.45 + age * 0.35;
+        foam = max(foam, exp(-sq(d / rFoam)) * fa * 0.85);
+
+        // Hantaman: riak melingkar menyebar dari titik jatuh
         float R = age * 2.2;
         float w = 0.85 + age * 0.48;
         float u = (d - R) / w;
         float k = 3.2;
-        float a = 1.0 - age / 3.8;
-        float fa = pow(a, 1.15) * trailPos[i].w;
-
-        // Buih jejak tertinggal di posisi dunia (world-anchored trail):
-        float rFoam = 0.45 + age * 0.35;
-        float trailCenterFoam = exp(-sq(d / rFoam)) * fa * 0.85;
-        float ringFoam = exp(-u * u) * fa * 0.52 * smoothstep(0.0, 0.30, age);
-        foam = max(foam, trailCenterFoam + ringFoam);
-
+        foam = max(foam, exp(-u * u) * fa * 0.52 * smoothstep(0.0, 0.30, age));
         if(abs(u) < 2.8){
-            float amp = a * a * trailPos[i].w * 0.075 / sqrt(1.0 + R * 0.55);
+            float amp = a * a * inten * 0.075 / sqrt(1.0 + R * 0.55);
             float e = exp(-u * u);
-            // Riak dispersi multi-harmonik (gelombang utama + harmonik kapiler konsentris)
             float ph1 = k * (d - R);
             float ph2 = (k * 2.1) * (d - R * 0.78);
             float waveShape = cos(ph1) * 0.72 + cos(ph2) * 0.32;
@@ -349,6 +384,19 @@ vec4 foxWakeField(vec2 q, vec4 trailPos[${OCEAN_TRAIL_MAX}], float t) {
             g += dd * rel / max(d, 0.04);
         }
     }
+
+    // Kelvin wake (V) + gradien numerik untuk normal permukaan
+    vec2 kw = kelvinWake(q, foxPos, foxDir, foxSpeed);
+    if (kw.y > 0.002) {
+        float ke = 0.05;
+        float kx = kelvinWake(q + vec2(ke, 0.0), foxPos, foxDir, foxSpeed).x;
+        float kz = kelvinWake(q + vec2(0.0, ke), foxPos, foxDir, foxSpeed).x;
+        h += kw.x;
+        g += vec2(kx - kw.x, kz - kw.x) / ke;
+        // Buih tipis menyusuri kedua lengan V
+        foam = max(foam, kw.y * 0.85);
+    }
+
     float sc = 1.0 / (1.0 + 1.2 * abs(h));
     g *= sc * sc; h *= sc;
     return vec4(h, clamp(foam, 0.0, 1.0), g);
@@ -884,8 +932,8 @@ const waterMat = new THREE.ShaderMaterial({
             // Displacement fisik ombak & Kelvin wake di sekitar rubah (radius optimal)
             if (uFoxPos.y > -900.0 && length(p.xz - uFoxPos.xz) < 22.0) {
                 vec2 objDir = (length(uFoxDir) > 0.001) ? normalize(uFoxDir) : vec2(0.0, 1.0);
-                vec2 objSize = vec2(0.35, 0.70);
-                p.y += hullField(p.xz, uFoxPos, objDir, objSize, uFoxSpeed, uFoxSubmerge).x + foxWakeField(p.xz, uOceanTrailPos, uTime).x;
+                vec2 objSize = vec2(0.26, 0.30);
+                p.y += hullField(p.xz, uFoxPos, objDir, objSize, uFoxSpeed, uFoxSubmerge).x + foxWakeField(p.xz, uOceanTrailPos, uTime, uFoxPos, uFoxDir, uFoxSpeed).x;
             }
 
             float J = jxx * jzz - jxz * jxz;
@@ -1002,19 +1050,19 @@ const waterMat = new THREE.ShaderMaterial({
             float wakeFoam = 0.0, wakeWaveH = 0.0;
             vec2 wakeSlope = vec2(0.0);
             vec2 objDir = (length(uFoxDir) > 0.001) ? normalize(uFoxDir) : vec2(0.0, 1.0);
-            vec2 objSize = vec2(0.35, 0.70);
+            vec2 objSize = vec2(0.26, 0.30);
 
             if (uFoxPos.y > -900.0 && length(q - uFoxPos.xz) < 60.0) {
                 float e = 0.1;
                 vec2 hc = hullField(q, uFoxPos, objDir, objSize, uFoxSpeed, uFoxSubmerge);
                 float hx = hullField(q + vec2(e, 0.0), uFoxPos, objDir, objSize, uFoxSpeed, uFoxSubmerge).x;
                 float hz = hullField(q + vec2(0.0, e), uFoxPos, objDir, objSize, uFoxSpeed, uFoxSubmerge).x;
-                vec4 wk = foxWakeField(q, uOceanTrailPos, uTime);
+                vec4 wk = foxWakeField(q, uOceanTrailPos, uTime, uFoxPos, uFoxDir, uFoxSpeed);
                 wakeSlope = -(vec2(hx - hc.x, hz - hc.x) / e + wk.zw);
                 wakeWaveH = hc.x + wk.x;
                 wakeFoam = clamp(hc.y + wk.y, 0.0, 1.0);
             } else {
-                vec4 wk = foxWakeField(q, uOceanTrailPos, uTime);
+                vec4 wk = foxWakeField(q, uOceanTrailPos, uTime, uFoxPos, uFoxDir, uFoxSpeed);
                 wakeSlope = -wk.zw;
                 wakeWaveH = wk.x;
                 wakeFoam = clamp(wk.y, 0.0, 1.0);
@@ -1754,8 +1802,8 @@ function initOuterOcean() {
                 // Displacement fisik ombak & Kelvin wake di sekitar rubah
                 if (uFoxPos.y > -900.0 && length(p.xz - uFoxPos.xz) < 22.0) {
                     vec2 objDir = (length(uFoxDir) > 0.001) ? normalize(uFoxDir) : vec2(0.0, 1.0);
-                    vec2 objSize = vec2(0.35, 0.70);
-                    p.y += hullField(p.xz, uFoxPos, objDir, objSize, uFoxSpeed, uFoxSubmerge).x + foxWakeField(p.xz, uOceanTrailPos, uTime).x;
+                    vec2 objSize = vec2(0.26, 0.30);
+                    p.y += hullField(p.xz, uFoxPos, objDir, objSize, uFoxSpeed, uFoxSubmerge).x + foxWakeField(p.xz, uOceanTrailPos, uTime, uFoxPos, uFoxDir, uFoxSpeed).x;
                 }
 
                 float J = jxx * jzz - jxz * jxz;
@@ -1834,19 +1882,19 @@ function initOuterOcean() {
                 float wakeFoam = 0.0, wakeWaveH = 0.0;
                 vec2 wakeSlope = vec2(0.0);
                 vec2 objDir = (length(uFoxDir) > 0.001) ? normalize(uFoxDir) : vec2(0.0, 1.0);
-                vec2 objSize = vec2(0.35, 0.70);
+                vec2 objSize = vec2(0.26, 0.30);
 
                 if (uFoxPos.y > -900.0 && length(q - uFoxPos.xz) < 60.0) {
                     float e = 0.1;
                     vec2 hc = hullField(q, uFoxPos, objDir, objSize, uFoxSpeed, uFoxSubmerge);
                     float hx = hullField(q + vec2(e, 0.0), uFoxPos, objDir, objSize, uFoxSpeed, uFoxSubmerge).x;
                     float hz = hullField(q + vec2(0.0, e), uFoxPos, objDir, objSize, uFoxSpeed, uFoxSubmerge).x;
-                    vec4 wk = foxWakeField(q, uOceanTrailPos, uTime);
+                    vec4 wk = foxWakeField(q, uOceanTrailPos, uTime, uFoxPos, uFoxDir, uFoxSpeed);
                     wakeSlope = -(vec2(hx - hc.x, hz - hc.x) / e + wk.zw);
                     wakeWaveH = hc.x + wk.x;
                     wakeFoam = clamp(hc.y + wk.y, 0.0, 1.0);
                 } else {
-                    vec4 wk = foxWakeField(q, uOceanTrailPos, uTime);
+                    vec4 wk = foxWakeField(q, uOceanTrailPos, uTime, uFoxPos, uFoxDir, uFoxSpeed);
                     wakeSlope = -wk.zw;
                     wakeWaveH = wk.x;
                     wakeFoam = clamp(wk.y, 0.0, 1.0);
@@ -2219,11 +2267,11 @@ function updateWater(delta, elapsedTime) {
                 );
             }
 
-            // Arah hadap rubah (model rubah di Pandora menghadap -X secara lokal)
+            // Arah hadap hero: +Z lokal (rotation.y = atan2(dx, dz)), jadi maju = (sin, cos)
             const rotY = (wolfCharacter.root.rotation && typeof wolfCharacter.root.rotation.y === 'number')
                 ? wolfCharacter.root.rotation.y : 0;
-            const fwdX = -Math.cos(rotY);
-            const fwdZ = Math.sin(rotY);
+            const fwdX = Math.sin(rotY);
+            const fwdZ = Math.cos(rotY);
             u.uFoxDir.value.set(fwdX, fwdZ).normalize();
 
             u.uFoxSpeed.value = THREE.MathUtils.lerp(u.uFoxSpeed.value, speed, Math.min(1.0, (delta || 0.016) * 8.0));
@@ -2245,7 +2293,8 @@ function updateWater(delta, elapsedTime) {
                 const trailX = foxPos.x;
                 const trailZ = foxPos.z;
                 const intensity = Math.min(1.4, speed * 0.14 + 0.40);
-                oceanTrailPos[oceanTrailIdx].set(trailX, trailZ, elapsedTime, intensity);
+                // Intensitas negatif = jejak langkah (tanpa riak / buih bulat); bentuk V dari kelvinWake di shader
+                oceanTrailPos[oceanTrailIdx].set(trailX, trailZ, elapsedTime, -intensity);
                 oceanTrailDir[oceanTrailIdx].set(fwdX, fwdZ);
                 oceanTrailIdx = (oceanTrailIdx + 1) % OCEAN_TRAIL_MAX;
                 oceanLastTrailSpawnPos.set(foxPos.x, foxPos.z);

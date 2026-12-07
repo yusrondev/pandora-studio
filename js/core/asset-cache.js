@@ -138,14 +138,72 @@
             number: THREE.NumberKeyframeTrack
         };
         const tracks = meta.t.map((track) => {
-            const times = new Float32Array(buffer, offset, track.c);
+            // Disalin (slice): buffer yang sama bisa dibagi beberapa pemuat, dan sebagian kode mengubah nilai track
+            const times = new Float32Array(buffer.slice(offset, offset + track.c * 4));
             offset += track.c * 4;
-            const values = new Float32Array(buffer, offset, track.v);
+            const values = new Float32Array(buffer.slice(offset, offset + track.v * 4));
             offset += track.v * 4;
             return new classes[track.k](track.n, times, values);
         });
         return { animations: [new THREE.AnimationClip(meta.n, meta.d, tracks)], traverse() {} };
     }
+
+    // ---------- Klip animasi ringkas di Studio (api/clip.php) ----------
+    // FBX animasi diganti klip biner hasil panggang server (~10x lebih kecil). Build tidak memakai ini:
+    // file hero-nya sudah dipanggang saat Generate Game.
+    const CLIP_INDEX_TIMEOUT_MS = 8000;
+    const clipIndex = {
+        clips: null,        // { 'hero/red/idle2.fbx': versi }
+        request: null
+    };
+
+    // 'http://host/sub/hero/red/x.fbx' -> { base: 'http://host/sub/', rel: 'hero/red/x.fbx' }
+    function splitHeroUrl(url) {
+        const clean = String(url).split('?')[0];
+        const at = clean.startsWith('hero/') ? 0 : clean.lastIndexOf('/hero/') + 1;
+        if (at < 0 || (at === 0 && !clean.startsWith('hero/'))) return null;
+        let rel;
+        try { rel = decodeURIComponent(clean.slice(at)); } catch (_) { rel = clean.slice(at); }
+        return { base: clean.slice(0, at), rel };
+    }
+
+    function studioClipsEnabled() {
+        return !BUILD_ID && !window.PANDORA_RUNTIME && typeof location !== 'undefined' && location.protocol !== 'file:';
+    }
+
+    function loadClipIndex() {
+        if (!studioClipsEnabled()) return Promise.resolve(null);
+        if (!clipIndex.request) {
+            clipIndex.request = fetch('api/clip.php?list=1', { cache: 'no-cache' })
+                .then(res => (res.ok ? res.json() : null))
+                .then(data => {
+                    clipIndex.clips = data && data.clips && typeof data.clips === 'object' ? data.clips : {};
+                    // Klip yang belum ada / basi dipanggang di latar untuk pemuatan berikutnya
+                    if (data && data.missing > 0 && !data.baking) fetch('api/clip.php?bake=1').catch(() => {});
+                    return clipIndex.clips;
+                })
+                .catch(() => { clipIndex.clips = {}; return clipIndex.clips; });
+        }
+        if (clipIndex.clips) return Promise.resolve(clipIndex.clips);
+        // Server lambat tidak boleh menahan pemuatan: lewat batas waktu, pemanggil ini memakai FBX asli,
+        // pemanggil berikutnya tetap memakai daftar klip begitu tiba
+        return Promise.race([
+            clipIndex.request,
+            new Promise(resolve => setTimeout(() => resolve(null), CLIP_INDEX_TIMEOUT_MS))
+        ]);
+    }
+
+    // Alamat klip untuk FBX animasi, atau null bila tidak ada klip segar
+    function clipUrlFor(url, clips) {
+        if (!clips) return null;
+        const parts = splitHeroUrl(url);
+        if (!parts) return null;
+        const version = clips[parts.rel];
+        if (!version) return null;
+        return parts.base + 'api/clip.php?f=' + encodeURIComponent(parts.rel) + '&v=' + encodeURIComponent(version);
+    }
+
+    if (studioClipsEnabled()) loadClipIndex();
 
     const PandoraAssetCache = {
         stats: {
@@ -231,6 +289,25 @@
         },
 
         /**
+         * Mengunduh banyak file ke cache secara paralel tanpa mengurainya.
+         * Pemuat model mengambil file satu per satu (await berurutan); lewat jaringan lambat atau
+         * tunnel, jeda tiap permintaan menumpuk. Dengan prefetch, unduhan berjalan bersamaan dan
+         * pemuat tinggal membaca dari cache / permintaan yang sedang berjalan (inflight).
+         */
+        async prefetch(urls, concurrency = 6) {
+            // Di Studio, FBX animasi yang sudah punya klip diunduh sebagai klip (jauh lebih kecil)
+            const clips = studioClipsEnabled() ? await loadClipIndex() : null;
+            const queue = Array.from(new Set((urls || []).filter(Boolean).map(url => clipUrlFor(url, clips) || url)));
+            const worker = async () => {
+                while (queue.length > 0) {
+                    const url = queue.shift();
+                    try { await this.getAssetBuffer(url); } catch (_) { /* file opsional */ }
+                }
+            };
+            return Promise.all(Array.from({ length: Math.min(concurrency, queue.length) }, worker));
+        },
+
+        /**
          * Memuat FBX dengan caching terintegrasi
          * @param {string} url - URL path file FBX
          * @param {THREE.FBXLoader} [loader] - Instance FBXLoader opsional
@@ -245,6 +322,18 @@
             }
 
             const basePath = extractUrlBase(url);
+
+            if (studioClipsEnabled()) {
+                const clipUrl = clipUrlFor(url, await loadClipIndex());
+                if (clipUrl) {
+                    try {
+                        const clip = decodeBakedClip(await this.getAssetBuffer(clipUrl));
+                        if (clip) return clip;
+                    } catch (err) {
+                        console.warn('[PandoraAssetCache] Klip ' + clipUrl + ' gagal, memakai FBX asli:', err);
+                    }
+                }
+            }
 
             try {
                 const buffer = await this.getAssetBuffer(url);

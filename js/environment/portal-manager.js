@@ -491,8 +491,9 @@ const PandoraStageFlow = {
         if (window.PandoraUltimate && wolfCharacter) await PandoraUltimate.prepare();
         const total = () => spawnedFoxesList.length + 1;
         const loaded = () => spawnedFoxesList.filter(f => f.model && f.model.mixer).length + (wolfCharacter && wolfCharacter.mixer ? 1 : 0);
+        // Model: 0..55% tahap ini, sisanya pemanasan shader
         while (loaded() < total() && performance.now() < deadline) {
-            if (onProgress) onProgress(loaded() / total());
+            if (onProgress) onProgress(loaded() / total() * 0.55);
             await new Promise(resolve => setTimeout(resolve, 100));
         }
         const modelsLoading = () => (window.PandoraAttachmentSystem ? PandoraAttachmentSystem.pendingModelLoads : 0)
@@ -501,7 +502,7 @@ const PandoraStageFlow = {
             await new Promise(resolve => setTimeout(resolve, 100));
         }
         if (onProgress) {
-            onProgress(1);
+            onProgress(0.55);
             // Beri kesempatan layar menggambar sebelum kompilasi shader yang berat
             await new Promise(resolve => setTimeout(resolve, 30));
         }
@@ -516,18 +517,25 @@ const PandoraStageFlow = {
         if (window.itemBoxManagerInstance) itemBoxManagerInstance.ensureScanTwins(wolfCharacter);
         // Batch instanced pakis/rumpun dibangun sekarang agar shader instancing-nya ikut dikompilasi
         if (typeof flushFernBatches === 'function') flushFernBatches();
-        const culled = [];
-        scene.traverse((object) => {
-            if (object.frustumCulled) {
-                object.frustumCulled = false;
-                culled.push(object);
-            }
-        });
-        renderer.compile(scene, camera);
         if (typeof BossKillCam !== 'undefined') BossKillCam.prewarm();
-        renderer.shadowMap.needsUpdate = true;
-        renderer.render(scene, camera);
-        culled.forEach((object) => { object.frustumCulled = true; });
+        // Semua shader (termasuk air, rumput per petak, efek tersembunyi, bayangan) dikompilasi sekarang,
+        // dicicil supaya bar loading tetap bergerak (js/core/shader-warmup.js)
+        if (window.PandoraShaderWarmup) {
+            await PandoraShaderWarmup.run(f => { if (onProgress) onProgress(0.55 + f * 0.45); });
+        } else {
+            const culled = [];
+            scene.traverse((object) => {
+                if (object.frustumCulled) {
+                    object.frustumCulled = false;
+                    culled.push(object);
+                }
+            });
+            renderer.compile(scene, camera);
+            renderer.shadowMap.needsUpdate = true;
+            renderer.render(scene, camera);
+            culled.forEach((object) => { object.frustumCulled = true; });
+        }
+        if (onProgress) onProgress(1);
     },
 
     // Respawn di stage yang sama: stage tidak dibangun ulang, hanya pemain dan musuh yang dipulihkan

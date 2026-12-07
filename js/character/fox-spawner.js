@@ -1034,6 +1034,9 @@ function initFoxSpawnerUI() {
         });
     }
 
+    // 5d. Skala aset hero (Spawner Character > Skala Aset Hero)
+    setupHeroScaleControls();
+
     // 6. Setup Spawner Card Grid & Sinkronisasi Otomatis dengan Folder hero/*
     if (typeof setupSpawnerCardGrid === 'function') {
         setupSpawnerCardGrid('fox-picker-grid', 'select-fox-mode');
@@ -1202,6 +1205,89 @@ function initFoxSpawnerUI() {
 
     // Reset total semua enemy lama sesuai arahan user
     clearAllSpawnedFoxes(true);
+}
+
+// =========================================================
+// PANEL SKALA ASET HERO (Spawner Character)
+// Mengatur pengali ukuran aset FBX tiap hero (hero/<folder>/character.json -> scale), tanpa batas.
+// Pilihan mengikuti kartu hero yang dipilih di grid. Perubahan langsung terlihat di scene (pemain &
+// musuh dari aset yang sama), lalu disimpan setelah slider berhenti digeser.
+// =========================================================
+function setupHeroScaleControls() {
+    const sel = document.getElementById('select-hero-scale-target');
+    const slider = document.getElementById('slider-hero-scale');
+    const num = document.getElementById('num-hero-scale');
+    const badge = document.getElementById('val-hero-scale');
+    const btnReset = document.getElementById('btn-hero-scale-reset');
+    const status = document.getElementById('hero-scale-status');
+    const registry = window.PandoraHeroRegistry;
+    if (!sel || !slider || !num || !registry) return;
+
+    const defaultStatus = status ? status.textContent : '';
+    let saveTimer = null;
+
+    const showValue = (v) => {
+        if (document.activeElement !== slider) slider.value = v;
+        if (document.activeElement !== num) num.value = String(Math.round(v * 10000) / 10000);
+        if (badge) badge.innerText = (Math.round(v * 100) / 100) + 'x';
+    };
+    const syncFromMeta = () => showValue(registry.getHeroScale(sel.value));
+
+    const fillOptions = (characters) => {
+        const prev = sel.value;
+        sel.innerHTML = '';
+        (characters || []).forEach(c => {
+            const opt = document.createElement('option');
+            opt.value = c.id;
+            opt.innerText = (c.badge || '⚔️') + ' ' + c.name + ' (hero/' + c.folder + ')';
+            sel.appendChild(opt);
+        });
+        const want = prev || 'red';
+        if ([...sel.options].some(o => o.value === want)) sel.value = want;
+        syncFromMeta();
+    };
+
+    const apply = (raw, immediateSave) => {
+        const parsed = parseFloat(raw);
+        const v = (isFinite(parsed) && parsed > 0) ? parsed : 1;
+        const id = sel.value;
+        if (!id) return;
+        registry.setHeroScale(id, v, false).catch(() => {});
+        showValue(v);
+        if (typeof SelectionOutlineManager !== 'undefined' && SelectionOutlineManager.updateBounds) SelectionOutlineManager.updateBounds();
+        clearTimeout(saveTimer);
+        saveTimer = setTimeout(() => {
+            if (status) status.textContent = 'Menyimpan…';
+            registry.setHeroScale(id, v, true).then(() => {
+                if (status) status.textContent = 'Skala ' + id + ' tersimpan (' + v.toFixed(2) + 'x).';
+                setTimeout(() => { if (status) status.textContent = defaultStatus; }, 2500);
+            }).catch(err => {
+                console.error('[HeroScale] Gagal menyimpan skala hero:', err);
+                if (status) status.textContent = 'Gagal menyimpan: ' + err.message;
+                if (typeof PandoraToast !== 'undefined' && PandoraToast.show) PandoraToast.show('Gagal menyimpan skala hero: ' + err.message, 'error');
+            });
+        }, immediateSave ? 0 : 450);
+    };
+
+    sel.addEventListener('change', syncFromMeta);
+    slider.addEventListener('input', () => apply(slider.value, false));
+    num.addEventListener('change', () => apply(num.value, true));
+    if (btnReset) btnReset.addEventListener('click', () => apply(1, true));
+
+    // Ikuti kartu aset hero yang dipilih di grid Spawner Character
+    const modeSel = document.getElementById('select-fox-mode');
+    if (modeSel) {
+        modeSel.addEventListener('change', () => {
+            const meta = (modeSel.value && modeSel.value !== 'none') ? registry.findCharacterMeta(modeSel.value) : null;
+            if (meta && [...sel.options].some(o => o.value === meta.id)) {
+                sel.value = meta.id;
+                syncFromMeta();
+            }
+        });
+    }
+
+    fillOptions(registry.characters);
+    registry.onSync(fillOptions);
 }
 
 // Inisialisasi listener

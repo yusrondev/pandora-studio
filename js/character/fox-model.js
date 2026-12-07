@@ -147,6 +147,32 @@ function sampleRootMotionZ(rm, t) {
     return z[i] + alpha * (z[i + 1] - z[i]);
 }
 
+// =========================================================
+// SATUAN RIG ANIMASI PINJAMAN
+// Hero yang hanya punya sebagian animasi meminjam klip dari hero/red atau hero/general. Bila FBX hero itu
+// diekspor dalam satuan lain (mis. cm: pinggul di y≈48, sedangkan klip Red di y≈0.39), track posisi
+// Hips dari klip pinjaman menarik pinggul ke dekat titik asal model -> badan tenggelam saat jalan/lari.
+// Rata-rata tinggi Hips di idle milik hero dipakai sebagai acuan (model.userData.hipsUnitRefY);
+// klip yang satuannya jauh berbeda diskalakan ke satuan rig itu, dan track posisi tulang lain
+// (offset tulang rig sumber) dibuang agar proporsi tulang hero tetap dari bind pose-nya sendiri.
+// =========================================================
+const _hipsMeanYCache = new WeakMap();
+function getClipHipsMeanY(clip) {
+    if (!clip) return null;
+    if (_hipsMeanYCache.has(clip)) return _hipsMeanYCache.get(clip);
+    let mean = null;
+    const t = clip.tracks.find(tr => /Hips\.position$/.test(tr.name));
+    if (t && t.values && t.values.length >= 3) {
+        let sum = 0;
+        const n = t.values.length / 3;
+        for (let i = 0; i < n; i++) sum += t.values[i * 3 + 1];
+        mean = sum / n;
+    }
+    _hipsMeanYCache.set(clip, mean);
+    return mean;
+}
+window.getClipHipsMeanY = getClipHipsMeanY;
+
 function sanitizeAnimationClipForModel(clip, rootModel) {
     if (!clip || !rootModel) return clip;
     const existingNodeNames = new Set();
@@ -160,6 +186,23 @@ function sanitizeAnimationClipForModel(clip, rootModel) {
             if (!parsed.nodeName) return false;
             return existingNodeNames.has(parsed.nodeName);
         });
+    }
+
+    // Samakan satuan klip pinjaman dengan satuan rig model ini
+    const refY = rootModel.userData ? rootModel.userData.hipsUnitRefY : null;
+    const clipY = getClipHipsMeanY(clip);
+    if (typeof refY === 'number' && typeof clipY === 'number' && Math.abs(refY) > 1e-3 && Math.abs(clipY) > 1e-3) {
+        const ratio = refY / clipY;
+        if (ratio > 2.5 || ratio < 0.4) {
+            cloned.tracks = cloned.tracks.filter(t => {
+                if (!/\.position$/.test(t.name)) return true;
+                if (!/Hips\.position$/.test(t.name)) return false;
+                const v = t.values.slice();
+                for (let i = 0; i < v.length; i++) v[i] *= ratio;
+                t.values = v;
+                return true;
+            });
+        }
     }
     return cloned;
 }
@@ -454,6 +497,25 @@ window.GeneralBlockAssetManager = {
         }
     }
 };
+
+// =========================================================
+// SKALA PER HERO
+// Tiap hero punya pengali ukuran (meta.scale dari hero/<folder>/character.json, default 1.0) yang
+// dikalikan ke skala dasar 1.85. Sistem lain (kapsul tabrakan, kamera, air, jangkauan serang, bar HP,
+// root motion) sudah membaca root.scale / baseScale, jadi cukup skala root yang diubah di sini.
+// =========================================================
+// Tanpa batas atas/bawah: nilai apa pun yang lebih dari 0 dipakai apa adanya
+function clampPandoraHeroScale(v) {
+    const n = Number(v);
+    return (isFinite(n) && n > 0) ? n : 1.0;
+}
+function getPandoraHeroScale(key) {
+    const reg = (typeof window !== 'undefined') ? window.PandoraHeroRegistry : null;
+    if (!reg || typeof reg.findCharacterMeta !== 'function') return 1.0;
+    const meta = reg.findCharacterMeta(key);
+    return (meta && meta.scale !== undefined) ? clampPandoraHeroScale(meta.scale) : 1.0;
+}
+window.getPandoraHeroScale = getPandoraHeroScale;
 
 const HERO_CHARACTER_CONFIG = {
     getPath() {
@@ -1156,7 +1218,7 @@ if (typeof window !== 'undefined') {
         if (window.GeneralTakingAssetManager) window.GeneralTakingAssetManager.load();
         if (window.GeneralDeadAssetManager) window.GeneralDeadAssetManager.load();
         if (window.GeneralBlockAssetManager) window.GeneralBlockAssetManager.load();
-        if (window.EnemyFoxTreeAssetManager) window.EnemyFoxTreeAssetManager.load();
+        // Musuh FoxTree dimuat di latar setelah layar pemuatan selesai (preloadAllGameAssets)
     };
     window.addEventListener('DOMContentLoaded', preloadAll);
     if (document.readyState === 'complete' || document.readyState === 'interactive') {
@@ -1247,7 +1309,8 @@ function createWolfCharacterModel(speciesKey = 'red') {
     const foxRoot = new THREE.Group();
     foxRoot.name = 'HeroCharacterRoot';
 
-    const baseScale = HERO_CHARACTER_CONFIG.baseScale;
+    const heroScale = getPandoraHeroScale(speciesKey || 'red');
+    const baseScale = HERO_CHARACTER_CONFIG.baseScale * heroScale;
     foxRoot.scale.set(baseScale, baseScale, baseScale);
     foxRoot.userData.speciesKey = speciesKey;
     foxRoot.userData.isHeroCharacter = true;
@@ -1277,6 +1340,7 @@ function createWolfCharacterModel(speciesKey = 'red') {
         speciesKey: speciesKey,
         charKey: normalizedHeroCharKey,
         baseScale: baseScale,
+        heroScale: heroScale,
         mixer: null,
         actions: {},
         currentWeights: { idle: 1.0, idle2: 0.0, idle3: 0.0, walk: 0.0, backward: 0.0, run: 0.0, jump: 0.0, jumpRun: 0.0, jumpNormal: 0.0, kick1: 0.0, kick2: 0.0, kick3: 0.0, flyingKick: 0.0, punch1: 0.0, punch2: 0.0, punch3: 0.0, flyingPunch: 0.0, hit1: 0.0, hit2: 0.0, block: 0.0 },
@@ -2280,7 +2344,11 @@ function createWolfCharacterModel(speciesKey = 'red') {
                 if (!item || !item.root || !item.root.visible) continue;
                 const ePos = item.root.position;
                 const dist = pPos.distanceTo(ePos);
-                if (dist <= cfg.reach) {
+                // Jangkauan tangan/kaki sebanding ukuran tubuh penyerang (skala hero)
+                // ditambah radius tubuh sasaran yang lebih besar dari ukuran standar
+                const selfScaleF = (this.root.scale.x || 1.85) / 1.85;
+                const targetScaleF = (item.root.scale.x || 1.85) / 1.85;
+                if (dist <= cfg.reach * Math.max(0.6, selfScaleF) + 0.425 * Math.max(0, targetScaleF - 1)) {
                     const toEnemy = new THREE.Vector3().subVectors(ePos, pPos).setY(0);
                     if (toEnemy.lengthSq() > 0.001) {
                         toEnemy.normalize();
@@ -2289,7 +2357,7 @@ function createWolfCharacterModel(speciesKey = 'red') {
                             const strikeDamage = Math.round(((attackKey === 'flyingKick') ? 45 : (attackKey === 'flyingPunch' ? 40 : (attackKey && attackKey.startsWith('kick') ? 30 : 25))) * (this.damageScale || 1));
                             if (!this.isAlly && typeof StyleMeter !== 'undefined') StyleMeter.registerHit(strikeDamage);
                             const isCrit = (attackKey === 'flyingKick' || attackKey === 'flyingPunch' || attackKey === 'kick3' || attackKey === 'punch3');
-                            const hitWorldPos = new THREE.Vector3(ePos.x, ePos.y + 0.95, ePos.z);
+                            const hitWorldPos = new THREE.Vector3(ePos.x, ePos.y + 0.95 * ((item.root.scale.y || 1.85) / 1.85), ePos.z);
                             if (item.ai && typeof item.ai.takeDamage === 'function') {
                                 item.ai.takeDamage(strikeDamage, pPos, hitWorldPos, isCrit);
                             } else {
@@ -3378,7 +3446,8 @@ function createEnemyFoxTreeModel(speciesKey = 'enemy-foxtree') {
     const enemyRoot = new THREE.Group();
     enemyRoot.name = 'EnemyCharacterRoot_' + cleanSpecies + '_' + Math.random().toString(36).substr(2, 7);
 
-    const baseScale = ENEMY_FOXTREE_CONFIG.baseScale;
+    const heroScale = getPandoraHeroScale(cleanSpecies);
+    const baseScale = ENEMY_FOXTREE_CONFIG.baseScale * heroScale;
     enemyRoot.scale.set(baseScale, baseScale, baseScale);
     enemyRoot.userData.speciesKey = cleanSpecies;
     enemyRoot.userData.charKey = normCharKey;
@@ -3422,6 +3491,7 @@ function createEnemyFoxTreeModel(speciesKey = 'enemy-foxtree') {
         activeIdleKey: null,
         idleCycleTimer: 0.0,
         baseScale: baseScale,
+        heroScale: heroScale,
         isEnemy: true,
 
         // Death state (hero/general/dead/dead1.fbx, dead2.fbx)
@@ -4134,6 +4204,9 @@ window.createEnemyCharacterModel = createEnemyFoxTreeModel;
                             }
                         }
 
+                        // Acuan satuan rig: tinggi Hips rata-rata di idle milik folder ini (sebelum ada klip pinjaman)
+                        this.hipsUnitRefY = getClipHipsMeanY(this.clips.idle);
+
                         // 3. Pastikan HeroAssetManager & General AssetManagers siap untuk menyediakan fallback animasi kombat/lokomosi/idle
                         if (window.HeroAssetManager && !window.HeroAssetManager.isLoaded) {
                             try {
@@ -4184,6 +4257,8 @@ window.createEnemyCharacterModel = createEnemyFoxTreeModel;
                 // menapak tanah secara natural pada y = 0. Gunakan meta.yOffset jika ditentukan oleh user.
                 const yOff = (this.meta && typeof this.meta.yOffset === 'number' && this.meta.yOffset !== 0) ? this.meta.yOffset : 0.05;
                 modelClone.position.set(0, yOff, 0);
+                // Dipakai sanitizeAnimationClipForModel untuk menyamakan satuan klip pinjaman (Red / general)
+                if (typeof this.hipsUnitRefY === 'number') modelClone.userData.hipsUnitRefY = this.hipsUnitRefY;
 
                 modelClone.traverse(child => {
                     if (child.isMesh) {
@@ -4407,6 +4482,75 @@ window.createEnemyCharacterModel = createEnemyFoxTreeModel;
             });
         },
 
+        // Cari metadata tanpa membuat entri dinamis baru (aman dipanggil dari mana saja)
+        findCharacterMeta(key) {
+            if (!key) return null;
+            let lower = String(key).trim().toLowerCase();
+            if (lower === 'hero') lower = 'red';
+            return this.characters.find(c =>
+                String(c.id).toLowerCase() === lower ||
+                String(c.folder || '').toLowerCase() === lower ||
+                (c.spawnerKey && String(c.spawnerKey).toLowerCase() === lower) ||
+                (c.hitToolKey && String(c.hitToolKey).toLowerCase() === lower)
+            ) || null;
+        },
+
+        getHeroScale(key) {
+            return getPandoraHeroScale(key);
+        },
+
+        // Ubah skala satu hero: metadata diperbarui, karakter yang sedang ada di scene langsung
+        // disesuaikan, dan (bila save) nilainya disimpan ke hero/<folder>/character.json.
+        async setHeroScale(key, value, save = true) {
+            const meta = this.findCharacterMeta(key);
+            if (!meta) throw new Error('Hero "' + key + '" tidak dikenal');
+            meta.scale = clampPandoraHeroScale(value);
+            this.refreshLiveScales();
+            if (!save) return meta.scale;
+            const res = await fetch(getRootPrefix() + 'api/hero-settings.php', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ id: meta.folder || meta.id, scale: meta.scale })
+            });
+            const json = await res.json().catch(() => null);
+            if (!res.ok || !json || !json.success) {
+                throw new Error((json && json.error) || ('HTTP ' + res.status));
+            }
+            return meta.scale;
+        },
+
+        // Terapkan ulang skala hero ke satu instance model (pemain, musuh, bunshin, pemain online)
+        applyHeroScale(instance, customScale) {
+            if (!instance || !instance.root) return;
+            const isEnemy = !!instance.isEnemy;
+            const key = instance.speciesKey || (isEnemy ? 'enemy-foxtree' : 'red');
+            const heroScale = getPandoraHeroScale(key);
+            const refBase = isEnemy ? ENEMY_FOXTREE_CONFIG.baseScale : HERO_CHARACTER_CONFIG.baseScale;
+            const base = refBase * heroScale;
+            const mult = (typeof customScale === 'number' && customScale > 0) ? customScale : 1.0;
+            instance.heroScale = heroScale;
+            instance.baseScale = base;
+            instance.root.scale.setScalar(base * mult);
+            if (instance.root.userData) {
+                if (instance.root.userData.baseScale !== undefined) instance.root.userData.baseScale = base;
+                delete instance.root.userData.__camStandHeight; // tinggi kamera dihitung ulang
+            }
+        },
+
+        // Sesuaikan semua karakter yang sudah ada di scene setelah skala berubah / sinkronisasi selesai
+        refreshLiveScales() {
+            const player = window.wolfCharacter;
+            if (player && player.root) this.applyHeroScale(player);
+            const list = (typeof spawnedFoxesList !== 'undefined' && Array.isArray(spawnedFoxesList)) ? spawnedFoxesList : [];
+            list.forEach(fox => {
+                if (!fox || !fox.model || !fox.root) return;
+                this.applyHeroScale(fox.model, fox.scaleMultiplier || 1.0);
+                fox.baseScale = fox.model.baseScale;
+            });
+            const ult = (typeof PandoraUltimate !== 'undefined') ? PandoraUltimate : null;
+            if (ult && Array.isArray(ult.pool)) ult.pool.forEach(m => this.applyHeroScale(m));
+        },
+
         getCharacterMeta(key) {
             if (!key) return this.characters[0];
             const lower = String(key).trim().toLowerCase();
@@ -4552,6 +4696,8 @@ window.createEnemyCharacterModel = createEnemyFoxTreeModel;
                 }
 
                 this.isSynced = true;
+                // Model yang dibuat sebelum sinkronisasi selesai memakai skala 1.0: sesuaikan sekarang
+                try { this.refreshLiveScales(); } catch (eScale) {}
                 this._notifyListeners();
                 return this.characters;
             })();
@@ -4631,15 +4777,61 @@ window.preloadAllGameAssets = function(onComplete) {
     setTask('engine', 'done');
     updateUI('Memuat mesh & rig karakter utama...', 15);
 
+    // Alamat file persis seperti yang diminta pemuat model (absolut dari lokasi fox-model.js),
+    // supaya prefetch dan pemuat berbagi cache & permintaan yang sama
+    const registry = window.PandoraHeroRegistry;
+    const startupFiles = () => {
+        const urls = [];
+        const red = registry && registry.characters ? registry.characters.find(c => c.id === 'red') : null;
+        (red && red.files ? red.files : Object.values(HERO_CHARACTER_CONFIG.files)).forEach(f => urls.push(getHeroBasePath() + f));
+        const general = registry && registry.general ? registry.general : null;
+        if (general && general.slots) Object.values(general.slots).forEach(f => urls.push(getGeneralHeroBasePath() + f));
+        return urls;
+    };
+    const enemyFiles = () => {
+        const meta = registry && registry.characters ? registry.characters.find(c => c.id === 'foxtree') : null;
+        return (meta && meta.files ? meta.files : Object.values(ENEMY_FOXTREE_CONFIG.files)).map(f => getEnemyFoxTreeBasePath() + f);
+    };
+    const registryReady = registry && registry.sync ? registry.sync().catch(() => {}) : Promise.resolve();
+    registryReady.then(() => {
+        if (window.PandoraAssetCache && PandoraAssetCache.prefetch) PandoraAssetCache.prefetch(startupFiles());
+    });
+
+    // Editor tidak butuh model karakter untuk menyunting map: layar pemuatan ditutup begitu engine
+    // siap, karakter dimuat di latar. Play Demo & Online punya layar pemuatan sendiri yang menunggu
+    // semua model siap (PandoraGameSession.loadCharacterAssets + prepareStage).
+    const closeSplash = () => {
+        setTask('scene', 'done');
+        clearInterval(clock);
+        updateUI('Siap', 100);
+        setTimeout(() => {
+            if (loaderOverlay) {
+                loaderOverlay.classList.add('fade-out');
+                setTimeout(() => { loaderOverlay.style.display = 'none'; }, 600);
+            }
+            if (typeof onComplete === 'function') onComplete();
+        }, 250);
+    };
+    setTask('scene', 'active');
+    registryReady.then(closeSplash);
+
+    // Penanda kecil di pojok selama karakter masih dimuat
+    const pill = document.createElement('div');
+    pill.id = 'pandora-bg-loading';
+    pill.style.cssText = 'position:fixed;left:12px;bottom:12px;z-index:99990;padding:6px 12px;border-radius:999px;'
+        + 'background:rgba(12,13,16,.82);border:1px solid rgba(255,255,255,.1);color:#cfc9bd;'
+        + 'font:12px Inter,-apple-system,"Segoe UI",sans-serif;pointer-events:none;transition:opacity .4s';
+    pill.textContent = 'Memuat karakter di latar…';
+    document.body.appendChild(pill);
+    const pillText = (text) => { pill.textContent = text; };
+    const hidePill = () => { pill.style.opacity = '0'; setTimeout(() => pill.remove(), 500); };
+
     Promise.all([
         track('hero', window.HeroAssetManager.load((status, p) => {
-            updateUI(status, p);
+            pillText('Memuat karakter utama… ' + Math.round(p || 0) + '%');
         })),
-        track('enemy', window.EnemyFoxTreeAssetManager.load()),
         track('anim', Promise.all([window.GeneralTakingAssetManager.load(), window.GeneralDeadAssetManager.load()]))
     ]).then(() => {
-        setTask('scene', 'active');
-        updateUI('Menyiapkan instance karakter...', 95);
         if (!window.PANDORA_RUNTIME && (typeof wolfCharacter === 'undefined' || !wolfCharacter)) {
             if (typeof createWolfCharacterModel === 'function') {
                 window.wolfCharacter = createWolfCharacterModel('red');
@@ -4652,44 +4844,28 @@ window.preloadAllGameAssets = function(onComplete) {
                 }
             }
         }
-        // Prefetch seluruh karakter lain yang terdaftar di background agar instan saat beralih di Demo Mode
-        if (window.PandoraHeroRegistry && Array.isArray(window.PandoraHeroRegistry.characters)) {
-            window.PandoraHeroRegistry.characters.forEach(c => {
-                if (c.id !== 'red') {
-                    const mgr = window.PandoraHeroRegistry.getAssetManager(c.id);
-                    if (mgr && typeof mgr.load === 'function' && !mgr.isLoaded && !mgr.isLoading) {
-                        mgr.load().catch(() => {});
-                    }
-                }
-            });
-        }
         const isCached = Boolean(window.PandoraAssetCache && window.PandoraAssetCache.stats.cacheHits > 0);
-        setTask('scene', 'done');
-        clearInterval(clock);
         if (cacheEl) cacheEl.textContent = isCached ? 'Dari cache' : '';
-        updateUI('Siap', 100);
-        setTimeout(() => {
-            if (loaderOverlay) {
-                loaderOverlay.classList.add('fade-out');
-                setTimeout(() => {
-                    loaderOverlay.style.display = 'none';
-                }, 600);
-            }
-            if (typeof onComplete === 'function') onComplete();
-        }, 350);
     }).catch(err => {
         console.error('[Preloader] Error preloading assets:', err);
-        clearInterval(clock);
-        ['hero', 'enemy', 'anim', 'scene'].forEach(name => setTask(name, 'done'));
-        updateUI('Selesai dengan beberapa catatan (lihat console)', 100);
-        setTimeout(() => {
-            if (loaderOverlay) {
-                loaderOverlay.classList.add('fade-out');
-                setTimeout(() => {
-                    loaderOverlay.style.display = 'none';
-                }, 600);
+    }).then(() => {
+        pillText('Memuat karakter musuh…');
+        // Latar: musuh FoxTree dulu (paralel), lalu karakter lain satu per satu supaya tidak berebut
+        // jaringan dengan map/objek yang sedang dibuka di editor
+        return (window.PandoraAssetCache && PandoraAssetCache.prefetch ? PandoraAssetCache.prefetch(enemyFiles()) : Promise.resolve())
+            .then(() => window.EnemyFoxTreeAssetManager.load())
+            .catch(() => {})
+            .then(() => setTask('enemy', 'done'));
+    }).then(async () => {
+        hidePill();
+        const characters = registry && Array.isArray(registry.characters) ? registry.characters.slice() : [];
+        for (const c of characters) {
+            if (c.id === 'red') continue;
+            const mgr = registry.getAssetManager(c.id);
+            if (mgr && typeof mgr.load === 'function' && !mgr.isLoaded) {
+                try { await mgr.load(); } catch (_) { /* karakter opsional */ }
             }
-        }, 500);
+        }
     });
 };
 

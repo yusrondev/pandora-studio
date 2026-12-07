@@ -36,6 +36,10 @@
                 screen.remove();
                 onStart();
             }),
+            menuButton('Main Online', () => {
+                if (typeof enterMobileGameView === 'function') enterMobileGameView();
+                if (window.PandoraLobby) PandoraLobby.open();
+            }),
             menuButton('Pengaturan', () => {
                 SettingsPanel.actions = [];
                 SettingsPanel.onClose = null;
@@ -158,6 +162,9 @@
             await PandoraStageFlow.prepareStage(progress => reach(80 + progress * 18));
             return true;
         });
+
+        // Multiplayer (js/multiplayer/lobby.js) memulai permainan sendiri setelah stage awal siap
+        window.PandoraRuntime = { project, stagePrepared };
 
         showTitleScreen(project.name, async () => {
             loadingView = Session.showLoadingView(cover);

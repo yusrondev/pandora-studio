@@ -24,6 +24,7 @@
     <link rel="stylesheet" href="css/cinematic-fx.css">
     <link rel="stylesheet" href="css/settings-panel.css">
     <link rel="stylesheet" href="css/game-session.css">
+    <link rel="stylesheet" href="css/multiplayer.css">
     <link rel="stylesheet" href="css/mobile-controls.css">
     <link rel="stylesheet" href="css/desktop-shell.css">
     <link rel="stylesheet" href="css/inspector-widgets.css">
@@ -126,8 +127,7 @@
             </button>
 
             <!-- Tombol Hapus Map -->
-            <button id="btn-delete-map" class="btn-icon-only btn-map-delete" title="Hapus Map Terpilih dari Project"
-                disabled>
+            <button id="btn-delete-map" class="btn-icon-only btn-map-delete" title="Kelola Map: buka atau hapus map tanpa memuatnya dulu">
                 <span class="svg-icon">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
                         <polyline points="3 6 5 6 21 6"></polyline>
@@ -160,6 +160,10 @@
                 </svg>
             </span>
             <span id="txt-play-mode">Play Demo</span>
+        </button>
+
+        <button id="btn-open-multiplayer" class="btn-compact" title="Main online bersama teman: buat room (host) atau gabung lewat kode">
+            <span>Online</span>
         </button>
 
         <button id="btn-open-generate" class="btn-compact" title="Buat game mandiri di luar folder project">
@@ -1458,6 +1462,14 @@
                     <div id="tp-sec-foliage" hidden>
                         <div class="tp-sub">Tanaman &amp; objek 3D <small>Shift / klik kanan = hapus</small></div>
                         <div class="tp-grid" id="tp-plants"></div>
+                        <div class="tp-sub" style="margin-top:8px;">Warna daun pohon</div>
+                        <div class="tp-seg" id="tp-leaf-tone">
+                            <button type="button" data-tone="0" class="active">Hijau</button>
+                            <button type="button" data-tone="1">Kuning</button>
+                            <button type="button" data-tone="2">Merah</button>
+                            <button type="button" data-tone="3">Pink</button>
+                        </div>
+                        <label class="tp-chk"><input type="checkbox" id="tp-recolor"> Kuas ubah warna: sapu pohon yang sudah ada untuk memakai warna di atas</label>
                         <div id="tp-foliage-sliders"></div>
                         <button type="button" class="tp-btn tp-wide" id="tp-clear-plants">Hapus semua tanaman</button>
                     </div>
@@ -3490,6 +3502,20 @@
                         </div>
                     </div>
 
+                    <div class="control-group" id="hero-asset-scale-group">
+                        <label>
+                            <span>Skala Aset Hero</span>
+                            <span id="val-hero-scale" class="val-badge">1.00x</span>
+                        </label>
+                        <select id="select-hero-scale-target" title="Aset FBX hero (folder hero/*) yang ukurannya diatur" style="width:100%; margin-bottom:6px;"></select>
+                        <div style="display:flex; align-items:center; gap:8px;">
+                            <input type="range" id="slider-hero-scale" min="0.1" max="5" step="0.05" value="1" style="flex:1;" title="Geser cepat 0.1x - 5x; ketik di kotak angka untuk nilai berapa pun">
+                            <input type="number" id="num-hero-scale" min="0.001" step="0.05" value="1" style="width:70px;" title="Skala aset hero (tanpa batas, harus lebih dari 0)">
+                            <button type="button" id="btn-hero-scale-reset" class="btn-secondary" style="padding:3px 8px; font-size:11px;" title="Kembalikan ke ukuran asli 1.0">Reset</button>
+                        </div>
+                        <div id="hero-scale-status" style="font-size:10.5px; opacity:.65; margin-top:4px;">Berlaku untuk semua pemakaian aset ini (pemain &amp; musuh). Disimpan ke hero/&lt;folder&gt;/character.json.</div>
+                    </div>
+
                     <div class="shortcut-hint">
                         <span class="svg-icon" style="width:12px; height:12px; margin-top:1px;">
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
@@ -3856,10 +3882,15 @@
     <script src="js/character/dodge.js"></script>
     <script src="js/character/barrier.js"></script>
     <script src="js/character/ultimate-system.js"></script>
+    <script src="js/core/shader-warmup.js"></script>
     <script src="js/core/render-loop.js"></script>
     <script src="js/editor/ui-handlers.js"></script>
     <script src="js/core/stage-loader.js"></script>
     <script src="js/core/game-session.js"></script>
+    <script src="js/multiplayer/net-client.js"></script>
+    <script src="js/multiplayer/remote-players.js"></script>
+    <script src="js/multiplayer/map-preview.js"></script>
+    <script src="js/multiplayer/lobby.js"></script>
     <script src="js/editor/map-storage.js"></script>
     <script src="js/editor/project-panel.js"></script>
     <script src="js/editor/cinematic.js"></script>

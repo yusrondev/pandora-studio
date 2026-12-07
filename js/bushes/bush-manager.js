@@ -79,7 +79,7 @@ function createRoundLeafGeometry() {
 const sharedRoundLeafGeo = createRoundLeafGeometry();
 
 // 2. UNIFORMS BERSAMA (SHARED UNIFORMS)
-const FOX_TRAIL_COUNT = 6;
+const FOX_TRAIL_COUNT = 8; // 8 titik x 0.12 s: titik ditimpa hanya setelah semak di situ sudah pulih penuh
 const foxTrailUniformArray = [];
 for (let i = 0; i < FOX_TRAIL_COUNT; i++) {
     foxTrailUniformArray.push(new THREE.Vector4(0, -999, 0, -999));
@@ -112,7 +112,7 @@ uniform vec3 uFoxHead;
 uniform vec3 uFoxDir;
 uniform float uFoxSpeed;
 uniform float uFoxActive;
-#define FOX_TRAIL_COUNT 6
+#define FOX_TRAIL_COUNT 8
 uniform vec4 uFoxTrail[FOX_TRAIL_COUNT];
 
 vec2 windAt(vec3 p) {
@@ -182,64 +182,45 @@ void main() {
     // HANYA bagian semak yang dilewati tubuh rubah yang bersibak & bergoyang!
     // ==============================================================
     if (uFoxActive > 0.5) {
-        // 1. KAPSUL TUBUH RUBAH (Dari pangkal panggul/ekor ke dada/kepala)
+        // 1. KAPSUL TUBUH (pinggul -> dada) : kekuatan sentuh sekarang
         vec3 pA = uFoxPos - vec3(uFoxDir.x, 0.0, uFoxDir.z) * 0.42;
         vec3 pB = uFoxHead;
         vec3 ab = pB - pA;
         float abLenSq = max(dot(ab, ab), 0.0001);
         float tSeg = clamp(dot(wp - pA, ab) / abLenSq, 0.0, 1.0);
-        vec3 nearestPointOnFox = pA + ab * tSeg;
+        vec3 offC = wp - (pA + ab * tSeg);
+        float dC = length(vec3(offC.x, offC.y * 1.35, offC.z));
+        float sC = 1.0 - smoothstep(0.0, 0.75, dC);
+        vec3 dirC = dC > 0.01 ? offC / dC : vec3(0.0, 1.0, 0.0);
 
-        vec3 offsetFromFox = wp - nearestPointOnFox;
-        // Profil bentuk tubuh rubah (anisotropik: sedikit lebih toleran vertikal)
-        vec3 scaledDist = vec3(offsetFromFox.x, offsetFromFox.y * 1.35, offsetFromFox.z);
-        float distToFox = length(scaledDist);
-
-        // Radius kontak fisik rubah menembus semak (~0.75 meter)
-        float contactRadius = 0.75;
-        if (distToFox < contactRadius) {
-            float normDist = distToFox / contactRadius;
-            // Kurva Hermite halus untuk dorongan kenyal dan alami
-            float strength = (1.0 - normDist);
-            strength = strength * strength * (3.0 - 2.0 * strength);
-
-            // Arah dorongan menyibak menjauhi sumbu tubuh rubah
-            vec3 pushDir = (distToFox > 0.01) ? normalize(offsetFromFox) : vec3(0.0, 1.0, 0.0);
-
-            // A. Menyibak ke samping (Parting / brush-aside)
-            wp.xz += pushDir.xz * (strength * 0.52);
-
-            // B. Rebah / tertekan ke bawah saat terinjak atau tersenggol badan rubah
-            wp.y -= strength * 0.35 * (1.0 - clamp(abs(pushDir.y), 0.0, 1.0) * 0.4);
-
-            // C. Terseret searah gerakan langkah rubah (Forward drag)
-            float speedMult = clamp(0.6 + uFoxSpeed * 0.3, 0.6, 1.4);
-            wp.xz += uFoxDir.xz * (strength * 0.28 * speedMult);
-
-            // D. Getaran desiran daun berisik saat tergesek bulu rubah (High-frequency foliage rustle)
-            float rustleSpeed = 28.0 + uFoxSpeed * 10.0;
-            float rustleVal = sin(uTime * rustleSpeed + iS.y * 55.0 + wp.x * 14.0);
-            wp.y += rustleVal * (strength * 0.08);
-            wp.xz += vec2(-pushDir.z, pushDir.x) * (rustleVal * strength * 0.06);
-        }
-
-        // 2. GELOMBANG PEMULIHAN PEGAS (TRAILING REBOUND SPRING)
-        // Bagian semak yang baru saja dilewati bergetar elastis ~0.8 detik lalu tenang kembali
+        // 2. JEJAK: bagian yang baru dilewati tetap tersibak lalu pulih perlahan (ease), bukan langsung melenting.
+        //    Kekuatan = maksimum (bukan jumlah) supaya titik jejak baru tidak menambah dorongan mendadak.
+        float sT = 0.0; vec3 dirT = vec3(0.0);
         for (int i = 0; i < FOX_TRAIL_COUNT; i++) {
             vec4 tr = uFoxTrail[i];
             float age = uTime - tr.w;
-            if (age > 0.02 && age < 0.90) {
-                vec3 trPos = tr.xyz;
-                float dTrailXZ = length(wp.xz - trPos.xz);
-                float dTrailY = abs(wp.y - trPos.y);
-                if (dTrailXZ < 0.72 && dTrailY < 0.80) {
-                    float trWeight = (1.0 - dTrailXZ / 0.72) * (1.0 - dTrailY / 0.80);
-                    // Damped oscillation (getaran pegas memudar)
-                    float spring = exp(-age * 4.6) * sin(age * 16.0) * trWeight * 0.22;
-                    wp.y += spring;
-                    wp.xz += uFoxDir.xz * (spring * 0.35);
-                }
-            }
+            if (age < 0.0 || age > 0.95) continue;
+            vec3 o = wp - tr.xyz;
+            float dd = length(vec3(o.x, o.y * 1.35, o.z));
+            float m = (1.0 - smoothstep(0.0, 0.75, dd));
+            float rec = smoothstep(0.95, 0.05, age); rec = rec * rec * (3.0 - 2.0 * rec);
+            m *= rec;
+            sT = max(sT, m);
+            dirT += (dd > 0.01 ? o / dd : vec3(0.0, 1.0, 0.0)) * m * m;
+        }
+        float S = max(sC, sT);
+        if (S > 0.001) {
+            vec3 pushDir = normalize(dirC * sC * sC + dirT + vec3(0.0, 1e-4, 0.0));
+            // A. Menyibak ke samping  B. Rebah ke bawah
+            wp.xz += pushDir.xz * (S * 0.52);
+            wp.y -= S * 0.35 * (1.0 - clamp(abs(pushDir.y), 0.0, 1.0) * 0.4);
+            // C. Terseret searah langkah (hanya selama bersentuhan; arah gerak dihaluskan di CPU)
+            float speedMult = clamp(0.6 + uFoxSpeed * 0.3, 0.6, 1.4);
+            wp.xz += uFoxDir.xz * (sC * 0.28 * speedMult);
+            // D. Desir daun: frekuensi rendah agar tidak tampak bergetar patah-patah
+            float rustleVal = sin(uTime * (9.0 + uFoxSpeed * 2.5) + iS.y * 55.0 + iPos.x * 6.0);
+            wp.y += rustleVal * (sC * 0.035);
+            wp.xz += vec2(-pushDir.z, pushDir.x) * (rustleVal * sC * 0.03);
         }
     }
 
@@ -724,8 +705,15 @@ function updateBushes(delta, elapsedTime) {
         const headZ = foxPos.z + foxFwd.y * 0.45;
         sharedBushUniforms.uFoxHead.value.set(headX, torsoY + 0.05, headZ);
 
-        // Arah hadap 3D
-        sharedBushUniforms.uFoxDir.value.set(foxFwd.x, 0.0, foxFwd.y).normalize();
+        // Arah hadap 3D: dari arah gerak bila bergerak (benar untuk semua hero), dihaluskan agar tidak meloncat saat berbelok
+        {
+            const ud = sharedBushUniforms.uFoxDir.value, mvx = lastFoxTrackPos ? foxPos.x - lastFoxTrackPos.x : 0, mvz = lastFoxTrackPos ? foxPos.z - lastFoxTrackPos.z : 0, ml = Math.hypot(mvx, mvz);
+            const tx = ml > 0.004 ? mvx / ml : ud.x, tz = ml > 0.004 ? mvz / ml : ud.z, k = Math.min(1.0, (delta || 0.016) * 8.0);
+            ud.set(ud.x + (tx - ud.x) * k, 0.0, ud.z + (tz - ud.z) * k);
+            if (ud.lengthSq() < 1e-6) ud.set(foxFwd.x, 0.0, foxFwd.y);
+            ud.normalize();
+            sharedBushUniforms.uFoxHead.value.set(foxPos.x + ud.x * 0.45, torsoY + 0.05, foxPos.z + ud.z * 0.45);
+        }
 
         // Kecepatan rubah
         let speed = 0;
@@ -751,7 +739,7 @@ function updateBushes(delta, elapsedTime) {
         );
 
         // Pencatatan jejak kapsul sentuhan rubah (Fox wake trail) setiap ~0.09 detik
-        if (elapsedTime - lastTrailRecordTime > 0.09) {
+        if (elapsedTime - lastTrailRecordTime > 0.12) {
             lastTrailRecordTime = elapsedTime;
             foxTrailUniformArray[trailRecordIndex].set(foxPos.x, torsoY, foxPos.z, elapsedTime);
             trailRecordIndex = (trailRecordIndex + 1) % FOX_TRAIL_COUNT;

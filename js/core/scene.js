@@ -44,6 +44,19 @@ renderer.setPixelRatio(initialDPR);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.outputEncoding = THREE.sRGBEncoding;
 renderer.toneMappingExposure = 1.0;
+// "Shadow distance fade" seperti engine native: bayangan memudar menurut jarak dari pemain (diukur di ruang
+// cahaya), bukan dari tepi kotak peta bayangan. Kotak itu bergeser bertahap mengikuti pemain; karena pudarnya
+// berpusat di pemain, pergeseran kotak tidak pernah terlihat dan bayangan muncul perlahan saat didekati.
+// PANDORA_SHADOW_FADE = (uv pemain x, y, mulai pudar, habis) dalam satuan UV peta bayangan; w = 0: pakai pudar tepi kotak.
+// Nilainya objek biasa (bukan Vector4) supaya UniformsUtils.clone membagi satu referensi ke semua material bawaan.
+const PANDORA_SHADOW_FADE = { x: 0.5, y: 0.5, z: 0, w: 0 };
+window.PANDORA_SHADOW_FADE = PANDORA_SHADOW_FADE;
+for (const key in THREE.ShaderLib) { const lib = THREE.ShaderLib[key]; if (lib && lib.uniforms) lib.uniforms.uShFade = { value: PANDORA_SHADOW_FADE }; }
+THREE.ShaderChunk.shadowmap_pars_fragment = THREE.ShaderChunk.shadowmap_pars_fragment
+    .replace('#ifdef USE_SHADOWMAP', '#ifdef USE_SHADOWMAP\n\tuniform vec4 uShFade;')
+    .replace(
+        /return shadow;(\s*\}\s*vec2 cubeToUV)/,
+        '{ float shF; if (uShFade.w > 0.0) shF = 1.0 - smoothstep(uShFade.z, uShFade.w, length(shadowCoord.xy - uShFade.xy)); else { vec2 shE = min(shadowCoord.xy, 1.0 - shadowCoord.xy); shF = smoothstep(0.0, 0.14, min(shE.x, shE.y)); } shadow = mix(1.0, shadow, shF); }\n\t\treturn shadow;$1');
 
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;

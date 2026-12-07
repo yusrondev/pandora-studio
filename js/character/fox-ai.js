@@ -293,7 +293,8 @@ class FoxAIAgent {
 
         // Tampilkan Floating Damage Text tepat di area tubuh enemy yang terkena serangan dari Player
         if (typeof CombatHUD !== 'undefined' && CombatHUD && typeof CombatHUD.spawnFloatingDamage === 'function') {
-            const scaleM = (this.fox && this.fox.scaleMultiplier) || 1.0;
+            // Skala tubuh total (skala hero x skala instance), relatif terhadap ukuran standar 1.85
+            const scaleM = (this.root && this.root.scale.y > 0) ? this.root.scale.y / 1.85 : ((this.fox && this.fox.scaleMultiplier) || 1.0);
             const spawnPos = hitWorldPos
                 ? hitWorldPos
                 : (this.root ? new THREE.Vector3(this.root.position.x, this.root.position.y + 1.25 * scaleM, this.root.position.z) : null);
@@ -1193,7 +1194,7 @@ class FoxAIAgent {
         if (window.PandoraGLBCollision && Array.isArray(window.importedObjectsList) && window.importedObjectsList.length > 0) {
             const glbRes = window.PandoraGLBCollision.resolveCharacterCollision(
                 this.root.position,
-                1.55,
+                1.55 * ((this.root.scale.x || 1.85) / 1.85), // Kapsul tabrakan ikut skala tubuh
                 0.70,
                 this.velocityY || 0,
                 null,

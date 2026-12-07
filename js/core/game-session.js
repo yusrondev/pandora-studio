@@ -182,6 +182,7 @@
 
         // ---------- Menu jeda ----------
         pauseActions() {
+            if (window.PandoraNet && PandoraNet.inGame && window.PandoraMultiplayer) return PandoraMultiplayer.pauseActions();
             const resume = { label: 'Lanjutkan', primary: true, run: () => SettingsPanel.close() };
             if (window.PANDORA_RUNTIME) {
                 return [{ label: 'Keluar ke Judul', run: () => location.reload() }, resume];
@@ -193,9 +194,11 @@
             if (typeof SettingsPanel === 'undefined' || SettingsPanel.isOpen) return;
             if (typeof isPlayMode === 'undefined' || !isPlayMode || this.isStarting) return;
             if (typeof CinematicPlayer !== 'undefined' && CinematicPlayer.active) return;
-            window.PandoraGamePaused = true;
+            // Online: dunia milik bersama tidak bisa dihentikan satu pemain, menu hanya menutupi layar
+            const online = !!(window.PandoraNet && PandoraNet.inGame);
+            if (!online) window.PandoraGamePaused = true;
             SettingsPanel.actions = this.pauseActions();
-            SettingsPanel.onClose = () => { window.PandoraGamePaused = false; };
+            SettingsPanel.onClose = () => { if (!online) window.PandoraGamePaused = false; };
             SettingsPanel.open();
         },
 
@@ -305,6 +308,7 @@
         // Dipanggil stopPlayMode (Studio) sebelum apa pun direset, kecuali saat pindah stage / bangkit
         onDemoEnded() {
             if (window.PANDORA_RUNTIME) return;
+            if (window.PandoraMultiplayer) PandoraMultiplayer.onDemoStopped();
             this.isDemo = false;
             this.token++;
             this.stopDeathWatch();

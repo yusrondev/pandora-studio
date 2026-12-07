@@ -1,6 +1,6 @@
 {
     "success": true,
-    "updatedAt": "2026-12-05T08:34:51+00:00",
+    "updatedAt": "2026-12-06T17:26:18+00:00",
     "general": {
         "basePath": "hero\/general\/",
         "files": [
@@ -43,6 +43,7 @@
             "basePath": "hero\/red\/",
             "baseScale": 1.85,
             "yOffset": 0.05,
+            "scale": 1,
             "files": [
                 "Backflip.fbx",
                 "combat\/kick\/kick1.fbx",
@@ -84,6 +85,7 @@
             "basePath": "hero\/tharon\/",
             "baseScale": 1.85,
             "yOffset": 0.05,
+            "scale": 0.1,
             "files": [
                 "idle.fbx",
                 "idle2.fbx"
@@ -91,6 +93,48 @@
             "slots": {
                 "idle": "idle.fbx",
                 "idle2": "idle2.fbx"
+            },
+            "extraClips": []
+        },
+        {
+            "id": "davis",
+            "folder": "davis",
+            "spawnerKey": "davis",
+            "hitToolKey": "davis",
+            "name": "Davis",
+            "badge": "⚔️",
+            "basePath": "hero\/davis\/",
+            "baseScale": 1.85,
+            "yOffset": 0.05,
+            "scale": 0.012,
+            "files": [
+                "idle.fbx"
+            ],
+            "slots": {
+                "idle": "idle.fbx"
+            },
+            "extraClips": []
+        },
+        {
+            "id": "fisher",
+            "folder": "fisher",
+            "spawnerKey": "fisher",
+            "hitToolKey": "fisher",
+            "name": "Fisher",
+            "badge": "⚔️",
+            "basePath": "hero\/fisher\/",
+            "baseScale": 1.85,
+            "yOffset": 0.05,
+            "scale": 0.012,
+            "files": [
+                "idle.fbx",
+                "idle2.fbx",
+                "idle3.fbx"
+            ],
+            "slots": {
+                "idle": "idle.fbx",
+                "idle2": "idle2.fbx",
+                "idle3": "idle3.fbx"
             },
             "extraClips": []
         },
@@ -104,6 +148,7 @@
             "basePath": "hero\/foxtree\/",
             "baseScale": 1.85,
             "yOffset": 0.05,
+            "scale": 1,
             "files": [
                 "combat\/punch\/punch1.fbx",
                 "combat\/punch\/punch2.fbx",
@@ -134,6 +179,7 @@
             "basePath": "hero\/jax\/",
             "baseScale": 1.85,
             "yOffset": 0.05,
+            "scale": 1,
             "files": [
                 "combat\/punch\/punch1.fbx",
                 "idle.fbx"
@@ -141,6 +187,63 @@
             "slots": {
                 "idle": "idle.fbx",
                 "punch1": "combat\/punch\/punch1.fbx"
+            },
+            "extraClips": []
+        },
+        {
+            "id": "john",
+            "folder": "john",
+            "spawnerKey": "john",
+            "hitToolKey": "john",
+            "name": "John",
+            "badge": "⚔️",
+            "basePath": "hero\/john\/",
+            "baseScale": 1.85,
+            "yOffset": 0.05,
+            "scale": 0.012,
+            "files": [
+                "idle.fbx"
+            ],
+            "slots": {
+                "idle": "idle.fbx"
+            },
+            "extraClips": []
+        },
+        {
+            "id": "lucy",
+            "folder": "lucy",
+            "spawnerKey": "lucy",
+            "hitToolKey": "lucy",
+            "name": "Lucy",
+            "badge": "⚔️",
+            "basePath": "hero\/lucy\/",
+            "baseScale": 1.85,
+            "yOffset": 0.05,
+            "scale": 0.012,
+            "files": [
+                "idle.fbx"
+            ],
+            "slots": {
+                "idle": "idle.fbx"
+            },
+            "extraClips": []
+        },
+        {
+            "id": "melisa",
+            "folder": "melisa",
+            "spawnerKey": "melisa",
+            "hitToolKey": "melisa",
+            "name": "Melisa",
+            "badge": "⚔️",
+            "basePath": "hero\/melisa\/",
+            "baseScale": 1.85,
+            "yOffset": 0.05,
+            "scale": 0.012,
+            "files": [
+                "idle.fbx"
+            ],
+            "slots": {
+                "idle": "idle.fbx"
             },
             "extraClips": []
         },
@@ -154,6 +257,7 @@
             "basePath": "hero\/mozai\/",
             "baseScale": 1.85,
             "yOffset": 0.05,
+            "scale": 1,
             "files": [
                 "idle.fbx"
             ],
@@ -172,6 +276,7 @@
             "basePath": "hero\/noxis\/",
             "baseScale": 1.85,
             "yOffset": 0.05,
+            "scale": 1,
             "files": [
                 "combat\/punch\/punch1.fbx",
                 "combat\/punch\/punch2.fbx",
@@ -198,6 +303,7 @@
             "basePath": "hero\/red-mature\/",
             "baseScale": 1.85,
             "yOffset": 0.05,
+            "scale": 1,
             "files": [
                 "backflip.fbx",
                 "idle.fbx",
@@ -226,6 +332,7 @@
             "basePath": "hero\/taurus\/",
             "baseScale": 1.85,
             "yOffset": 0.05,
+            "scale": 1,
             "files": [
                 "combat\/punch\/punch1.fbx",
                 "idle.fbx"

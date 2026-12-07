@@ -644,7 +644,8 @@ const CombatHUD = {
             }
 
             // Ambil posisi tepat di atas kepala musuh (mengikuti tulang Head + margin proporsional, atau fallback 1.24m)
-            const scaleM = fox.scaleMultiplier || 1.0;
+            // Skala tubuh total (skala hero x skala instance) agar bar HP tetap di atas kepala
+            const scaleM = (fox.root && fox.root.scale.y > 0) ? fox.root.scale.y / 1.85 : (fox.scaleMultiplier || 1.0);
             const headPos = fox.root.position.clone();
             const headBone = (window.PandoraHitboxSystem && fox.model)
                 ? window.PandoraHitboxSystem.resolveBone(fox.model, 'Head')

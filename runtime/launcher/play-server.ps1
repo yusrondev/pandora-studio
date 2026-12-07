@@ -65,8 +65,12 @@ $serveClient = {
         if ($parts.Length -ge 2 -and ($method -eq 'GET' -or $method -eq 'HEAD')) {
             $relative = [System.Uri]::UnescapeDataString(($parts[1] -split '\?')[0]).TrimStart('/')
             if ($relative -eq '') { $relative = 'index.html' }
-            $candidatePath = [System.IO.Path]::GetFullPath((Join-Path $root $relative))
-            if ($candidatePath.StartsWith($rootWithSep, [StringComparison]::OrdinalIgnoreCase) -and (Test-Path -LiteralPath $candidatePath -PathType Leaf)) {
+            # Folder deploy (rahasia VPS), launcher, dan file tersembunyi tidak dikirim lewat tunnel
+            $segments = $relative -split '[\\/]'
+            $blocked = ($segments[0] -ieq 'deploy') -or ($relative -match '(^|[\\/])\.') -or ($relative -match '[.\s]($|[\\/])') -or ($relative -match '[:~]') -or (($segments.Length -eq 1) -and ($relative -match '\.(bat|cmd|ps1|sh|exe)$'))
+            if ($blocked) { $relative = $null }
+            $candidatePath = if ($relative) { [System.IO.Path]::GetFullPath((Join-Path $root $relative)) } else { '' }
+            if ($relative -and $candidatePath.StartsWith($rootWithSep, [StringComparison]::OrdinalIgnoreCase) -and (Test-Path -LiteralPath $candidatePath -PathType Leaf)) {
                 $path = $candidatePath
                 $status = '200 OK'
             }

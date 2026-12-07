@@ -330,7 +330,7 @@
     const APPS = {
         studio: {
             menus: {
-                File: [cmd('Simpan Map', 'btn-save-map', 'Ctrl S'), cmd('Ganti Nama Map', 'btn-edit-map'), cmd('Stage Baru', 'btn-stage-new'), SEP, cmd('Generate Game', 'btn-open-generate'), SEP, cmd('Hapus Map', 'btn-delete-map')],
+                File: [cmd('Simpan Map', 'btn-save-map', 'Ctrl S'), cmd('Ganti Nama Map', 'btn-edit-map'), cmd('Stage Baru', 'btn-stage-new'), SEP, cmd('Generate Game', 'btn-open-generate'), SEP, cmd('Kelola / Hapus Map', 'btn-delete-map')],
                 Edit: [
                     cmd('Undo', 'btn-undo', 'Ctrl Z'),
                     cmd('Redo', 'btn-redo', 'Ctrl Y'),

@@ -275,7 +275,9 @@ function startPlayMode() {
 
     // Inisialisasi atau sinkronisasi model rubah sesuai karakter yang dipilih di Player Spawn Inspector / switcher
     const selPlayerHero = document.getElementById('select-player-hero-folder');
-    const targetSpecies = window._pendingStageCharacter || (selPlayerHero && selPlayerHero.value) || window.currentFoxSpeciesKey || currentFoxSpeciesKey || 'red';
+    // Online: karakter pilihan di lobby menimpa karakter bawaan stage
+    const onlineCharacter = window.PandoraMultiplayer ? PandoraMultiplayer.characterOverride() : null;
+    const targetSpecies = onlineCharacter || window._pendingStageCharacter || (selPlayerHero && selPlayerHero.value) || window.currentFoxSpeciesKey || currentFoxSpeciesKey || 'red';
     window._pendingStageCharacter = null;
 
     if (!wolfCharacter || currentFoxSpeciesKey !== targetSpecies) {
@@ -290,6 +292,10 @@ function startPlayMode() {
     if (wolfCharacter.root && !wolfCharacter.root.parent) scene.add(wolfCharacter.root);
     window.wolfCharacter = wolfCharacter;
     window.currentFoxSpeciesKey = currentFoxSpeciesKey;
+    // Skala hero bisa berubah di editor setelah model dibuat: pakai nilai terbaru
+    if (window.PandoraHeroRegistry && typeof PandoraHeroRegistry.applyHeroScale === 'function') {
+        PandoraHeroRegistry.applyHeroScale(wolfCharacter);
+    }
 
     // Spawn rubah di titik area spawn Player (atau target kamera sebagai fallback)
     let spawnX = controls.target.x || 0;
@@ -310,6 +316,13 @@ function startPlayMode() {
         spawnZ = window._pendingStageSpawn.z;
         spawnRotY = window._pendingStageSpawn.rotY || 0;
         window._pendingStageSpawn = null;
+    }
+
+    // Online: tiap pemain mendapat titik sendiri di sekitar spawn supaya tidak bertumpuk
+    if (window.PandoraRemotePlayers && window.PandoraNet && PandoraNet.inGame) {
+        const offset = PandoraRemotePlayers.spawnOffset();
+        spawnX += offset.x;
+        spawnZ += offset.z;
     }
 
     const spawnY = typeof getTerrainHeightFast === 'function' ? getTerrainHeightFast(spawnX, spawnZ) : 0;

@@ -30,6 +30,12 @@ renderer.renderBufferDirect = function (cam, activeScene, geometry, material, ob
 
 const SHADOW_UPDATE_EVERY_EDITOR = 6;
 const SHADOW_FOLLOW_SNAP = 4;
+// Pusat area bayangan saat bermain: digeser hanya bila pemain menjauh cukup jauh (histeresis), bukan tiap 4 m,
+// karena tiap geseran memanggang ulang bayangan statis (lonjakan frame). Tepi bayangan memudar (scene.js).
+const shadowCenter = { x: NaN, z: NaN };
+const shadowFadeV = new THREE.Vector3();
+// Delta waktu dari timestamp rAF, dibulatkan ke kelipatan jeda vsync: gerak per frame tampil rata (tanpa "micro-stutter")
+let lastFrameTs = 0;
 const VSYNC_SAMPLE_COUNT = 30;
 const vsyncSamples = [];
 let vsyncMs = 1000 / 60;
@@ -96,6 +102,7 @@ const ShadowCache = {
         PandoraPlateaus.group.traverse(collect);
         // Landscape & tanaman Terra Paint diam selama bermain (dipanggang ulang saat diubah)
         if (typeof ground !== 'undefined' && ground.castShadow) casters.push(ground);
+        if (window.PandoraTerrainChunks) PandoraTerrainChunks.group.traverse(collect);
         const terraPlants = scene.getObjectByName('TerraPlants');
         if (terraPlants) terraPlants.traverse(collect);
         return casters;
@@ -149,8 +156,10 @@ const ShadowCache = {
             };
             const statics = cache.staticCasters();
             const lightMoved = sunLight.position.x !== cache.lightX || sunLight.position.z !== cache.lightZ;
-            const refreshEvery = PandoraSettings.preset().shadowEvery * SHADOW_STATIC_REFRESH_FACTOR;
-            if (lightMoved || !cache.target || cache.framesSinceBake >= refreshEvery || cache.target.width !== map.width) {
+            // Dasar statis dipanggang ulang hanya saat perlu (cahaya/area bergeser, isi berubah), bukan berkala:
+            // memanggang berkala membuat lonjakan frame tiap beberapa frame yang terasa patah-patah walau FPS tinggi
+            if (lightMoved || cache.dirty || !cache.target || cache.target.width !== map.width) {
+                cache.dirty = false;
                 cache.bake(renderShadows, statics, activeScene, map);
                 cache.lightX = sunLight.position.x;
                 cache.lightZ = sunLight.position.z;
@@ -204,6 +213,33 @@ function applyShadowExtent(isGameplay) {
 
 function updateShadowSchedule(isGameplay) {
     applyShadowExtent(isPlayMode);
+    if (isPlayMode) {
+        // Saat bermain: peta bayangan digambar tiap frame (cepat, dasar statis disalin dari cache), jadi bayangan
+        // karakter & objek bergerak halus. Area hanya bergeser saat pemain keluar dari zona tengah.
+        if (frameCounter % (PandoraSettings.preset().shadowDynamicEvery || 1) === 0) renderer.shadowMap.needsUpdate = true;
+        if (typeof sunBasePosition !== 'undefined' && typeof wolfCharacter !== 'undefined' && wolfCharacter && wolfCharacter.root) {
+            const p = wolfCharacter.root.position, ext = sunLight.shadow.camera.right, texel = ext * 2 / (sunLight.shadow.mapSize.x || 1024);
+            if (!(Math.hypot(p.x - shadowCenter.x, p.z - shadowCenter.z) < ext * 0.28)) {
+                const snap = Math.max(texel, 0.5);
+                shadowCenter.x = Math.round(p.x / snap) * snap; shadowCenter.z = Math.round(p.z / snap) * snap;
+            }
+            sunLight.position.set(sunBasePosition.x + shadowCenter.x, sunBasePosition.y, sunBasePosition.z + shadowCenter.z);
+            sunLight.target.position.set(sunBaseTarget.x + shadowCenter.x, sunBaseTarget.y, sunBaseTarget.z + shadowCenter.z);
+            sunLight.target.updateMatrixWorld();
+            // Pudar bayangan berpusat di pemain (lihat scene.js). Pemain selalu < 0.14 UV dari tengah kotak,
+            // jadi pudar sampai 0.35 UV (tepi kotak >= 0.36 UV) tidak pernah menyentuh tepi kotak: saat kotak bergeser, tidak ada yang meletup.
+            const F = window.PANDORA_SHADOW_FADE;
+            if (F) {
+                sunLight.updateMatrixWorld();
+                sunLight.shadow.updateMatrices(sunLight);
+                shadowFadeV.copy(p).applyMatrix4(sunLight.shadow.matrix);
+                F.x = shadowFadeV.x; F.y = shadowFadeV.y; F.z = 0.24; F.w = 0.35;
+            }
+        }
+        return;
+    }
+    shadowCenter.x = NaN;
+    if (window.PANDORA_SHADOW_FADE) window.PANDORA_SHADOW_FADE.w = 0;
     const every = isPlayMode ? (PandoraSettings.preset().shadowDynamicEvery || 1) : (isGameplay ? PandoraSettings.preset().shadowEvery : SHADOW_UPDATE_EVERY_EDITOR);
     if (frameCounter % every !== 0) return;
     renderer.shadowMap.needsUpdate = true;
@@ -232,7 +268,7 @@ function sampleVsync(now) {
     vsyncSamples.length = 0;
 }
 
-function animate() {
+function animate(rafTs) {
     requestAnimationFrame(animate);
 
     const frameNow = performance.now();
@@ -255,6 +291,11 @@ function animate() {
     }
     vsyncsSinceRender = 0;
     frameCounter++;
+    // Delta rata: jeda antar frame yang digambar, dibulatkan ke kelipatan vsync bila dekat (jitter JS tidak ikut)
+    const tsNow = typeof rafTs === 'number' ? rafTs : frameNow;
+    let smoothMs = lastFrameTs ? tsNow - lastFrameTs : 1000 / 60;
+    lastFrameTs = tsNow;
+    if (vsyncMs > 2) { const n = Math.max(1, Math.round(smoothMs / vsyncMs)); if (Math.abs(smoothMs - n * vsyncMs) < vsyncMs * 0.35) smoothMs = n * vsyncMs; }
     FpsCounter.tick(frameNow);
     if (settings.graphics === 'auto') {
         // Menu jeda, loading, dan kamera bokeh L1 bukan beban permainan biasa, jadi tidak ikut dinilai
@@ -272,9 +313,18 @@ function animate() {
         return;
     }
     updateShadowSchedule(isGameplay);
+    // Saat mulai bermain: kompilasi semua shader di scene sekaligus (LOD jauh, impostor, pre-pass), supaya tidak ada
+    // patah sesaat ketika objek jenis baru pertama kali terlihat di tengah permainan
+    if (isPlayMode !== animate.wasPlay) {
+        animate.wasPlay = isPlayMode;
+        // Lewati bila layar loading baru saja memanaskan shader (shader-warmup.js): semuanya sudah siap
+        const warmed = window.PandoraShaderWarmup && performance.now() - (PandoraShaderWarmup.doneAt || -1e9) < 15000;
+        if (isPlayMode && !warmed) { try { renderer.compile(scene, camera); } catch (e) { console.warn('[Render] precompile gagal', e); } }
+    }
 
     // Panggil getDelta() terlebih dahulu sebelum getElapsedTime agar delta bernilai valid (>0)
-    const realDelta = Math.min(clock.getDelta(), 0.1);
+    clock.getDelta();
+    const realDelta = Math.min(smoothMs / 1000, 0.1);
     const delta = realDelta * (window.PandoraTimeScale || 1);
     const elapsedTime = clock.getElapsedTime();
 
@@ -336,6 +386,7 @@ function animate() {
         updateAllSpawnedFoxesAnimation(delta, elapsedTime);
         if (window.PandoraFootGrounding) PandoraFootGrounding.update();
     }
+    if (window.PandoraRemotePlayers) PandoraRemotePlayers.update(delta);
 
     if (typeof SelectionOutlineManager !== 'undefined') {
         SelectionOutlineManager.updateAnimation(elapsedTime, delta);
@@ -429,6 +480,8 @@ function animate() {
     // Geser bahu hanya untuk kamera permainan; sinematik, kamera L1, dan editor memakai bingkai penuh
     if (camera.view && camera.view.enabled && (!isPlayMode || isCinematicRunning || BossKillCam.active)) camera.clearViewOffset();
     if (window.PANDORA_RUNTIME && isPlayMode) PandoraFoliageLod.update(frameCounter);
+    if (window.PandoraTerrainChunks) PandoraTerrainChunks.update(camera); // petak terrain: culling & LOD dari kamera final
+    if (window.TerraPaint && TerraPaint.tick) TerraPaint.tick(frameNow, realDelta); // Terra Paint ikut loop ini: sekali per frame yang digambar
     PandoraSunMotes.update(realDelta);
     PandoraGroundCover.update(realDelta);
     PandoraBarrier.update(realDelta);
@@ -456,6 +509,25 @@ function animate() {
     }
     FpsCounter.note(updatesDone - frameNow, performance.now() - updatesDone);
 }
+// Uji performa dari konsol: await pandoraBench(10) -> FPS rata-rata & waktu frame (p50/p95/terburuk) selama N detik.
+// Bandingkan, misalnya: TerraPaint.perfOff = true (tanpa culling/LOD) lalu false, di posisi kamera yang sama.
+window.pandoraBench = function (seconds = 10) {
+    return new Promise(resolve => {
+        const dts = [], start = performance.now(); let last = start;
+        const tick = FpsCounter.tick;
+        FpsCounter.tick = function (now) {
+            dts.push(now - last); last = now;
+            if (now - start >= seconds * 1000 && dts.length > 2) {
+                FpsCounter.tick = tick;
+                const s = dts.slice(1).sort((a, b) => a - b), pick = q => +s[Math.min(s.length - 1, Math.floor(s.length * q))].toFixed(2);
+                const avg = s.reduce((a, b) => a + b, 0) / s.length;
+                resolve({ fps: +(1000 / avg).toFixed(1), frames: s.length, p50ms: pick(0.5), p95ms: pick(0.95), worstMs: +s[s.length - 1].toFixed(2), preset: PandoraSettings.preset().label, fpsLimit: PandoraSettings.values.fpsLimit });
+            }
+            return tick.apply(this, arguments);
+        };
+    });
+};
+
 // Frame pertama setelah semua skrip selesai: di build, seluruh engine adalah satu berkas
 requestAnimationFrame(animate);
 

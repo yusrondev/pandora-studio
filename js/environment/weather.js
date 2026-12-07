@@ -185,7 +185,7 @@ const WEATHER_GSPLASH_VERTEX = `
         if (aSeed.w > uAmount || age > 1.0) { hide(); return; }
         vec2 h1 = hash22(aSeed.xy * 91.7 + vec2(id * 0.6180339, id * 0.3819));
         vec2 h2 = hash22(aSeed.yx * 47.3 + vec2(id * 1.37, id * 0.71));
-        if (h2.x > 0.85) { hide(); return; }
+        if (h2.x > 0.75) { hide(); return; }
         // Titik jatuh tetap di dunia: dasar kotak dikunci ke grid (tidak bergeser bersama kamera)
         vec3 fwd = -vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2]);
         vec2 f2 = normalize(fwd.xz + vec2(1e-4, 0.0));
@@ -201,14 +201,14 @@ const WEATHER_GSPLASH_VERTEX = `
         float fade = far > 0.5
             ? smoothstep(6.0, 9.5, dist) * (1.0 - smoothstep(box * 0.36, box * 0.5, length(xz - anchor)))
             : 1.0 - smoothstep(7.0, 9.5, dist);
-        // Ukuran: dekat 0.13..0.3 m; jauh membesar dengan jarak supaya tetap terbaca beberapa piksel
-        float s = uSize * (0.55 + h2.y * 0.7) * mix(1.0, max(1.0, dist * 0.06), far);
+        // Ukuran: dekat ~0.07..0.15 m (percikan hujan asli kecil); jauh sedikit membesar agar tetap terbaca
+        float s = uSize * (0.55 + h2.y * 0.7) * mix(1.0, max(1.0, dist * 0.035), far);
         vec3 right = normalize(vec3(viewMatrix[0][0], 0.0, viewMatrix[2][0]) + vec3(1e-5, 0.0, 0.0));
         vec3 wp = vec3(xz.x, y + 0.01, xz.y) + right * aCorner.x * s + vec3(0.0, aCorner.y * s * 1.15, 0.0);
         vec4 mv = viewMatrix * vec4(wp, 1.0);
         vAge = age;
         vSeed = h1.x * 13.7 + h2.y * 7.1;
-        vFade = fade * smoothstep(0.5, 1.4, -mv.z) * (0.55 + fract(h2.y * 3.7) * 0.45);
+        vFade = fade * smoothstep(0.8, 2.5, -mv.z) * (0.45 + fract(h2.y * 3.7) * 0.55);
         gl_Position = projectionMatrix * mv;
     }
 `;
@@ -231,17 +231,17 @@ const WEATHER_GSPLASH_FRAGMENT = `
         float a = 0.0;
         // 1. Kilatan tumbukan: tetes pecah jadi cakram pipih terang di permukaan
         float flash = exp(-dot(p * vec2(1.0, 4.0), p * vec2(1.0, 4.0)) * 5.0) * (1.0 - smoothstep(0.0, 0.35, t));
-        a += flash * 0.7;
+        a += flash * 0.3;
         // 2. Dinding mahkota tipis: melebar & naik lalu runtuh
         float r = 0.12 + t * 0.55;
         float hC = 0.32 * sin(3.14159 * min(1.0, t * 1.3)) * (0.7 + h1(1.0) * 0.6);
         float wall = smoothstep(0.06, 0.0, abs(abs(p.x) - r * (0.75 + p.y * 0.6))) * step(p.y, hC) * smoothstep(0.0, 0.02, hC);
-        a += wall * (0.25 + 0.45 * smoothstep(hC - 0.06, hC, p.y)) * (1.0 - t);
+        a += wall * (0.15 + 0.25 * smoothstep(hC - 0.06, hC, p.y)) * (1.0 - t);
         // 3. Butir terlempar: lintasan parabola acak, digambar sebagai garis pendek searah gerak (motion blur)
         if (vFar < 0.5 || t < 0.7) {
-            for (int k = 0; k < 9; k++) {
+            for (int k = 0; k < 5; k++) {
                 float fk = float(k);
-                if (h1(fk + 20.0) > 0.75 && k > 4) continue;
+                if (h1(fk + 20.0) > 0.6 && k > 2) continue;
                 float side = h1(fk) * 2.0 - 1.0;
                 float vx = side * (0.5 + h1(fk + 3.0) * 0.6);
                 float vy = 0.55 + h1(fk + 7.0) * 0.85;
@@ -250,17 +250,18 @@ const WEATHER_GSPLASH_FRAGMENT = `
                 if (pos.y < -0.02) continue;
                 vec2 vel = vec2(vx, vy - 2.0 * g * t);
                 vec2 tail = pos - vel * 0.13;
-                float rad = 0.045 + h1(fk + 11.0) * 0.035;
+                float rad = 0.03 + h1(fk + 11.0) * 0.025;
                 float d = segDist(p, tail, pos);
-                a += smoothstep(rad, rad * 0.3, d) * 0.9;
+                a += smoothstep(rad, rad * 0.3, d) * 0.5;
             }
         }
         // 4. Kabut halus di kaki percikan (butir sangat kecil)
         float mist = exp(-(p.x * p.x * 2.5 + p.y * p.y * 30.0)) * t * (1.0 - t) * 1.2;
-        a += mist * 0.35;
+        a += mist * 0.12;
         a *= (1.0 - t * t) * vFade;
         if (a < 0.01) discard;
-        gl_FragColor = vec4(uColor * (1.05 + flash * 0.35), min(a, 1.0) * 0.9);
+        // Air bening: hanya sedikit lebih terang dari latar, bukan bercak putih
+        gl_FragColor = vec4(uColor, min(a, 1.0) * 0.6);
     }
 `;
 
@@ -363,7 +364,7 @@ const PandoraWeather = {
         return {
             rain: Math.round((phone ? 2600 : 6500) * (0.45 + 0.55 * frac) * WEATHER_MAX_INTENSITY),
             rainNear: Math.round((phone ? 700 : 1800) * (0.45 + 0.55 * frac) * WEATHER_MAX_INTENSITY),
-            splash: Math.round((phone ? 900 : 2600) * (0.45 + 0.55 * frac) * WEATHER_MAX_INTENSITY),
+            splash: Math.round((phone ? 700 : 2000) * (0.45 + 0.55 * frac) * WEATHER_MAX_INTENSITY),
             snow: Math.round((phone ? 1800 : 4200) * (0.45 + 0.55 * frac) * WEATHER_MAX_INTENSITY)
         };
     },
@@ -441,7 +442,7 @@ const PandoraWeather = {
         geo.setIndex(new THREE.BufferAttribute(index, 1));
         const mat = new THREE.ShaderMaterial({
             uniforms: Object.assign({
-                uTime: WEATHER_UNIFORMS.uWeatherTime, uAmount: { value: 0 }, uBox: { value: 22 }, uSize: { value: 0.32 },
+                uTime: WEATHER_UNIFORMS.uWeatherTime, uAmount: { value: 0 }, uBox: { value: 22 }, uSize: { value: 0.2 },
                 uCenter: { value: new THREE.Vector3() }, uColor: { value: new THREE.Color(0xd5dde6) }
             }, this.occUniforms()),
             vertexShader: WEATHER_GSPLASH_VERTEX, fragmentShader: WEATHER_GSPLASH_FRAGMENT,
@@ -1049,7 +1050,7 @@ const PandoraWeather = {
                 const u = this.gsplash.material.uniforms;
                 u.uAmount.value = amt;
                 u.uCenter.value.copy(center);
-                u.uColor.value.copy(tint).multiplyScalar(1.1);
+                u.uColor.value.copy(tint);
             }
         } else if (this.occ && WEATHER_UNIFORMS.uWetness.value > 0.02) {
             // Hujan reda tapi tanah masih basah: area teduh (kering) tetap mengikuti kamera

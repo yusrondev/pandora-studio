@@ -193,6 +193,8 @@ if ($entries) {
             'basePath'    => 'hero/' . $entry . '/',
             'baseScale'   => isset($customMeta['baseScale']) ? floatval($customMeta['baseScale']) : 1.85,
             'yOffset'     => isset($customMeta['yOffset']) ? floatval($customMeta['yOffset']) : 0.05,
+            // Skala aset hero (pengali ukuran tanpa batas, 1.0 = ukuran asli). Diatur di panel Spawner Character lewat api/hero-settings.php
+            'scale'       => (isset($customMeta['scale']) && floatval($customMeta['scale']) > 0) ? floatval($customMeta['scale']) : 1.0,
             'files'       => $fbxFiles,
             'slots'       => $mapped['slots'],
             'extraClips'  => $mapped['extraClips']

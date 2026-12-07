@@ -90,6 +90,15 @@ sharedGoldenFernVeinTexture = createFernVeinCanvasTexture(true);
 const fernTimeUniform = { value: 0 };
 const fernSunViewUniform = { value: new THREE.Vector3(0, 1, 0) }; // Arah matahari di view space, diisi tiap frame
 
+// Rebah saat dilewati karakter: memakai titik dorong bersama dari terra-paint.js (window.PandoraPlantPush)
+function fernPlantPush(sh) {
+    const pp = window.PandoraPlantPush;
+    if (!pp) return;
+    sh.uniforms.uPush = pp.uPush; sh.uniforms.uPushT = pp.uPushT; sh.uniforms.uBendK = { value: 0.8 };
+    sh.vertexShader = pp.pars + '\n' + sh.vertexShader.replace('#include <project_vertex>',
+        '#ifdef USE_INSTANCING\n{ mat4 pIM = modelMatrix * instanceMatrix; vec3 pIP = vec3(pIM[3]); ' + pp.glsl + ' }\n#endif\n#include <project_vertex>');
+}
+
 // Pencahayaan daun tipis: normal dibengkokkan ke atas agar matahari menerangi kedua sisi helai
 // (tanpa ini cahaya langit mendominasi sehingga bayangan nyaris tidak terlihat), ditambah
 // translusensi saat daun membelakangi matahari yang ikut tertutup bayangan.
@@ -131,6 +140,7 @@ function createFernMaterial(params, isGold = false) {
             transformed.z += cos(uFernTime * 1.2 + worldP.z * 0.35 + position.x * 2.0) * k * 0.7;
             `
         );
+        fernPlantPush(sh);
         sh.fragmentShader = sh.fragmentShader.replace(
             '#include <dithering_fragment>',
             `
@@ -673,6 +683,7 @@ function createReedMaterial(params) {
             transformed.z += cos(uFernTime * 1.2 + worldP.z * 0.35 + position.x * 2.0) * k * 0.7;
             `
         );
+        fernPlantPush(sh);
         sh.fragmentShader = sh.fragmentShader.replace(
             '#include <lights_fragment_end>',
             `

@@ -378,3 +378,65 @@
         display: none !important;
     }
 }
+
+/* --- PENGELOLA MAP (tombol hapus / menu File > Kelola Map) --- */
+.map-mgr-overlay {
+    position: fixed; inset: 0; z-index: 9990;
+    display: none; align-items: center; justify-content: center;
+    background: rgba(0, 0, 0, 0.35);
+}
+.map-mgr-overlay.active { display: flex; }
+.map-mgr-card {
+    width: min(760px, calc(100vw - 32px)); height: min(640px, calc(100vh - 48px));
+    display: flex; flex-direction: column;
+    background: #303030; border: 1px solid #111; border-radius: 5px;
+    box-shadow: 0 6px 22px rgba(0, 0, 0, 0.6); color: #ddd; font-size: 12px;
+}
+.map-mgr-head { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-bottom: 1px solid #1d1d1d; }
+.map-mgr-title { font-size: 13px; font-weight: 600; white-space: nowrap; }
+.map-mgr-count { color: #888; font-weight: 400; }
+.map-mgr-search {
+    flex: 1; min-width: 0; height: 26px; padding: 0 8px;
+    background: #1f1f1f; border: 1px solid #3d3d3d; border-radius: 4px; color: #ddd; font-size: 12px;
+}
+.map-mgr-search:focus { outline: none; border-color: #4772b3; }
+.map-mgr-close { width: 26px; height: 26px; border: 0; border-radius: 4px; background: transparent; color: #aaa; font-size: 18px; cursor: pointer; }
+.map-mgr-close:hover { background: #444; color: #fff; }
+.map-mgr-list { flex: 1; overflow-y: auto; padding: 6px; }
+.map-mgr-empty { padding: 40px 0; text-align: center; color: #888; }
+.map-mgr-row {
+    display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 4px;
+    border: 1px solid transparent;
+}
+.map-mgr-row:hover { background: #383838; }
+.map-mgr-row.is-selected { background: #33404f; border-color: #4772b3; }
+.map-mgr-check { flex: none; width: 14px; height: 14px; accent-color: #4772b3; cursor: pointer; }
+.map-mgr-thumb {
+    flex: none; width: 64px; height: 64px; border-radius: 3px;
+    background: #222 center / cover no-repeat; border: 1px solid #1a1a1a;
+}
+.map-mgr-thumb:not([style*="url"]):not(.is-missing) {
+    background-image: linear-gradient(100deg, #222 30%, #2c2c2c 50%, #222 70%);
+    background-size: 200% 100%; animation: map-mgr-shimmer 1.2s linear infinite;
+}
+.map-mgr-thumb.is-missing { background-image: none; }
+@keyframes map-mgr-shimmer { to { background-position: -200% 0; } }
+.map-mgr-info { flex: 1; min-width: 0; }
+.map-mgr-name { font-size: 13px; color: #eee; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.map-mgr-meta { margin-top: 3px; color: #8a8a8a; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.map-mgr-badge { display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 8px; font-size: 10px; vertical-align: 1px; }
+.map-mgr-badge.is-open { background: #2d4a2d; color: #9fd69f; }
+.map-mgr-badge.is-start { background: #4a3f22; color: #e6c877; }
+.map-mgr-row button, .map-mgr-delete-sel {
+    flex: none; height: 24px; padding: 0 10px; border-radius: 4px; cursor: pointer;
+    border: 1px solid #1a1a1a; background: #545454; color: #e6e6e6; font-size: 12px;
+}
+.map-mgr-row button:hover:not(:disabled) { background: #656565; }
+.map-mgr-row button:disabled { opacity: 0.4; cursor: default; }
+.map-mgr-row .map-mgr-del, .map-mgr-delete-sel { background: #5a2b2b; color: #f0c4c4; }
+.map-mgr-row .map-mgr-del:hover, .map-mgr-delete-sel:hover:not(:disabled) { background: #7a3333; }
+.map-mgr-delete-sel:disabled { opacity: 0.4; cursor: default; }
+.map-mgr-foot { display: flex; align-items: center; gap: 12px; padding: 8px 12px; border-top: 1px solid #1d1d1d; }
+.map-mgr-all { display: flex; align-items: center; gap: 6px; cursor: pointer; white-space: nowrap; }
+.map-mgr-all input { accent-color: #4772b3; }
+.map-mgr-hint { flex: 1; color: #777; font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

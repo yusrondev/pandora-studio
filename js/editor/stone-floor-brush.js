@@ -1373,15 +1373,12 @@ function initStoneFloorUI() {
     updateStoneFloorCountUI();
 }
 
-// Pasang saat DOM siap
+// Pasang saat DOM siap. Model lantai (±6 MB) baru dimuat saat brush lantai batu dipilih
+// (syncVisibility) atau dipakai (spawnStoneFloorGrid), tidak lagi memperlambat pembukaan Studio.
 if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', () => {
-        initStoneFloorUI();
-        preloadFloorModel();
-    });
+    document.addEventListener('DOMContentLoaded', initStoneFloorUI);
 } else {
     initStoneFloorUI();
-    preloadFloorModel();
 }
 
 // Export ke window

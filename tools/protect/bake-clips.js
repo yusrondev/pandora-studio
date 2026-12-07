@@ -1,7 +1,12 @@
-/* Dipanggil api/export-game.php: node bake-clips.js <folder-hero> <folder-vendor>
-   File animasi FBX membawa mesh dan rig penuh, padahal game hanya memakai klipnya. File itu diganti
-   klip biner (nama file tetap) sehingga jauh lebih kecil dan hampir tanpa waktu parsing.
-   idle.fbx dilewati karena menjadi model karakter. Format: 'PCLP', u32 panjang JSON, JSON, data Float32. */
+/* File animasi FBX membawa mesh dan rig penuh, padahal game hanya memakai klipnya. File itu diubah
+   menjadi klip biner sehingga jauh lebih kecil dan hampir tanpa waktu parsing.
+   idle.fbx dilewati karena menjadi model karakter. Format: 'PCLP', u32 panjang JSON, JSON, data Float32.
+
+   Build (api/export-game.php):  node bake-clips.js <folder-hero> <folder-vendor>
+       File di folder hero hasil build ditimpa langsung (nama file tetap).
+   Studio (api/clip.php):        node bake-clips.js <folder-hero> <folder-vendor> <folder-keluaran> [file-kunci]
+       FBX asli tidak disentuh; klip ditulis ke <folder-keluaran>/<path>.fbx.clip dan hanya yang belum ada
+       atau lebih tua dari FBX-nya yang dipanggang. file-kunci dihapus setelah selesai. */
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
@@ -16,7 +21,7 @@ global.document = {
 const quiet = console.warn;
 console.warn = () => {};
 
-const [heroDir, vendorDir] = process.argv.slice(2);
+const [heroDir, vendorDir, outDir, lockFile] = process.argv.slice(2);
 vm.runInThisContext(fs.readFileSync(path.join(vendorDir, 'fflate.min.js'), 'utf8'));
 vm.runInThisContext(fs.readFileSync(path.join(vendorDir, 'FBXLoader.js'), 'utf8'));
 
@@ -49,13 +54,27 @@ let before = 0;
 let after = 0;
 const failed = [];
 for (const file of walk(heroDir)) {
+    let target = file;
+    if (outDir) {
+        target = path.join(outDir, path.relative(heroDir, file)) + '.clip';
+        try {
+            if (fs.statSync(target).mtimeMs >= fs.statSync(file).mtimeMs) continue; // masih segar
+        } catch (_) { /* belum ada */ }
+    }
     const source = fs.readFileSync(file);
     try {
         const raw = source.buffer.slice(source.byteOffset, source.byteOffset + source.length);
         const object = new THREE.FBXLoader().parse(raw, '');
         if (!object.animations || !object.animations.length) throw new Error('tanpa animasi');
         const output = pack(object.animations[0]);
-        fs.writeFileSync(file, output);
+        if (outDir) {
+            // Ditulis ke file sementara lalu diganti nama, supaya klip setengah jadi tidak pernah tersaji
+            fs.mkdirSync(path.dirname(target), { recursive: true });
+            fs.writeFileSync(target + '.tmp', output);
+            fs.renameSync(target + '.tmp', target);
+        } else {
+            fs.writeFileSync(file, output);
+        }
         baked++;
         before += source.length;
         after += output.length;
@@ -64,4 +83,5 @@ for (const file of walk(heroDir)) {
     }
 }
 console.warn = quiet;
+if (lockFile) { try { fs.unlinkSync(lockFile); } catch (_) {} }
 console.log(JSON.stringify({ baked, before, after, failed }));

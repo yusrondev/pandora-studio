@@ -36,8 +36,37 @@ SNIPPET="/etc/nginx/snippets/$SLUG-security.conf"
 mkdir -p /etc/nginx/snippets
 cp "$BUILD_DIR/deploy/security-headers.conf" "$SNIPPET"
 
+# Relay multiplayer: Node.js sebagai layanan systemd, port lokal tetap per game
+MP_PORT="${MP_PORT:-$((8700 + $(printf '%s' "$SLUG" | cksum | cut -d' ' -f1) % 250))}"
+if ! command -v node >/dev/null 2>&1; then
+    apt-get install -y nodejs
+fi
+MP_SERVICE="pandora-mp-$ZONE"
+cat > "/etc/systemd/system/$MP_SERVICE.service" <<UNIT
+[Unit]
+Description=Pandora multiplayer relay ($SLUG)
+After=network.target
+
+[Service]
+Environment=PORT=$MP_PORT
+Environment=HOST=127.0.0.1
+ExecStart=$(command -v node) $WEBROOT/deploy/multiplayer-server.js
+Restart=always
+RestartSec=2
+DynamicUser=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+systemctl daemon-reload
+systemctl enable "$MP_SERVICE" >/dev/null 2>&1 || true
+systemctl restart "$MP_SERVICE"
+
 SITE="/etc/nginx/sites-available/$SLUG"
-sed -e "s|__DOMAIN__|$DOMAIN|g" -e "s|__WEBROOT__|$WEBROOT|g" -e "s|__ZONE__|$ZONE|g" -e "s|__SECURITY_SNIPPET__|$SNIPPET|g" "$BUILD_DIR/deploy/nginx-site.conf" > "$SITE"
+sed -e "s|__MP_PORT__|$MP_PORT|g" -e "s|__DOMAIN__|$DOMAIN|g" -e "s|__WEBROOT__|$WEBROOT|g" -e "s|__ZONE__|$ZONE|g" -e "s|__SECURITY_SNIPPET__|$SNIPPET|g" "$BUILD_DIR/deploy/nginx-site.conf" > "$SITE"
 
 # Tanda tangan URL paket aset memakai modul secure_link
 if ! nginx -V 2>&1 | grep -q http_secure_link_module; then

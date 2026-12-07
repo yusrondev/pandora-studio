@@ -665,7 +665,7 @@ const MapManagerUI = {
 
     updateActionButtons(hasSelection) {
         if (this.btnEdit) this.btnEdit.disabled = !hasSelection;
-        if (this.btnDelete) this.btnDelete.disabled = !hasSelection;
+        if (this.btnDelete) this.btnDelete.disabled = false;
     },
 
     bindEvents() {
@@ -693,12 +693,10 @@ const MapManagerUI = {
             });
         }
 
-        // Click Delete button
+        // Tombol hapus membuka pengelola map: pilih & hapus map mana pun tanpa memuatnya dulu
         if (this.btnDelete) {
-            this.btnDelete.addEventListener('click', () => {
-                if (!currentActiveMapId) return;
-                this.handleDeleteClick();
-            });
+            this.btnDelete.title = 'Kelola Map: buka atau hapus map tanpa memuatnya dulu';
+            this.btnDelete.addEventListener('click', () => MapManagerDialog.open());
         }
     },
 
@@ -809,34 +807,228 @@ const MapManagerUI = {
                 }
             }
         });
-    },
-
-    handleDeleteClick() {
-        if (!currentActiveMapId) return;
-
-        const mapName = currentActiveMapName || currentActiveMapId;
-
-        PandoraModal.showConfirm({
-            title: 'Hapus Map Tersimpan',
-            message: `Apakah Anda yakin ingin menghapus map <span class="pandora-modal-highlight">"${mapName}"</span>?`,
-            subtext: `File di folder <code>maps/${currentActiveMapId}.json</code> akan dihapus secara permanen dari project. Tindakan ini tidak dapat dibatalkan.`,
-            confirmText: 'Ya, Hapus Map',
-            cancelText: 'Batal',
-            isDanger: true,
-            onConfirm: async () => {
-                const res = await MapStorageAPI.deleteMap(currentActiveMapId);
-                if (res.success) {
-                    PandoraToast.show(`Map '${mapName}' berhasil dihapus.`, 'info');
-                    currentActiveMapId = null;
-                    currentActiveMapName = null;
-                    await this.refreshList();
-                } else {
-                    PandoraToast.show('Gagal menghapus file map.', 'danger');
-                }
-            }
-        });
     }
 };
+
+// --- 6. PENGELOLA MAP: daftar semua map dengan preview, buka atau hapus (satu / banyak) ---
+const MapManagerDialog = {
+    root: null,
+    maps: [],
+    selected: new Set(),
+    query: '',
+    busy: false,
+    previewQueue: [],
+    previewRunning: false,
+    observer: null,
+
+    escape(text) {
+        return String(text == null ? '' : text).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    },
+
+    startStageId() {
+        return (typeof ProjectPanel !== 'undefined' && ProjectPanel.project) ? ProjectPanel.project.startStageId : '';
+    },
+
+    build() {
+        const root = document.createElement('div');
+        root.className = 'map-mgr-overlay';
+        root.innerHTML = `
+            <div class="map-mgr-card" role="dialog" aria-label="Kelola Map">
+                <div class="map-mgr-head">
+                    <div class="map-mgr-title">Kelola Map <span class="map-mgr-count"></span></div>
+                    <input class="map-mgr-search" type="search" placeholder="Cari map..." aria-label="Cari map">
+                    <button class="map-mgr-close" type="button" title="Tutup (Esc)">&times;</button>
+                </div>
+                <div class="map-mgr-list"></div>
+                <div class="map-mgr-foot">
+                    <label class="map-mgr-all"><input type="checkbox"> Pilih semua</label>
+                    <span class="map-mgr-hint">Preview dibuat dari data map, tanpa memuat map ke editor.</span>
+                    <button class="map-mgr-delete-sel" type="button" disabled>Hapus terpilih</button>
+                </div>
+            </div>`;
+        root.addEventListener('mousedown', e => { if (e.target === root) this.close(); });
+        root.querySelector('.map-mgr-close').onclick = () => this.close();
+        root.querySelector('.map-mgr-search').addEventListener('input', e => {
+            this.query = e.target.value.trim().toLowerCase();
+            this.renderList();
+        });
+        root.querySelector('.map-mgr-all input').addEventListener('change', e => {
+            this.visibleMaps().forEach(m => e.target.checked ? this.selected.add(m.id) : this.selected.delete(m.id));
+            this.renderList();
+        });
+        root.querySelector('.map-mgr-delete-sel').onclick = () => this.confirmDelete([...this.selected]);
+        this.onKey = e => {
+            if (e.key === 'Escape' && this.root && this.root.classList.contains('active') && !document.querySelector('.pandora-modal-overlay.active')) this.close();
+        };
+        document.addEventListener('keydown', this.onKey);
+        document.body.appendChild(root);
+        this.root = root;
+        this.observer = new IntersectionObserver(entries => {
+            entries.forEach(entry => {
+                if (!entry.isIntersecting) return;
+                this.observer.unobserve(entry.target);
+                this.queuePreview(entry.target.dataset.id);
+            });
+        }, { root: root.querySelector('.map-mgr-list'), rootMargin: '120px' });
+    },
+
+    async open() {
+        if (!this.root) this.build();
+        this.selected.clear();
+        this.query = '';
+        this.root.querySelector('.map-mgr-search').value = '';
+        this.root.classList.add('active');
+        this.root.querySelector('.map-mgr-list').innerHTML = '<div class="map-mgr-empty">Memuat daftar map...</div>';
+        this.maps = await MapStorageAPI.fetchMapsList();
+        this.renderList();
+        this.root.querySelector('.map-mgr-search').focus();
+    },
+
+    close() {
+        if (this.root) this.root.classList.remove('active');
+        this.previewQueue.length = 0;
+    },
+
+    visibleMaps() {
+        if (!this.query) return this.maps;
+        return this.maps.filter(m => (m.name || '').toLowerCase().includes(this.query) || m.id.toLowerCase().includes(this.query));
+    },
+
+    renderList() {
+        const list = this.root.querySelector('.map-mgr-list');
+        const maps = this.visibleMaps();
+        const activeId = typeof currentActiveMapId !== 'undefined' ? currentActiveMapId : null;
+        const startId = this.startStageId();
+        this.root.querySelector('.map-mgr-count').textContent = `(${this.maps.length})`;
+        this.observer.disconnect();
+        this.selected.forEach(id => { if (!this.maps.some(m => m.id === id)) this.selected.delete(id); });
+
+        if (!maps.length) {
+            list.innerHTML = `<div class="map-mgr-empty">${this.maps.length ? 'Tidak ada map yang cocok.' : 'Belum ada map tersimpan.'}</div>`;
+        } else {
+            list.innerHTML = maps.map(m => {
+                const date = m.updatedAt ? new Date(m.updatedAt).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+                const size = m.fileSize ? (m.fileSize / 1048576).toFixed(1) + ' MB' : '';
+                const facts = [date, size, m.treeCount ? m.treeCount + ' pohon' : '', m.portalCount ? m.portalCount + ' portal' : ''].filter(Boolean).join(' · ');
+                const badges = (m.id === activeId ? '<span class="map-mgr-badge is-open">Sedang dibuka</span>' : '')
+                    + (m.id === startId ? '<span class="map-mgr-badge is-start">Stage awal</span>' : '');
+                return `
+                    <div class="map-mgr-row${this.selected.has(m.id) ? ' is-selected' : ''}" data-id="${this.escape(m.id)}">
+                        <input type="checkbox" class="map-mgr-check" ${this.selected.has(m.id) ? 'checked' : ''} aria-label="Pilih ${this.escape(m.name)}">
+                        <div class="map-mgr-thumb" data-id="${this.escape(m.id)}"></div>
+                        <div class="map-mgr-info">
+                            <div class="map-mgr-name">${this.escape(m.name || m.id)} ${badges}</div>
+                            <div class="map-mgr-meta">${this.escape(m.id)}.json${facts ? ' · ' + this.escape(facts) : ''}</div>
+                        </div>
+                        <button type="button" class="map-mgr-open" ${m.id === activeId ? 'disabled' : ''}>Buka</button>
+                        <button type="button" class="map-mgr-del" title="Hapus map ini">Hapus</button>
+                    </div>`;
+            }).join('');
+            list.querySelectorAll('.map-mgr-row').forEach(row => {
+                const id = row.dataset.id;
+                row.querySelector('.map-mgr-check').addEventListener('change', e => {
+                    e.target.checked ? this.selected.add(id) : this.selected.delete(id);
+                    row.classList.toggle('is-selected', e.target.checked);
+                    this.updateFooter();
+                });
+                row.querySelector('.map-mgr-open').onclick = () => this.openMap(id);
+                row.querySelector('.map-mgr-del').onclick = () => this.confirmDelete([id]);
+                const thumb = row.querySelector('.map-mgr-thumb');
+                const ready = window.PandoraMapPreview && PandoraMapPreview.peek(id);
+                if (ready) this.fillThumb(thumb, ready);
+                else if (window.PandoraMapPreview) this.observer.observe(thumb);
+            });
+        }
+        this.updateFooter();
+    },
+
+    updateFooter() {
+        const n = this.selected.size;
+        const btn = this.root.querySelector('.map-mgr-delete-sel');
+        btn.disabled = n === 0 || this.busy;
+        btn.textContent = n ? `Hapus terpilih (${n})` : 'Hapus terpilih';
+        const visible = this.visibleMaps();
+        const all = this.root.querySelector('.map-mgr-all input');
+        all.checked = visible.length > 0 && visible.every(m => this.selected.has(m.id));
+    },
+
+    fillThumb(el, preview) {
+        if (!el) return;
+        el.classList.toggle('is-missing', !preview);
+        el.style.backgroundImage = preview ? `url("${preview.url}")` : '';
+    },
+
+    // Preview dibuat satu per satu: tiap map bisa berukuran puluhan MB, jangan diunduh bersamaan
+    queuePreview(id) {
+        this.previewQueue.push(id);
+        if (this.previewRunning) return;
+        this.previewRunning = true;
+        (async () => {
+            while (this.previewQueue.length) {
+                const next = this.previewQueue.shift();
+                const preview = await PandoraMapPreview.get(next);
+                if (this.root) this.fillThumb(this.root.querySelector(`.map-mgr-thumb[data-id="${CSS.escape(next)}"]`), preview);
+            }
+            this.previewRunning = false;
+        })();
+    },
+
+    async openMap(id) {
+        this.close();
+        if (MapManagerUI.selectEl) MapManagerUI.selectEl.value = id;
+        MapManagerUI.updateActionButtons(true);
+        await MapManagerUI.handleLoadMap(id);
+    },
+
+    confirmDelete(ids) {
+        if (!ids.length || this.busy) return;
+        const byId = new Map(this.maps.map(m => [m.id, m]));
+        const names = ids.map(id => (byId.get(id) && byId.get(id).name) || id);
+        const activeId = typeof currentActiveMapId !== 'undefined' ? currentActiveMapId : null;
+        const notes = [];
+        if (ids.includes(activeId)) notes.push('Map yang sedang dibuka ikut dihapus; isi editor tetap ada sampai Anda membuka map lain, tetapi tidak lagi tersimpan.');
+        if (ids.includes(this.startStageId())) notes.push('Stage awal game ikut dihapus; stage awal pindah ke map lain di daftar project.');
+        const label = ids.length === 1
+            ? `map <span class="pandora-modal-highlight">"${this.escape(names[0])}"</span>`
+            : `<span class="pandora-modal-highlight">${ids.length} map</span>: ${names.slice(0, 6).map(n => this.escape(n)).join(', ')}${names.length > 6 ? ', ...' : ''}`;
+        PandoraModal.showConfirm({
+            title: ids.length === 1 ? 'Hapus Map' : 'Hapus Beberapa Map',
+            message: `Hapus ${label}?`,
+            subtext: `File di folder <code>maps/</code> dihapus permanen dan tidak dapat dibatalkan.${notes.length ? '<br><br>' + notes.join('<br>') : ''}`,
+            confirmText: ids.length === 1 ? 'Ya, Hapus Map' : `Ya, Hapus ${ids.length} Map`,
+            cancelText: 'Batal',
+            isDanger: true,
+            onConfirm: () => this.deleteMaps(ids, byId)
+        });
+    },
+
+    async deleteMaps(ids, byId) {
+        this.busy = true;
+        this.updateFooter();
+        const failed = [];
+        for (const id of ids) {
+            const res = await MapStorageAPI.deleteMap(id);
+            if (!res || !res.success) { failed.push(id); continue; }
+            this.selected.delete(id);
+            if (window.PandoraMapPreview) PandoraMapPreview.invalidate(id);
+            if (typeof currentActiveMapId !== 'undefined' && currentActiveMapId === id) {
+                currentActiveMapId = null;
+                currentActiveMapName = null;
+            }
+        }
+        this.busy = false;
+        const done = ids.length - failed.length;
+        if (done) {
+            const name = done === 1 && ids.length === 1 ? `Map '${(byId.get(ids[0]) || {}).name || ids[0]}'` : `${done} map`;
+            PandoraToast.show(`${name} berhasil dihapus.`, 'info');
+        }
+        if (failed.length) PandoraToast.show(`Gagal menghapus: ${failed.join(', ')}`, 'danger');
+        await MapManagerUI.refreshList();
+        this.maps = await MapStorageAPI.fetchMapsList();
+        if (this.root && this.root.classList.contains('active')) this.renderList();
+    }
+};
+window.MapManagerDialog = MapManagerDialog;
 
 // Inisialisasi otomatis setelah DOM selesai dimuat
 if (document.readyState === 'loading') {

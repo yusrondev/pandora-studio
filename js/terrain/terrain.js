@@ -79,7 +79,7 @@ window.PANDORA_GRASS_GREEN = PANDORA_GRASS_GREEN;
 const groundMat = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 1, metalness: 0 });
 
 groundMat.customProgramCacheKey = function () {
-    return 'groundMat_terraPaint_v2_' + (window.TerraPaint && TerraPaint.enabled ? 'pbr' : 'plain');
+    return 'groundMat_terraPaint_v2_' + (window.TerraPaint && TerraPaint.enabled ? 'pbr' + (TerraPaint.lite ? '_lite' : '') : 'plain');
 };
 
 groundMat.onBeforeCompile = function (shader) {
@@ -584,6 +584,163 @@ function getTerrainHeightFast(x, z) {
     const height = hTop * (1 - tz) + hBottom * tz;
     return terrainHeightOverlay ? terrainHeightOverlay(x, z, height) : height;
 }
+
+// ========================================================
+// RAYCAST TERRAIN CEPAT
+// Mesh terrain bisa 512x512 segmen (524 ribu segitiga). Raycast Three menguji SEMUA segitiga satu per satu
+// (~20 ms di PC, jauh lebih lama di HP) dan editor memanggilnya di tiap gerakan mouse. Terrain adalah heightfield,
+// jadi cukup telusuri garis sinar di atas grid lalu persempit titik potongnya (biseksi).
+// ========================================================
+const _terrainRayHit = new THREE.Vector3();
+function raycastTerrainHeightfield(origin, dir, near, far) {
+    const half = groundSize / 2;
+    // Potong sinar dengan kotak XZ peta
+    let t0 = Math.max(0, near || 0), t1 = Math.min(far === undefined ? Infinity : far, 1e7);
+    for (const [o, d] of [[origin.x, dir.x], [origin.z, dir.z]]) {
+        if (Math.abs(d) < 1e-9) { if (o < -half || o > half) return null; continue; }
+        let a = (-half - o) / d, b = (half - o) / d; if (a > b) { const tmp = a; a = b; b = tmp; }
+        t0 = Math.max(t0, a); t1 = Math.min(t1, b);
+    }
+    if (!(t0 <= t1)) return null;
+    const step = Math.max(0.05, groundSize / groundSegments * 0.5);
+    const f = t => origin.y + dir.y * t - getTerrainHeightFast(origin.x + dir.x * t, origin.z + dir.z * t);
+    let prevT = t0, prevF = f(t0);
+    if (prevF <= 0) { _terrainRayHit.set(origin.x + dir.x * t0, origin.y + dir.y * t0, origin.z + dir.z * t0); return t0; }
+    // Langkah dipercepat saat sinar jauh di atas tanah (aman: kemiringan tanah dibatasi grid)
+    for (let t = t0 + step; ; ) {
+        const tt = Math.min(t, t1), v = f(tt);
+        if (v <= 0) {
+            let lo = prevT, hi = tt;
+            for (let i = 0; i < 18; i++) { const m = (lo + hi) * 0.5; if (f(m) > 0) lo = m; else hi = m; }
+            _terrainRayHit.set(origin.x + dir.x * hi, origin.y + dir.y * hi, origin.z + dir.z * hi);
+            return hi;
+        }
+        if (tt >= t1) return null;
+        prevT = tt; prevF = v;
+        t = tt + Math.max(step, Math.min(v * 0.25, step * 8));
+    }
+}
+window.raycastTerrainHeightfield = raycastTerrainHeightfield;
+const _rayLocalOrigin = new THREE.Vector3();
+ground.raycast = function (raycaster, intersects) {
+    const r = raycaster.ray;
+    const t = raycastTerrainHeightfield(r.origin, r.direction, raycaster.near, raycaster.far);
+    if (t === null) return;
+    intersects.push({ distance: t, point: _terrainRayHit.clone(), object: this, face: null, faceIndex: null, uv: null });
+};
+
+// ========================================================
+// TERRAIN PER CHUNK + LOD
+// Satu mesh terrain raksasa selalu digambar utuh (juga bagian di belakang kamera) di tiap pass: layar, pantulan,
+// bayangan. Di sini grid dipecah jadi petak yang memakai buffer verteks yang SAMA (pahat & cat tetap langsung
+// terlihat), tiap petak punya index sendiri: petak di luar pandangan dibuang, petak jauh memakai index jarang
+// (langkah 2/4/8). Sisi petak LOD dijahit ke semua verteks halus di tepinya, jadi tidak ada retak antar petak.
+// ========================================================
+const PandoraTerrainChunks = {
+    group: new THREE.Group(),
+    chunks: [],
+    seg: 0, posAttr: null, posVersion: -1, chunkSeg: 64,
+    enabled: true,
+
+    build() {
+        for (const ch of this.chunks) for (const g of ch.lods) if (g) g.dispose();
+        this.group.clear();
+        this.chunks = [];
+        const N = groundSegments, CS = Math.min(64, N), n = Math.ceil(N / CS);
+        this.seg = N; this.chunkSeg = CS; this.posAttr = groundGeo.attributes.position; this.posVersion = -1;
+        for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+            const c0 = i * CS, r0 = j * CS, c1 = Math.min(N, c0 + CS), r1 = Math.min(N, r0 + CS);
+            const ch = { c0, r0, c1, r1, lods: [], level: -1, mesh: null, sphere: new THREE.Sphere() };
+            const mesh = new THREE.Mesh(this.geometryFor(ch, 0), groundMat);
+            mesh.name = 'TerrainChunk'; mesh.receiveShadow = true; mesh.castShadow = ground.castShadow;
+            mesh.raycast = () => {}; // raycast lewat ground (heightfield cepat)
+            mesh.matrixAutoUpdate = false;
+            ch.mesh = mesh; ch.level = 0;
+            this.group.add(mesh); this.chunks.push(ch);
+        }
+        this.updateBounds();
+    },
+
+    // Index petak dengan langkah 2^level; sel yang menyentuh tepi petak dikipas dari pusatnya ke semua verteks halus di tepi
+    indexFor(ch, level) {
+        const W = groundSegments + 1, s = Math.min(1 << level, ch.c1 - ch.c0, ch.r1 - ch.r0), out = [];
+        const v = (r, c) => r * W + c;
+        // Sisa petak yang tidak habis dibagi langkah dipecah halus; sel kasar di sebelahnya ikut dijahit halus
+        const fullC1 = ch.c0 + Math.floor((ch.c1 - ch.c0) / s) * s, fullR1 = ch.r0 + Math.floor((ch.r1 - ch.r0) / s) * s;
+        for (let r = ch.r0; r < ch.r1; r += s) for (let c = ch.c0; c < ch.c1; c += s) {
+            const rs = Math.min(s, ch.r1 - r), cs = Math.min(s, ch.c1 - c);
+            const top = r === ch.r0, bottom = r + rs === ch.r1 || r + s === fullR1, left = c === ch.c0, right = c + cs === ch.c1 || c + s === fullC1;
+            if (s === 1 || rs !== s || cs !== s || !(top || bottom || left || right)) {
+                // sel biasa (atau sisa tepi yang tidak penuh: dipecah halus supaya tetap rapat)
+                if (rs !== s || cs !== s) {
+                    for (let rr = r; rr < r + rs; rr++) for (let cc = c; cc < c + cs; cc++) out.push(v(rr, cc), v(rr + 1, cc), v(rr, cc + 1), v(rr + 1, cc), v(rr + 1, cc + 1), v(rr, cc + 1));
+                } else out.push(v(r, c), v(r + rs, c), v(r, c + cs), v(r + rs, c), v(r + rs, c + cs), v(r, c + cs));
+                continue;
+            }
+            const h = s >> 1, ctr = v(r + h, c + h), ring = [];
+            for (let k = 0; k < s; k += top ? 1 : s) ring.push(v(r, c + k));        // sisi atas, kiri -> kanan
+            for (let k = 0; k < s; k += right ? 1 : s) ring.push(v(r + k, c + s));  // sisi kanan, atas -> bawah
+            for (let k = s; k > 0; k -= bottom ? 1 : s) ring.push(v(r + s, c + k)); // sisi bawah, kanan -> kiri
+            for (let k = s; k > 0; k -= left ? 1 : s) ring.push(v(r + k, c));       // sisi kiri, bawah -> atas
+            for (let k = 0; k < ring.length; k++) out.push(ctr, ring[(k + 1) % ring.length], ring[k]);
+        }
+        return new THREE.BufferAttribute(W * W > 65535 ? new Uint32Array(out) : new Uint16Array(out), 1);
+    },
+
+    geometryFor(ch, level) {
+        let g = ch.lods[level];
+        if (!g) {
+            g = new THREE.BufferGeometry();
+            for (const name of ['position', 'normal', 'color', 'uv']) if (groundGeo.attributes[name]) g.setAttribute(name, groundGeo.attributes[name]);
+            g.setIndex(this.indexFor(ch, level));
+            g.boundingSphere = ch.sphere; // dibagi semua level, diperbarui saat tanah dipahat
+            g.boundingBox = new THREE.Box3();
+            ch.lods[level] = g;
+        }
+        return g;
+    },
+
+    updateBounds() {
+        const pos = groundGeo.attributes.position, arr = pos.array, W = groundSegments + 1;
+        for (const ch of this.chunks) {
+            let y0 = Infinity, y1 = -Infinity;
+            for (let r = ch.r0; r <= ch.r1; r++) for (let c = ch.c0; c <= ch.c1; c++) { const y = arr[(r * W + c) * 3 + 1]; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+            const ax = arr[(ch.r0 * W + ch.c0) * 3], az = arr[(ch.r0 * W + ch.c0) * 3 + 2], bx = arr[(ch.r1 * W + ch.c1) * 3], bz = arr[(ch.r1 * W + ch.c1) * 3 + 2];
+            ch.minY = y0; ch.maxY = y1; ch.x0 = Math.min(ax, bx); ch.x1 = Math.max(ax, bx); ch.z0 = Math.min(az, bz); ch.z1 = Math.max(az, bz);
+            ch.sphere.center.set((ax + bx) / 2, (y0 + y1) / 2, (az + bz) / 2);
+            ch.sphere.radius = Math.hypot(bx - ax, y1 - y0, bz - az) / 2 + 0.5; // +tanah tebal/salju yang dinaikkan shader
+        }
+        this.posVersion = pos.version;
+    },
+
+    // Dipanggil tiap frame sebelum render
+    update(cam) {
+        if (!this.enabled) { ground.visible = true; this.group.visible = false; return; }
+        const pos = groundGeo.attributes.position;
+        if (!this.chunks.length || this.seg !== groundSegments || this.posAttr !== pos) this.build();
+        if (pos.version !== this.posVersion) this.updateBounds();
+        ground.visible = false; this.group.visible = true; // ground tetap ada untuk raycast, tinggi & data
+        // Atribut bisa diganti utuh (ubah warna dasar, muat map): pastikan semua level memakai yang terbaru
+        for (const name of ['normal', 'color', 'uv']) {
+            const a = groundGeo.attributes[name];
+            if (a && this.chunks[0].lods[0].attributes[name] !== a) for (const ch of this.chunks) for (const g of ch.lods) if (g) g.setAttribute(name, a);
+        }
+        const p = cam.position, cell = groundSize / groundSegments;
+        const lite = !!(window.TerraPaint && TerraPaint.lite) || (typeof PANDORA_IS_PHONE !== 'undefined' && PANDORA_IS_PHONE);
+        // Jarak per level dalam meter, mengikuti ukuran sel (sel 0,6 m: penuh sampai ~45 m)
+        const base = Math.max(30, cell * (lite ? 50 : 80));
+        for (const ch of this.chunks) {
+            const dx = Math.max(ch.x0 - p.x, 0, p.x - ch.x1), dz = Math.max(ch.z0 - p.z, 0, p.z - ch.z1), dy = Math.max(ch.minY - p.y, 0, p.y - ch.maxY);
+            const d = Math.hypot(dx, dy, dz);
+            const level = d < base ? 0 : d < base * 2 ? 1 : d < base * 4 ? 2 : 3;
+            if (level !== ch.level) { ch.level = level; ch.mesh.geometry = this.geometryFor(ch, level); }
+            ch.mesh.castShadow = ground.castShadow;
+        }
+    }
+};
+PandoraTerrainChunks.group.name = 'TerrainChunks';
+scene.add(PandoraTerrainChunks.group);
+window.PandoraTerrainChunks = PandoraTerrainChunks;
 
 // Lapisan salju dan tanah tebal: peta ketebalan dari atas (Luminance = tanah, Alpha = salju).
 const COVER_MAP_SIZE = 1024;

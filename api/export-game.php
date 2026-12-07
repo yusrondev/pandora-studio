@@ -265,7 +265,7 @@ function buildGameHtml($html, $gameName, $vaultFile, $vendorScripts, $scripts, $
     }, $styles);
 
     // Berlaku juga di hosting statis yang tidak bisa memasang header sendiri
-    $policy = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'";
+    $policy = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' data: blob: ws: wss:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'";
 
     return "<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"UTF-8\">\n"
         . '<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">' . "\n"
@@ -474,10 +474,10 @@ $gameScripts = [
     'js/character/fox-stats.js', 'js/character/fox-physics.js', 'js/character/fox-spawner.js',
     'js/items/plasma-weapon.js', 'js/items/item-box-manager.js', 'js/items/item-system.js', 'js/character/fox-ai.js',
     'js/character/combat-hud.js', 'js/character/hit-feedback.js', 'js/character/soul-absorb.js', 'js/character/mobile-controls.js', 'js/character/player-spawn.js',
-    'js/character/play-mode.js', 'js/character/backflip.js', 'js/character/dodge.js', 'js/character/barrier.js', 'js/character/ultimate-system.js', 'js/core/render-loop.js', 'js/environment/portal-manager.js', 'js/environment/trigger-manager.js',
-    'js/core/stage-loader.js', 'js/core/game-session.js', 'js/runtime/game-runtime.js'
+    'js/character/play-mode.js', 'js/character/backflip.js', 'js/character/dodge.js', 'js/character/barrier.js', 'js/character/ultimate-system.js', 'js/core/shader-warmup.js', 'js/core/render-loop.js', 'js/environment/portal-manager.js', 'js/environment/trigger-manager.js',
+    'js/core/stage-loader.js', 'js/core/game-session.js', 'js/multiplayer/net-client.js', 'js/multiplayer/remote-players.js', 'js/multiplayer/map-preview.js', 'js/multiplayer/lobby.js', 'js/runtime/game-runtime.js'
 ];
-$gameStyles = ['css/base.css', 'css/icons.css', 'css/play-hud.css', 'css/items.css', 'css/cinematic-fx.css', 'css/settings-panel.css', 'css/mobile-controls.css', 'css/game-session.css', 'css/game-runtime.css'];
+$gameStyles = ['css/base.css', 'css/icons.css', 'css/play-hud.css', 'css/items.css', 'css/cinematic-fx.css', 'css/settings-panel.css', 'css/mobile-controls.css', 'css/game-session.css', 'css/multiplayer.css', 'css/game-runtime.css'];
 $vendorScripts = ['three.min.js', 'OrbitControls.js', 'fflate.min.js', 'FBXLoader.js', 'SkeletonUtils.js', 'gsap.min.js'];
 if ($hasAttachments) {
     array_splice($vendorScripts, 2, 0, ['GLTFLoader.js', 'KTX2Loader.js', 'DRACOLoader.js', 'meshopt_decoder.js', 'meshopt_simplifier.js']);
@@ -497,6 +497,8 @@ if ($hasAttachments) {
 }
 copyTree($root . '/runtime/fonts', $dest . '/runtime/fonts');
 copyTree($root . '/runtime/deploy', $dest . '/deploy');
+// Relay multiplayer dijalankan install-vps.sh sebagai layanan, atau manual: node deploy/multiplayer-server.js
+copy($root . '/runtime/multiplayer/server.js', $dest . '/deploy/multiplayer-server.js');
 copy($root . '/runtime/deploy/Deploy-ke-VPS.bat', $dest . '/Deploy-ke-VPS.bat');
 copy($root . '/runtime/launcher/Play.bat', $dest . '/Play.bat');
 copy($root . '/runtime/launcher/play-server.ps1', $dest . '/play-server.ps1');
@@ -576,7 +578,9 @@ file_put_contents($dest . '/README.txt', str_replace("\n", "\r\n", <<<TXT
 
 MAIN DI KOMPUTER INI
   Windows    : klik dua kali Play.bat
-  macOS/Linux: jalankan ./play.sh (butuh python3)
+  macOS/Linux: jalankan ./play.sh
+  Dengan Node.js (nodejs.org) terpasang, launcher juga menjalankan relay multiplayer.
+  Tanpa Node.js game tetap jalan, tetapi "Main Online" tidak tersedia.
 
 KREDIT ASET
   Model batu: "Free Pack - Rocks Stylized" oleh PolyOne Studio (sketchfab.com/polyone), CC-BY-4.0.
@@ -596,10 +600,16 @@ DEPLOY KE VPS (Ubuntu/Debian)
 
   Hosting statis lain: unggah seluruh isi folder ini.
 
-BERBAGI LEWAT TUNNEL
-  Jalankan Play.bat, lalu di terminal lain (port tertulis di jendela Play.bat):
-    ngrok http 8765
-    cloudflared tunnel --url http://localhost:8765
+MAIN ONLINE LEWAT TUNNEL (satu tunnel cukup)
+  1. Jalankan Play.bat (butuh Node.js). Game dan relay multiplayer berjalan di satu port.
+  2. Di terminal lain (port tertulis di jendela Play.bat):
+       cloudflared tunnel --url http://localhost:8765
+     atau
+       ngrok http 8765
+  3. Bagikan alamat https dari tunnel. Teman cukup membukanya di browser, tekan
+     "Main Online", lalu masuk room dengan kode dari host.
+  Hanya komputer host yang butuh Node.js dan tunnel. Folder deploy/ dan file launcher
+  tidak dikirim lewat tunnel.
 
 TXT
 ));

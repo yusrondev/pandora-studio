@@ -1451,11 +1451,14 @@ function updateWolfPhysics(dt, elapsed) {
     // Karakter pemain dan AI enemy saling menolak secara presisi (solid)
     // ========================================================
     if (Array.isArray(window.spawnedFoxesList) && window.spawnedFoxesList.length > 0) {
-        const minPlayerEnemyDist = 0.85; // Jarak radius silinder tabrakan tubuh (memungkinkan pukulan rapat mengenai lawan)
+        // Jarak silinder tabrakan tubuh (memungkinkan pukulan rapat mengenai lawan): 0.425 m per karakter
+        // berukuran standar, dikali skala tubuh masing-masing (skala hero x skala instance)
+        const playerBodyR = 0.425 * (foxScale / 1.85);
         const pPos = foxRoot.position;
         for (let i = 0; i < window.spawnedFoxesList.length; i++) {
             const enemy = window.spawnedFoxesList[i];
             if (!enemy || !enemy.root || !enemy.root.visible) continue;
+            const minPlayerEnemyDist = playerBodyR + 0.425 * ((enemy.root.scale.x || 1.85) / 1.85);
             const ePos = enemy.root.position;
             const dx = pPos.x - ePos.x;
             const dz = pPos.z - ePos.z;
@@ -2063,7 +2066,8 @@ function updateWolfPhysics(dt, elapsed) {
     }
     if (combatWeight > 0 && _combatCamRef && _combatCamRef.root) {
         const distToEnemy = foxRoot.position.distanceTo(_combatCamRef.root.position);
-        const combatFramingDist = THREE.MathUtils.clamp(distToEnemy * 0.5 + 4.6, 5.4, COMBAT_CAM_MAX_DIST);
+        // Hero yang diperbesar butuh kamera lebih mundur agar tubuhnya tetap terbingkai
+        const combatFramingDist = THREE.MathUtils.clamp(distToEnemy * 0.5 + 4.6, 5.4, COMBAT_CAM_MAX_DIST) * Math.max(1, foxScale / 1.85);
         effectiveTargetDist = THREE.MathUtils.lerp(effectiveTargetDist, Math.max(effectiveTargetDist, combatFramingDist), combatWeight);
     }
 

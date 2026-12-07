@@ -1,17 +1,10 @@
 {
-    "name": "Pandora Games",
-    "startStageId": "sweethome",
+    "name": "Pandora Game",
+    "startStageId": "terania",
     "stageOrder": [
-        "garden",
-        "noxis",
-        "padang-rumput",
-        "lembah-suram",
-        "stage-5",
-        "taron",
-        "sweethome",
-        "blank",
-        "kota-metropolis",
-        "kuil-awan-senja"
+        "terania",
+        "the-engine",
+        "fisher"
     ],
     "allowedDomains": ""
 }

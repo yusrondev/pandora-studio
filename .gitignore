@@ -1,2 +1,5 @@
 # Cache ringkasan map (dibuat otomatis oleh api/maps.php)
 maps/.index/
+
+# Klip animasi Studio hasil panggang (api/clip.php)
+.cache/

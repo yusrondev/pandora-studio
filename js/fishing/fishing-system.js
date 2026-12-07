@@ -643,7 +643,7 @@ const PandoraFishing = {
             this.sound('plop', 1);
         } else {
             this.sound('thud', 1);
-            this.toast('Kail jatuh di darat', 'Arahkan kamera ke air lalu lempar lagi');
+            this.toast('Kail jatuh di darat', 'Arahkan kamera ke air lalu lempar lagi', 'warn');
         }
         const tip = this.rod.tip.getWorldPosition(_fv1);
         this.mainLen = tip.distanceTo(this.pointVec(FISH_BOB, _fv2)) * 1.04;
@@ -796,9 +796,9 @@ const PandoraFishing = {
         this.releaseNibbleFish(true);
         if (Math.random() < 0.45) {
             this.baitStolen = true;
-            this.toast('Umpan dicuri', 'Gulung (O) untuk memasang umpan baru');
+            this.toast('Umpan dicuri', 'Gulung [O] untuk memasang umpan baru', 'bad');
         } else {
-            this.toast('Ikan melepas umpan', 'Sentak (O) tepat saat pelampung tenggelam');
+            this.toast('Ikan melepas umpan', 'Sentak [O] tepat saat pelampung tenggelam', 'warn');
         }
         this.nextCheck = 3;
     },
@@ -815,7 +815,7 @@ const PandoraFishing = {
             // sentakan terlalu cepat / tidak ada ikan: pelampung tertarik mendekat, ikan kaget
             if (this.nibbleFish) {
                 this.releaseNibbleFish(true);
-                this.toast('Terlalu cepat', 'Tunggu pelampung benar-benar tenggelam');
+                this.toast('Terlalu cepat', 'Tunggu pelampung benar-benar tenggelam', 'warn');
             }
             if (this.onWater) {
                 const root = wolfCharacter.root.position;
@@ -1034,7 +1034,7 @@ const PandoraFishing = {
 
     // senar terlalu lama kendor: ikan lepas, kail kosong tertinggal di air
     fishThrowsHook() {
-        this.toast('Ikan lepas!', 'Senar kendor · terus ketuk O saat ikan diam');
+        this.toast('Ikan lepas', 'Senar kendor · terus ketuk [O] saat ikan diam', 'bad');
         if (navigator.vibrate) navigator.vibrate(40);
         const fish = this.fish;
         this.releaseFightFish();
@@ -1051,7 +1051,7 @@ const PandoraFishing = {
 
     snapLine() {
         this.sound('snap', 1);
-        this.toast('Senar putus!', 'Jangan ketuk saat ikan menarik');
+        this.toast('Senar putus', 'Jangan ketuk saat ikan menarik', 'bad');
         if (navigator.vibrate) navigator.vibrate([60, 40, 60]);
         this.releaseFightFish();
         this.snapped = true;
@@ -1147,7 +1147,7 @@ const PandoraFishing = {
             this.setState('held');
             if (this.baitStolen) {
                 this.baitStolen = false;
-                this.toast('Umpan baru terpasang', FISHING_TACKLE_TYPES[this.tackleId].name);
+                this.toast('Umpan baru terpasang', FISHING_TACKLE_TYPES[this.tackleId].name, 'good');
             }
         }
     },
@@ -1156,7 +1156,7 @@ const PandoraFishing = {
         this.snapped = false;
         this.resetLine(true);
         this.bobber.visible = this.hook.group.visible = this.sinker.visible = true;
-        this.toast('Kail baru terpasang', FISHING_TACKLE_TYPES[this.tackleId].name);
+        this.toast('Kail baru terpasang', FISHING_TACKLE_TYPES[this.tackleId].name, 'good');
     },
 
     // Keluar paksa (ganti joran, kena pukul): ikan yang sedang dimainkan dilepas
@@ -2036,7 +2036,7 @@ const PandoraFishing = {
                 <div class="fh-card-stats"><div><em>Panjang</em><b class="fh-len"></b></div><div><em>Berat</em><b class="fh-kg"></b></div><div><em>Kelangkaan</em><b class="fh-rar"></b></div></div>
                 <div class="fh-card-foot"></div>
             </div>
-            <div class="fh-toast"><b></b><span></span></div>
+            <div class="fh-toast"><i class="ft-line"></i><div class="ft-row"><span class="ft-ico"><svg viewBox="0 0 24 24"><path class="ft-g-bad" d="M7 7l10 10M17 7L7 17"/><path class="ft-g-warn" d="M12 5v9M12 18.2v.6"/><path class="ft-g-good" d="M6 12.5l4 4 8-9"/></svg></span><b></b></div><span class="ft-sub"></span><i class="ft-line"></i></div>
             <div class="fh-creel"><svg viewBox="0 0 24 24"><path d="M3 12c3-5 9-6 13-2l4-3-1 5 1 5-4-3c-4 4-10 3-13-2z" fill="currentColor"/></svg><span>0</span><kbd>I</kbd></div>`;
         document.body.appendChild(root);
         // lapisan bokeh kamera tangkapan (di luar #fishing-hud supaya tidak ikut disembunyikan)
@@ -2053,7 +2053,7 @@ const PandoraFishing = {
             gauge: q('.ff-gauge'), gFill: q('.ff-fill'), needle: q('.ff-needle'), cue: q('.ff-cue'), cueTxt: q('.ff-txt'), pct: q('.ff-pct b'),
             steerL: q('.ff-steer.l'), steerR: q('.ff-steer.r'),
             card: q('.fh-card'), cardName: q('.fh-card-name'), cardLen: q('.fh-len'), cardKg: q('.fh-kg'), cardRar: q('.fh-rar'), cardFoot: q('.fh-card-foot'),
-            toast: q('.fh-toast'), toastTitle: q('.fh-toast b'), toastText: q('.fh-toast span'),
+            toast: q('.fh-toast'), toastTitle: q('.fh-toast b'), toastText: q('.fh-toast .ft-sub'),
             creel: q('.fh-creel'), creelCount: q('.fh-creel span'),
             bokeh
         };
@@ -2215,12 +2215,28 @@ const PandoraFishing = {
         }
     },
 
-    toast(title, text) {
+    // Banner pesan bergaya game. tone: 'bad' (gagal), 'warn' (peringatan), 'good' (berhasil).
+    // Token [O] di teks menjadi chip tombol: Q di keyboard, lingkaran di layar sentuh.
+    toast(title, text, tone = 'warn') {
         const hud = this.buildHud();
         hud.toastTitle.textContent = title;
-        hud.toastText.textContent = text || '';
+        const sub = hud.toastText;
+        sub.textContent = '';
+        const touch = window.matchMedia && matchMedia('(pointer: coarse)').matches;
+        String(text || '').split('[O]').forEach((part, i) => {
+            if (i > 0) {
+                const k = document.createElement('kbd');
+                k.className = touch ? 'ft-o' : '';
+                k.textContent = touch ? '' : 'Q';
+                sub.appendChild(k);
+            }
+            if (part) sub.appendChild(document.createTextNode(part));
+        });
+        // ulangi animasi masuk walau banner sebelumnya masih tampil
+        hud.toast.className = 'fh-toast t-' + tone;
+        void hud.toast.offsetWidth;
         hud.toast.classList.add('visible');
-        this.toastT = 2.6;
+        this.toastT = 2.8;
     },
 
     // lencana tas di pojok kanan atas: jumlah isi tas, terlihat selama memegang joran atau tas berisi

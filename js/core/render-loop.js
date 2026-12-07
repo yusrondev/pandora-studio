@@ -41,6 +41,7 @@ const vsyncSamples = [];
 let vsyncMs = 1000 / 60;
 let lastVsyncTime = 0;
 let vsyncsSinceRender = 0;
+let vsyncFrameBudget = 0;       // Jatah frame pecahan untuk batas FPS yang bukan pembagi refresh layar (mis. 45 di 60Hz)
 const lastValidCameraPosition = new THREE.Vector3(0, 16, 32);
 let frameCounter = 0;
 
@@ -301,8 +302,17 @@ function animate(rafTs) {
         // jeda bergantian panjang-pendek (terlihat patah-patah) bila refresh rate bukan kelipatan batas,
         // misalnya batas 60 di monitor 144Hz menjadi 72 FPS yang merata.
         const vsyncsPerFrame = Math.max(1, Math.floor(1000 / frameLimit / vsyncMs + 0.1));
-        vsyncsSinceRender++;
-        if (vsyncsSinceRender < vsyncsPerFrame) return;
+        const refreshHz = 1000 / Math.max(1, vsyncMs);
+        if (refreshHz / vsyncsPerFrame > frameLimit * 1.25) {
+            // Pembagian bulat melampaui batas terlalu jauh (mis. 45 di layar 60Hz jadi 60, di 120Hz jadi 60):
+            // frame dijatah pecahan per refresh (45/60 = 3 dari 4 refresh) supaya rata-ratanya tepat di batas.
+            vsyncFrameBudget = Math.min(1.5, vsyncFrameBudget + frameLimit / refreshHz);
+            if (vsyncFrameBudget < 1) return;
+            vsyncFrameBudget -= 1;
+        } else {
+            vsyncsSinceRender++;
+            if (vsyncsSinceRender < vsyncsPerFrame) return;
+        }
     }
     vsyncsSinceRender = 0;
     frameCounter++;

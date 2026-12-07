@@ -389,6 +389,7 @@ const PandoraFishing = {
         this.updateCrank(dt);
         this.solveBody(dt, w);
         this.simulateLine(dt);
+        this.straightenFightLine(dt);
         this.updateFish(dt);
         this.renderRig();
         this.updateCatchCam(realDt);
@@ -480,14 +481,14 @@ const PandoraFishing = {
         } else if (s === 'fight') {
             this.setPose('fight', 5);
             this.stepFight(dt);
-            // senar utama mengikuti jarak ujung joran -> ikan: makin digulung makin pendek, tegang saat ditarik,
-            // sedikit melengkung saat kendor
+            // senar utama mengikuti jarak ujung joran -> ikan: makin digulung makin pendek dan selalu tegang
+            // (kelonggaran sangat kecil hanya saat tegangan rendah); bentuknya diluruskan di straightenFightLine
             if (this.fish) {
                 const tip = this.rod.tip.getWorldPosition(_fv1);
                 const mouth = this.fishMouth(this.fish, _fv2);
                 const rod = FISHING_ROD_TYPES[this.rodId];
                 const tn = THREE.MathUtils.clamp(this.tension / (0.95 * rod.strength + 0.12), 0, 1);
-                const want = Math.max(0.3, tip.distanceTo(mouth) - FISH_LEADER_LEN * 0.92) * (1.0 + (1 - tn) * 0.045);
+                const want = Math.max(0.3, tip.distanceTo(mouth) - FISH_LEADER_LEN * 0.92) * (1.0 + (1 - tn) * 0.008);
                 this.mainLen += (want - this.mainLen) * Math.min(1, dt * (want < this.mainLen ? 7 : 3));
             }
         } else if (s === 'land') {
@@ -1938,6 +1939,61 @@ const PandoraFishing = {
                 if (info.depth > 0 && p[ix + 1] < info.level - FISH_BOBBER_EYE) p[ix + 1] += (info.level - FISH_BOBBER_EYE - p[ix + 1]) * 0.25;
             }
         }
+    },
+
+    // Saat bertarung senar tertarik ikan: titik-titik verlet (yang melendut karena gravitasi) ditarik ke
+    // garis lurus ujung joran -> pelampung -> mulut ikan. Lendutan kecil hanya tersisa saat tegangan rendah,
+    // dan senar bergetar halus saat ikan menarik kuat.
+    straightenFightLine(dt) {
+        const fish = this.fish;
+        if (!fish || this.state !== 'fight' || this.snapped || !this.pts) {
+            this.lineTautK = 0;
+            return;
+        }
+        const rod = FISHING_ROD_TYPES[this.rodId];
+        const tn = THREE.MathUtils.clamp(this.tension / (0.95 * rod.strength + 0.12), 0, 1);
+        // masuk ke kondisi tegang cepat (sentakan pertama), tidak langsung kaku
+        this.lineTautK = Math.min(1, (this.lineTautK || 0) + dt * 5);
+        const k = this.lineTautK * (0.82 + 0.18 * Math.min(1, tn * 1.6));
+        const p = this.pts, q = this.prev;
+        const t = performance.now() * 0.001;
+        const hum = Math.max(0, tn - 0.55) * 0.016;     // getaran senar saat tegangan tinggi
+        const tip = _fv1.set(p[0], p[1], p[2]);
+        const straighten = (i0, i1, sagMax) => {
+            const ax = p[i0 * 3], ay = p[i0 * 3 + 1], az = p[i0 * 3 + 2];
+            const bx = p[i1 * 3], by = p[i1 * 3 + 1], bz = p[i1 * 3 + 2];
+            const len = Math.hypot(bx - ax, by - ay, bz - az);
+            const sag = sagMax * len;
+            for (let i = i0 + 1; i < i1; i++) {
+                const u = (i - i0) / (i1 - i0);
+                const bell = 4 * u * (1 - u);
+                const ix = i * 3;
+                const tx = ax + (bx - ax) * u;
+                const ty = ay + (by - ay) * u - sag * bell + Math.sin(t * 47 + i * 1.7) * hum * bell;
+                const tz = az + (bz - az) * u;
+                p[ix] += (tx - p[ix]) * k;
+                p[ix + 1] += (ty - p[ix + 1]) * k;
+                p[ix + 2] += (tz - p[ix + 2]) * k;
+                // kecepatan verlet ikut diredam supaya tidak memantul kembali ke lendutan
+                q[ix] += (p[ix] - q[ix]) * k;
+                q[ix + 1] += (p[ix + 1] - q[ix + 1]) * k;
+                q[ix + 2] += (p[ix + 2] - q[ix + 2]) * k;
+            }
+        };
+        // pelampung terseret di garis lurus joran -> ikan, tetap di permukaan bila ada air
+        const mouth = this.fishMouth(fish, _fv2);
+        const bi = FISH_BOB * 3;
+        const along = Math.min(0.97, Math.max(0.5, this.mainLen / Math.max(0.01, this.mainLen + FISH_LEADER_LEN)));
+        const bx = tip.x + (mouth.x - tip.x) * along, bz = tip.z + (mouth.z - tip.z) * along;
+        let by = tip.y + (mouth.y - tip.y) * along;
+        const info = this.waterInfo(bx, bz);
+        if (info.depth > 0) by = Math.max(by, info.level - FISH_BOBBER_EYE - 0.02);
+        p[bi] += (bx - p[bi]) * k * 0.6;
+        p[bi + 1] += (by - p[bi + 1]) * k * 0.6;
+        p[bi + 2] += (bz - p[bi + 2]) * k * 0.6;
+        const slack = (1 - tn) * 0.012;                    // maksimal ~1,2% panjang saat kendor
+        straighten(0, FISH_BOB, slack);
+        straighten(FISH_BOB, FISH_HOOK, slack * 0.5);
     },
 
     isUnderwater(x, y, z) {

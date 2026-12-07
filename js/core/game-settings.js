@@ -44,7 +44,7 @@ const AUTO_FAILED_RAISE_MS = 20000;   // Turun lagi secepat ini setelah naik ber
 const AUTO_CEILING_MS = 24 * 3600 * 1000;
 const AUTO_WEAK_FPS = 30;              // Tingkat terendah pun tidak sanggup 60: stabil 30 FPS lebih nyaman dan tidak sepanas itu
 const AUTO_FRAME_GAP_MS = 400;        // Jeda sepanjang ini berarti loading atau tab tersembunyi, bukan beban render
-const FPS_LIMIT_OPTIONS = [30, 60, 90, 120, 144, 0]; // 0 = tanpa batas
+const FPS_LIMIT_OPTIONS = [30, 45, 60, 90, 120, 144, 0]; // 0 = tanpa batas
 const EDITOR_FPS_OPTIONS = [30, 60];
 
 const PandoraSettings = {

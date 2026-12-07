@@ -2202,6 +2202,9 @@ const PandoraFishing = {
         const fighting = this.state === 'fight' && this.fish;
         for (const el of [hud.boss, hud.gauge, hud.vig]) el.classList.toggle('visible', !!fighting);
         if (!fighting) {
+            // kelas nada (danger/slack) ikut dilepas: animasi kedipnya mengubah opacity dan akan menimpa
+            // opacity 0 milik elemen yang disembunyikan (pulse merah tertinggal setelah senar putus)
+            if (hud.vig.className !== 'ff-vig') hud.vig.className = 'ff-vig';
             hud.steerL.classList.remove('visible'); hud.steerR.classList.remove('visible');
             hud.fightFish = null;
         } else {

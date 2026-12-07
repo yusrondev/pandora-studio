@@ -619,8 +619,8 @@ body.gear-wheel-open #fishing-hud > :not(.fh-card) { display: none; }
 /* vignette tepi layar */
 .ff-vig { inset: 0; pointer-events: none; transition: opacity 0.25s, box-shadow 0.25s; }
 .ff-vig.visible { opacity: 1; }
-.ff-vig.danger { box-shadow: inset 0 0 90px 18px rgba(200, 30, 10, 0.55); animation: ff-blink 0.22s ease-in-out infinite alternate; }
-.ff-vig.slack { box-shadow: inset 0 0 70px 10px rgba(255, 170, 70, 0.28); }
+.ff-vig.visible.danger { box-shadow: inset 0 0 90px 18px rgba(200, 30, 10, 0.55); animation: ff-blink 0.22s ease-in-out infinite alternate; }
+.ff-vig.visible.slack { box-shadow: inset 0 0 70px 10px rgba(255, 170, 70, 0.28); }
 
 @media (max-height: 460px) {
     .ff-gauge { width: 176px; bottom: max(8px, calc(env(safe-area-inset-bottom) + 4px)); }

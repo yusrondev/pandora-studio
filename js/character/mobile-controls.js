@@ -228,6 +228,7 @@ function initMobileControls() {
             if (now - lastPunchTap < 70) return;
             lastPunchTap = now;
 
+            if (window.PandoraFishingBusy) return; // sedang memancing: tangan memegang joran
             btnPunch.classList.add('active');
             setTimeout(() => { btnPunch.classList.remove('active'); }, 140);
             // Tanpa tombol tembak terpisah: selama senjata dipegang, tombol kotak menembak
@@ -268,12 +269,18 @@ function initMobileControls() {
     }
 
     // 5B. TOMBOL O: DODGE (guling ke arah analog, netral = ke depan). Setara tombol Q di keyboard.
+    // Saat joran dipegang, O dipakai memancing: tekan = lempar (tahan untuk tenaga), sentak, atau gulung.
     if (btnShield) {
         let lastDodgeTouchTime = 0;
         const pressDodge = () => {
             btnShield.classList.add('active');
             setTimeout(() => { btnShield.classList.remove('active'); }, 180);
+            if (window.PandoraFishing && PandoraFishing.onCircleDown()) return;
+            if (window.PandoraPadMoves && PandoraPadMoves.request('circle')) return;
             if (window.PandoraDodge) PandoraDodge.request();
+        };
+        const releaseCircle = () => {
+            if (window.PandoraFishing) PandoraFishing.onCircleUp();
         };
         btnShield.addEventListener('touchstart', (e) => {
             e.preventDefault();
@@ -283,16 +290,20 @@ function initMobileControls() {
             if (navigator.vibrate) navigator.vibrate(20);
         }, { passive: false });
 
-        btnShield.addEventListener('touchend', (e) => {
+        const endTouch = (e) => {
             e.preventDefault();
             e.stopPropagation();
-        }, { passive: false });
+            releaseCircle();
+        };
+        btnShield.addEventListener('touchend', endTouch, { passive: false });
+        btnShield.addEventListener('touchcancel', endTouch, { passive: false });
 
         btnShield.addEventListener('click', (e) => {
             e.preventDefault();
             const now = (typeof performance !== 'undefined') ? performance.now() : Date.now();
             if (now - lastDodgeTouchTime < 450) return; // Sudah diproses oleh touchstart
             pressDodge();
+            releaseCircle();
         });
     }
 }

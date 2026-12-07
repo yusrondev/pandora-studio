@@ -91,7 +91,7 @@ const PandoraBackflip = {
         if (this.active || !this.clip || !boss || !boss.root || !grounded) return false;
         // Backflip sebelumnya yang masih memudar boleh langsung diulang, supaya tidak ada celah untuk berbalik
         const otherPose = character.castAction && character.castAction !== character.actions.backflip;
-        if (!character.mixer || otherPose || window.PandoraUltimateCasting) return false;
+        if (!character.mixer || otherPose || window.PandoraUltimateCasting || window.PandoraFishingBusy) return false;
         return !(character.isKicking || character.isPunching || character.isTakingHit || character.isBlocking || character.isJumping);
     },
 

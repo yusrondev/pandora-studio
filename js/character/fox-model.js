@@ -2401,8 +2401,11 @@ function createWolfCharacterModel(speciesKey = 'red') {
                 (typeof mobileJoystickTurn !== 'undefined' && Math.abs(mobileJoystickTurn) > 0.05)
             );
 
-            // Pemain dianggap bergerak jika ada kecepatan fisik, ada putaran sudut, atau ada input aktif
-            const isMoving = absSpeed > 0.01 || absTurn > 0.01 || isKeyActive || isAnalogActive;
+            // Pemain dianggap bergerak jika ada kecepatan fisik, ada putaran sudut, atau ada input aktif.
+            // Saat memancing (ancang-ancang, melempar, menunggu, menarik ikan) gerak dikunci: tombol arah yang masih
+            // ditahan tidak boleh membuat kaki tetap melangkah, kaki langsung diam.
+            const inputLocked = typeof window !== 'undefined' && this === window.wolfCharacter && !!(window.PandoraFishingBusy || window.PandoraUltimateCasting);
+            const isMoving = absSpeed > 0.01 || absTurn > 0.01 || (!inputLocked && (isKeyActive || isAnalogActive));
 
             // Safety guard: pastikan flag anti-spam flying tidak pernah tersangkut jika aksi utamanya sudah mati
             if (!this.isPunching && this.isFlyingPunch) {
@@ -2951,7 +2954,7 @@ function createWolfCharacterModel(speciesKey = 'red') {
                 }
             }
 
-            const blendSpeed = this.isTakingHit ? 35.0 : (this.isBlocking ? 28.0 : ((this.isKicking || this.isPunching) ? 28.0 : (isMoving ? 18.0 : (isGrounded ? 12.0 : 16.0))));
+            const blendSpeed = this.isTakingHit ? 35.0 : (this.isBlocking ? 28.0 : ((this.isKicking || this.isPunching) ? 28.0 : (isMoving ? 18.0 : (inputLocked ? 22.0 : (isGrounded ? 12.0 : 16.0)))));
             // Landing yang terpotong (hit, mati, dsb.) tidak boleh tertinggal ter-blend
             if (!(this.isJumping && this.activeJumpKey === 'landing')) this.targetWeights.landing = 0.0;
             for (const key of ['idle', 'idle2', 'idle3', 'walk', 'backward', 'run', 'jump', 'jumpRun', 'jumpNormal', 'landing', 'kick1', 'kick2', 'kick3', 'flyingKick', 'punch1', 'punch2', 'punch3', 'flyingPunch', 'hit1', 'hit2', 'block']) {

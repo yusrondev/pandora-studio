@@ -1,6 +1,6 @@
 {
     "success": true,
-    "updatedAt": "2026-12-06T17:26:18+00:00",
+    "updatedAt": "2026-12-07T09:14:44+00:00",
     "general": {
         "basePath": "hero\/general\/",
         "files": [
@@ -127,16 +127,23 @@
             "yOffset": 0.05,
             "scale": 0.012,
             "files": [
+                "circle.fbx",
                 "idle.fbx",
                 "idle2.fbx",
-                "idle3.fbx"
+                "idle3.fbx",
+                "square.fbx",
+                "triangle.fbx"
             ],
             "slots": {
                 "idle": "idle.fbx",
                 "idle2": "idle2.fbx",
                 "idle3": "idle3.fbx"
             },
-            "extraClips": []
+            "extraClips": {
+                "circle": "circle.fbx",
+                "square": "square.fbx",
+                "triangle": "triangle.fbx"
+            }
         },
         {
             "id": "foxtree",

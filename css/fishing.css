@@ -1,0 +1,827 @@
+/* =========================================================
+   Memancing: roda pilihan L1 dan HUD memancing
+   Palet peta Fisher: kabut biru kelabu (#9fb4c4), cahaya lampu kuning hangat (#ffb561),
+   krem kertas (#efe6d2), arang hangat, gabus (#a98b62) dan merah bata kemeja (#c4472c)
+   ========================================================= */
+:root {
+    --fish-cream: #efe6d2;
+    --fish-amber: #ffb561;
+    --fish-amber-deep: #e0913f;
+    --fish-slate: #9fb4c4;
+    --fish-cork: #a98b62;
+    --fish-brick: #c4472c;
+    --fish-moss: #7d8f5e;
+    --fish-char: rgba(24, 24, 21, 0.82);
+    --fish-char-solid: #1c1c19;
+}
+
+/* ---------- Gaya dasar UI game (roda L1 & tas) ----------
+   Panel gelap padat bersudut potong, garis tipis, huruf condensed kapital, tombol sebagai "tuts". */
+:root {
+    --ui-cond: 'DIN Condensed', 'Bahnschrift SemiCondensed', 'Bahnschrift', 'Roboto Condensed', 'Arial Narrow', sans-serif-condensed, sans-serif;
+    --ui-panel: rgba(17, 18, 17, 0.94);
+    --ui-panel-2: rgba(29, 30, 27, 0.96);
+    --ui-line: rgba(239, 230, 210, 0.13);
+    --ui-dim: rgba(239, 230, 210, 0.55);
+    --ui-cut: 10px;
+    --r-umum: #a9ad9f;
+    --r-sedang: #7fb069;
+    --r-jarang: #5ea3d6;
+    --r-langka: #b383e0;
+    --r-epik: #f08a3c;
+    --r-legendaris: #f5c542;
+}
+#gear-wheel kbd, #fish-bag kbd, .fh-creel kbd {
+    display: inline-block;
+    min-width: 17px;
+    padding: 2px 4px 1px;
+    margin-right: 3px;
+    border: 1px solid rgba(239, 230, 210, 0.45);
+    border-bottom-width: 2px;
+    border-radius: 2px;
+    background: rgba(239, 230, 210, 0.08);
+    color: var(--fish-cream);
+    font: 700 11px/1 var(--ui-cond);
+    text-align: center;
+    letter-spacing: 0.04em;
+}
+
+/* ---------- Roda pilihan ---------- */
+#gear-wheel {
+    position: fixed;
+    inset: 0;
+    z-index: 10001;
+    display: none;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-tap-highlight-color: transparent;
+    touch-action: none;
+    --gw: 520px;
+}
+#gear-wheel.open { display: flex; animation: gw-fade 0.12s ease-out; }
+@keyframes gw-fade { from { opacity: 0; } to { opacity: 1; } }
+
+.gw-backdrop {
+    position: absolute;
+    inset: 0;
+    background: radial-gradient(ellipse at center, rgba(10, 12, 13, 0.35) 0%, rgba(6, 7, 8, 0.72) 60%, rgba(4, 4, 5, 0.88) 100%);
+}
+
+.gw-stage { position: relative; display: flex; flex-direction: column; align-items: center; gap: 10px; }
+#gear-wheel.gw-wide .gw-stage { flex-direction: row; gap: 22px; }
+
+.gw-wrap {
+    position: relative;
+    width: var(--gw);
+    height: var(--gw);
+    flex: none;
+    animation: gw-pop 0.14s ease-out;
+}
+@keyframes gw-pop { from { transform: scale(0.94); } to { transform: none; } }
+.gw-svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.gw-ring { fill: none; stroke: rgba(239, 230, 210, 0.1); stroke-width: 1; }
+
+.gw-wedge { cursor: pointer; color: rgba(239, 230, 210, 0.72); }
+.gw-shape { fill: rgba(14, 15, 14, 0.86); stroke: rgba(0, 0, 0, 0.6); stroke-width: 1; }
+.gw-rim { fill: rgba(239, 230, 210, 0.07); }
+.gw-ico { opacity: 0.85; }
+.gw-lab {
+    fill: currentColor;
+    font: 700 17px var(--ui-cond);
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    text-anchor: middle;
+    pointer-events: none;
+}
+.gw-eq { fill: var(--fish-amber); opacity: 0; }
+.gw-wedge.equipped .gw-eq { opacity: 1; }
+.gw-wedge.equipped { color: var(--fish-cream); }
+
+.gw-wedge.hover { color: #fff; }
+.gw-wedge.hover .gw-shape { fill: rgba(40, 33, 24, 0.94); }
+.gw-wedge.hover .gw-shape + .gw-rim { fill: var(--fish-amber); }
+.gw-wedge.hover .gw-ico { opacity: 1; }
+.gw-wedge.hover .gw-shape { stroke: rgba(255, 181, 97, 0.5); }
+.gw-wedge.hover .gw-lab { fill: var(--fish-amber); }
+
+/* Tengah: nama singkat & keterangan kecil */
+.gw-center {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: calc(var(--gw) * 0.38);
+    height: calc(var(--gw) * 0.38);
+    transform: translate(-50%, -50%);
+    border-radius: 50%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    text-align: center;
+    color: var(--fish-cream);
+    background: rgba(10, 11, 10, 0.92);
+    box-shadow: inset 0 0 0 1px rgba(239, 230, 210, 0.12);
+}
+.gw-kicker {
+    font: 700 calc(var(--gw) * 0.024) var(--ui-cond);
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: var(--ui-dim);
+}
+.gw-name {
+    max-width: 86%;
+    font: 700 calc(var(--gw) * 0.056)/1 var(--ui-cond);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+.gw-use {
+    margin-top: 6px;
+    padding: 6px 14px 5px;
+    border: 0;
+    border-radius: 0;
+    background: var(--fish-amber);
+    color: #1a140c;
+    font: 700 13px/1 var(--ui-cond);
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    clip-path: polygon(6px 0, 100% 0, calc(100% - 6px) 100%, 0 100%);
+}
+
+/* Panel spesifikasi */
+.gw-detail {
+    width: min(264px, 90vw);
+    padding: 12px 14px 13px;
+    color: var(--fish-cream);
+    background: var(--ui-panel);
+    border-top: 2px solid var(--fish-amber);
+    clip-path: polygon(0 0, 100% 0, 100% calc(100% - var(--ui-cut)), calc(100% - var(--ui-cut)) 100%, 0 100%);
+}
+.gw-dhead { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.gw-dname { font: 700 19px/1.05 var(--ui-cond); letter-spacing: 0.05em; text-transform: uppercase; }
+.gw-dtag { font: 700 11px var(--ui-cond); letter-spacing: 0.14em; text-transform: uppercase; color: #1a140c; background: var(--fish-amber); padding: 2px 5px 1px; }
+.gw-dtag:empty { display: none; }
+.gw-desc { font: 400 12.5px/1.4 'Inter', 'Segoe UI', sans-serif; color: rgba(239, 230, 210, 0.72); }
+.gw-stats { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; padding-top: 9px; border-top: 1px solid var(--ui-line); }
+.gw-stats:empty { display: none; }
+.gw-stat { display: grid; grid-template-columns: 96px 1fr; align-items: center; gap: 8px; }
+.gw-stat em {
+    font: 700 12px var(--ui-cond);
+    font-style: normal;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--ui-dim);
+    white-space: nowrap;
+}
+.gw-stat span { display: grid; grid-template-columns: repeat(10, 1fr); gap: 2px; height: 7px; }
+.gw-stat i { background: rgba(239, 230, 210, 0.1); }
+.gw-stat i.on { background: var(--fish-cream); }
+.gw-stat i.on:last-of-type, .gw-stat i.on:has(+ i:not(.on)) { background: var(--fish-amber); }
+
+.gw-help, .fb-foot {
+    position: relative;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 6px 16px;
+    padding: 0 12px;
+    font: 700 12px var(--ui-cond);
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: rgba(239, 230, 210, 0.7);
+}
+.gw-help span, .fb-foot span { white-space: nowrap; }
+
+#gear-wheel.gw-compact .gw-lab { font-size: 20px; }
+#gear-wheel.gw-compact .gw-kicker { font-size: 11px; }
+#gear-wheel.gw-compact .gw-name { font-size: 18px; }
+#gear-wheel.gw-compact .gw-detail { padding: 9px 11px 10px; }
+#gear-wheel.gw-compact .gw-dname { font-size: 16px; }
+#gear-wheel.gw-compact .gw-desc { font-size: 11.5px; }
+#gear-wheel.gw-compact .gw-stats { margin-top: 7px; padding-top: 7px; gap: 4px; }
+#gear-wheel.gw-compact .gw-help { display: none; }
+#gear-wheel:not(.gw-wide) .gw-detail { width: min(var(--gw), 92vw); }
+
+/* Tombol L1 tetap di atas saat roda terbuka supaya ketukan kedua menutupnya */
+body.gear-wheel-open #btn-ultimate { z-index: 10002; border-color: var(--fish-amber); color: var(--fish-amber); }
+body.gear-wheel-open #ultimate-menu { display: none !important; }
+
+/* ---------- Tas ikan (inventory) ---------- */
+#fish-bag {
+    position: fixed;
+    inset: 0;
+    z-index: 10001;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: max(10px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-tap-highlight-color: transparent;
+    color: var(--fish-cream);
+    font-family: 'Inter', 'Segoe UI', sans-serif;
+}
+#fish-bag.open { display: flex; animation: gw-fade 0.12s ease-out; }
+.fb-backdrop { position: absolute; inset: 0; background: rgba(5, 6, 7, 0.74); }
+body.fish-bag-open #fishing-hud, body.fish-bag-open #mobile-play-controls { visibility: hidden; }
+
+.fb-panel {
+    position: relative;
+    width: min(720px, 100%);
+    max-height: 100%;
+    display: flex;
+    flex-direction: column;
+    background: var(--ui-panel);
+    border-top: 2px solid var(--fish-amber);
+    clip-path: polygon(0 0, 100% 0, 100% calc(100% - 14px), calc(100% - 14px) 100%, 0 100%);
+    animation: fb-in 0.14s ease-out;
+}
+@keyframes fb-in { from { transform: translateY(8px); } to { transform: none; } }
+
+.fb-head {
+    display: flex;
+    align-items: stretch;
+    gap: 10px;
+    padding: 0 8px 0 0;
+    background: var(--ui-panel-2);
+    border-bottom: 1px solid var(--ui-line);
+}
+.fb-tabs { display: flex; }
+.fb-tab {
+    position: relative;
+    padding: 11px 16px 9px;
+    border: 0;
+    background: none;
+    color: var(--ui-dim);
+    font: 700 16px/1 var(--ui-cond);
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    cursor: pointer;
+}
+.fb-tab.on { color: var(--fish-cream); background: rgba(255, 181, 97, 0.08); }
+.fb-tab.on::after { content: ''; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: var(--fish-amber); }
+.fb-meta { display: flex; align-items: center; gap: 10px; margin-left: auto; font: 700 13px var(--ui-cond); letter-spacing: 0.08em; text-transform: uppercase; color: var(--ui-dim); }
+.fb-cap b { color: var(--fish-cream); font-size: 16px; }
+.fb-cap.full b { color: var(--fish-brick); }
+.fb-sum { padding-left: 10px; border-left: 1px solid var(--ui-line); }
+.fb-sort, .fb-x {
+    align-self: center;
+    padding: 5px 8px 4px;
+    border: 1px solid var(--ui-line);
+    background: rgba(239, 230, 210, 0.04);
+    color: var(--fish-cream);
+    font: 700 13px/1 var(--ui-cond);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    cursor: pointer;
+    border-radius: 0;
+}
+.fb-sort i { font-style: normal; color: var(--ui-dim); margin-right: 5px; }
+.fb-x { padding: 3px 4px; border: 0; background: none; }
+.fb-x kbd { margin: 0; }
+
+.fb-body { display: flex; min-height: 0; flex: 1; }
+.fb-grid-wrap { position: relative; flex: 1; min-width: 0; overflow-y: auto; padding: 10px; scrollbar-width: thin; scrollbar-color: rgba(239, 230, 210, 0.25) transparent; }
+.fb-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 5px; }
+.fb-slot {
+    position: relative;
+    aspect-ratio: 1;
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0.015));
+    box-shadow: inset 0 0 0 1px rgba(239, 230, 210, 0.09);
+    cursor: pointer;
+    overflow: hidden;
+}
+.fb-slot.empty { cursor: default; background: rgba(0, 0, 0, 0.22); box-shadow: inset 0 0 0 1px rgba(239, 230, 210, 0.04); }
+/* warna kelangkaan: garis bawah + sudut */
+.fb-slot[data-i]::before { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: var(--rc); }
+.fb-slot[data-i]::after { content: ''; position: absolute; right: 0; top: 0; border-style: solid; border-width: 0 9px 9px 0; border-color: transparent var(--rc) transparent transparent; }
+.fb-slot.r-umum, .fb-detail.r-umum { --rc: var(--r-umum); }
+.fb-slot.r-sedang, .fb-detail.r-sedang { --rc: var(--r-sedang); }
+.fb-slot.r-jarang, .fb-detail.r-jarang { --rc: var(--r-jarang); }
+.fb-slot.r-langka, .fb-detail.r-langka { --rc: var(--r-langka); }
+.fb-slot.r-epik, .fb-detail.r-epik { --rc: var(--r-epik); }
+.fb-slot.r-legendaris, .fb-detail.r-legendaris { --rc: var(--r-legendaris); }
+.fb-slot.r-epik, .fb-slot.r-legendaris { background: linear-gradient(180deg, rgba(255, 255, 255, 0.04), color-mix(in srgb, var(--rc) 16%, transparent)); }
+.fb-slot img { position: absolute; left: 4%; top: 14%; width: 92%; height: 58%; object-fit: contain; filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.6)); pointer-events: none; }
+.fb-slot .fb-w {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 5px;
+    text-align: center;
+    font: 700 11.5px/1 var(--ui-cond);
+    letter-spacing: 0.04em;
+    color: rgba(239, 230, 210, 0.85);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    padding: 0 3px;
+}
+.fb-slot.unknown img { filter: brightness(0) opacity(0.45); }
+.fb-slot.unknown .fb-w { color: var(--ui-dim); }
+@media (hover: hover) { .fb-slot[data-i]:hover { box-shadow: inset 0 0 0 1px rgba(239, 230, 210, 0.35); } }
+.fb-slot.sel { box-shadow: inset 0 0 0 2px var(--fish-amber) !important; background: rgba(255, 181, 97, 0.1); }
+.fb-empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; font: 700 14px/1.4 var(--ui-cond); letter-spacing: 0.08em; text-transform: uppercase; color: var(--ui-dim); pointer-events: none; }
+
+.fb-detail {
+    flex: none;
+    width: 228px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 12px 12px 12px;
+    background: rgba(0, 0, 0, 0.25);
+    border-left: 1px solid var(--ui-line);
+    overflow-y: auto;
+}
+.fb-detail.none > * { visibility: hidden; }
+.fb-pic {
+    position: relative;
+    height: 92px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: radial-gradient(ellipse at 50% 60%, color-mix(in srgb, var(--rc, #fff) 22%, transparent), transparent 70%);
+    border-bottom: 1px solid var(--ui-line);
+}
+.fb-pic img { max-width: 100%; max-height: 86px; filter: drop-shadow(0 4px 4px rgba(0, 0, 0, 0.6)); }
+.fb-detail.unknown .fb-pic img { filter: brightness(0) opacity(0.5); }
+.fb-rar {
+    align-self: flex-start;
+    margin-top: 2px;
+    padding: 2px 6px 1px;
+    font: 700 11px/1.2 var(--ui-cond);
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: #121212;
+    background: var(--rc);
+}
+.fb-name { font: 700 22px/1 var(--ui-cond); letter-spacing: 0.04em; text-transform: uppercase; }
+.fb-rows { display: flex; flex-direction: column; margin-top: 2px; }
+.fb-rows div { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; padding: 5px 0 4px; border-bottom: 1px solid rgba(239, 230, 210, 0.07); }
+.fb-rows em { font: 700 12px var(--ui-cond); font-style: normal; letter-spacing: 0.1em; text-transform: uppercase; color: var(--ui-dim); }
+.fb-rows b { font: 700 14px var(--ui-cond); letter-spacing: 0.03em; text-align: right; }
+.fb-rows s { text-decoration: none; margin-left: 4px; padding: 1px 4px 0; font-size: 10px; letter-spacing: 0.12em; color: #1a140c; background: var(--fish-amber); vertical-align: 1px; }
+.fb-act {
+    margin-top: auto;
+    padding: 8px 10px 7px;
+    border: 1px solid rgba(239, 230, 210, 0.25);
+    border-radius: 0;
+    background: rgba(239, 230, 210, 0.05);
+    color: var(--fish-cream);
+    font: 700 13px/1 var(--ui-cond);
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    cursor: pointer;
+}
+.fb-act.armed { background: var(--fish-brick); border-color: var(--fish-brick); color: #fff; }
+.fb-foot { padding: 8px 12px 9px; justify-content: flex-start; background: var(--ui-panel-2); border-top: 1px solid var(--ui-line); font-size: 11px; color: var(--ui-dim); }
+
+/* layar pendek (HP mendatar): lebih rapat */
+@media (max-height: 460px) {
+    .fb-tab { padding: 8px 12px 7px; font-size: 14px; }
+    .fb-grid { grid-template-columns: repeat(7, 1fr); gap: 4px; }
+    .fb-grid-wrap { padding: 7px; }
+    .fb-detail { width: 196px; padding: 8px 10px; gap: 4px; }
+    .fb-pic { height: 64px; }
+    .fb-pic img { max-height: 60px; }
+    .fb-name { font-size: 18px; }
+    .fb-rows div { padding: 3px 0 2px; }
+    .fb-foot { display: none; }
+    .fb-slot .fb-w { font-size: 10.5px; bottom: 4px; }
+}
+/* layar tegak / sempit: detail di bawah grid */
+@media (max-width: 560px) {
+    .fb-panel { height: 100%; }
+    .fb-body { flex-direction: column; }
+    .fb-grid { grid-template-columns: repeat(5, 1fr); }
+    .fb-detail { width: auto; border-left: 0; border-top: 1px solid var(--ui-line); display: grid; grid-template-columns: 110px 1fr; grid-template-rows: auto auto 1fr auto; column-gap: 12px; }
+    .fb-pic { grid-row: 1 / 5; height: auto; border-bottom: 0; }
+    .fb-meta .fb-sum { display: none; }
+    .fb-foot { display: none; }
+}
+
+/* ---------- HUD memancing ---------- */
+#fishing-hud { position: fixed; inset: 0; z-index: 9990; pointer-events: none; color: var(--fish-cream); font-family: 'Inter', 'Segoe UI', sans-serif; }
+body:not(.play-mode-active) #fishing-hud,
+body.cinematic-playing #fishing-hud,
+body.gear-wheel-open #fishing-hud > :not(.fh-card) { display: none; }
+
+#fishing-hud > div { position: absolute; opacity: 0; transition: opacity 0.18s ease-out, transform 0.18s ease-out; }
+#fishing-hud > div.visible { opacity: 1; }
+
+.fh-o {
+    display: inline-block;
+    width: 11px;
+    height: 11px;
+    border: 2px solid #f2a6a6;
+    border-radius: 50%;
+    vertical-align: -1px;
+}
+
+/* Petunjuk tombol di bawah tengah */
+.fh-hint {
+    left: 50%;
+    bottom: max(26px, calc(env(safe-area-inset-bottom) + 18px));
+    transform: translate(-50%, 6px);
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 7px 14px 7px 8px;
+    background: var(--fish-char);
+    border-radius: 999px;
+    box-shadow: inset 0 0 0 1px rgba(239, 230, 210, 0.12);
+    white-space: nowrap;
+    font-size: 13px;
+}
+.fh-hint.visible { transform: translate(-50%, 0); }
+.fh-key { display: inline-flex; align-items: center; gap: 5px; padding: 3px 7px; border-radius: 999px; background: rgba(255, 255, 255, 0.08); }
+.fh-key em { font: 700 11px 'Inter', 'Segoe UI', sans-serif; font-style: normal; color: rgba(239, 230, 210, 0.8); }
+@media (pointer: coarse) { .fh-key em { display: none; } }
+
+/* Tenaga lempar */
+.fh-power {
+    left: 50%;
+    bottom: max(72px, calc(env(safe-area-inset-bottom) + 64px));
+    width: min(260px, 60vw);
+    transform: translateX(-50%);
+}
+.fh-power-label { margin-bottom: 5px; text-align: center; font-size: 10px; font-weight: 700; letter-spacing: 0.2em; text-transform: uppercase; color: var(--fish-slate); text-shadow: 0 1px 2px #000; }
+.fh-power-bar { position: relative; height: 8px; background: rgba(20, 20, 18, 0.75); border-radius: 4px; overflow: hidden; box-shadow: inset 0 0 0 1px rgba(239, 230, 210, 0.18); }
+.fh-power-bar i { position: absolute; inset: 0; background: linear-gradient(90deg, var(--fish-moss), var(--fish-amber) 70%, var(--fish-brick)); transform-origin: left; transform: scaleX(0.04); }
+/* tanda zona lemparan terbaik */
+.fh-power-bar b { position: absolute; top: 0; bottom: 0; left: 78%; width: 12%; border-left: 1px solid rgba(255, 255, 255, 0.55); border-right: 1px solid rgba(255, 255, 255, 0.55); }
+
+/* Ikan menyambar */
+.fh-bite {
+    left: 50%;
+    top: 30%;
+    transform: translate(-50%, -50%) scale(0.85);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 9px 20px;
+    background: rgba(126, 47, 34, 0.88);
+    border: 1px solid rgba(255, 210, 170, 0.6);
+    font: 700 22px 'Pandora Title', Georgia, serif;
+    letter-spacing: 0.2em;
+    text-shadow: 0 2px 2px rgba(0, 0, 0, 0.5);
+}
+.fh-bite .fh-o { width: 16px; height: 16px; border-color: #ffd9c9; }
+.fh-bite.visible { transform: translate(-50%, -50%) scale(1); animation: fh-bite-pulse 0.32s ease-in-out infinite alternate; }
+@keyframes fh-bite-pulse { from { box-shadow: 0 0 0 0 rgba(255, 140, 90, 0.5); } to { box-shadow: 0 0 0 10px rgba(255, 140, 90, 0); } }
+
+/* ---------- Pertarungan dengan ikan ----------
+   Bar tenaga ikan (gaya bar nyawa bos) di atas, meteran tegangan busur + prompt tombol di bawah tengah,
+   panah lawan arah di sisi layar, dan vignette tepi layar yang memerah saat senar hampir putus. */
+#fishing-hud:has(.ff-gauge.visible) .fh-hint { display: none; }
+
+.ff-boss {
+    left: 50%;
+    top: max(14px, calc(env(safe-area-inset-top) + 10px));
+    width: min(460px, 62vw);
+    transform: translate(-50%, -6px);
+    --rc: var(--r-umum);
+}
+.ff-boss.visible { transform: translate(-50%, 0); }
+.ff-boss.r-sedang { --rc: var(--r-sedang); }
+.ff-boss.r-jarang { --rc: var(--r-jarang); }
+.ff-boss.r-langka { --rc: var(--r-langka); }
+.ff-boss.r-epik { --rc: var(--r-epik); }
+.ff-boss.r-legendaris { --rc: var(--r-legendaris); }
+.ff-boss.r-unknown { --rc: #d9cdb4; }
+.ff-top { display: flex; align-items: baseline; gap: 8px; margin-bottom: 5px; text-shadow: 0 1px 3px #000, 0 0 8px rgba(0, 0, 0, 0.6); }
+.ff-rar {
+    align-self: center;
+    padding: 2px 5px 1px;
+    font: 700 10px/1.1 var(--ui-cond);
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: #111;
+    background: var(--rc);
+    text-shadow: none;
+}
+.ff-name { font: 700 20px/1 var(--ui-cond); letter-spacing: 0.06em; text-transform: uppercase; }
+.ff-dist { margin-left: auto; font: 700 13px var(--ui-cond); letter-spacing: 0.06em; color: var(--ui-dim); }
+.ff-dist b { font-size: 20px; color: var(--fish-cream); margin-right: 2px; font-variant-numeric: tabular-nums; }
+.ff-hp {
+    position: relative;
+    height: 11px;
+    background: rgba(8, 9, 9, 0.78);
+    box-shadow: inset 0 0 0 1px rgba(239, 230, 210, 0.22), 0 2px 6px rgba(0, 0, 0, 0.5);
+    clip-path: polygon(6px 0, 100% 0, calc(100% - 6px) 100%, 0 100%);
+}
+.ff-hp i { position: absolute; left: 2px; right: 2px; top: 2px; bottom: 2px; transform-origin: left; }
+.ff-hp-lag { background: rgba(255, 240, 215, 0.75); }
+.ff-hp-fill { background: linear-gradient(180deg, color-mix(in srgb, var(--rc) 80%, #fff), var(--rc) 55%, color-mix(in srgb, var(--rc) 70%, #000)); }
+/* garis batas "lelah": di bawah ini ikan bisa diangkat */
+.ff-tired { position: absolute; top: -3px; bottom: -3px; left: 30%; width: 2px; background: var(--fish-cream); box-shadow: 0 0 4px #000; }
+.ff-state { margin-top: 4px; font: 700 12px var(--ui-cond); letter-spacing: 0.14em; text-transform: uppercase; color: var(--ui-dim); text-shadow: 0 1px 2px #000; }
+.ff-boss.tired .ff-state { color: #a8e07a; animation: ff-blink 0.6s ease-in-out infinite alternate; }
+.ff-boss.tired .ff-hp-fill { filter: saturate(0.4) brightness(1.1); }
+.ff-boss.lunge .ff-hp { animation: ff-jolt 0.32s ease-out; }
+@keyframes ff-jolt { 0% { transform: translateX(0); } 20% { transform: translateX(-5px); } 45% { transform: translateX(4px); } 70% { transform: translateX(-2px); } 100% { transform: none; } }
+@keyframes ff-blink { from { opacity: 0.55; } to { opacity: 1; } }
+
+/* Meteran tegangan */
+.ff-gauge {
+    left: 50%;
+    bottom: max(16px, calc(env(safe-area-inset-bottom) + 10px));
+    width: 230px;
+    transform: translate(-50%, 8px);
+    --zc: #9fd174;
+}
+.ff-gauge.visible { transform: translate(-50%, 0); }
+.ff-gauge.z-warn { --zc: var(--fish-amber); }
+.ff-gauge.z-red { --zc: #ff5a3c; }
+.ff-gauge svg { display: block; width: 100%; overflow: visible; filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.7)); }
+.ff-track { fill: none; stroke: rgba(8, 9, 9, 0.72); stroke-width: 16; }
+.ff-zone { fill: none; stroke-width: 16; }
+.ff-zone.warn { stroke: rgba(255, 181, 97, 0.2); }
+.ff-zone.red { stroke: rgba(255, 70, 40, 0.3); }
+.ff-fill { fill: none; stroke: var(--zc); stroke-width: 10; transition: stroke 0.15s; }
+.ff-ticks { fill: none; stroke: rgba(239, 230, 210, 0.45); stroke-width: 4; }
+.ff-needle { transform-origin: 100px 100px; }
+.ff-needle path { stroke: var(--fish-cream); stroke-width: 3; stroke-linecap: square; }
+.ff-needle .ff-tip { fill: var(--fish-cream); stroke: #111; stroke-width: 1; }
+.ff-gauge.z-red svg { animation: ff-shake 0.09s linear infinite; }
+@keyframes ff-shake { 0%, 100% { transform: none; } 50% { transform: translate(1.5px, -1px); } }
+
+/* prompt tombol di tengah busur */
+.ff-cue {
+    position: absolute;
+    left: 50%;
+    top: 34%;
+    transform: translateX(-50%);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 3px;
+}
+.ff-ico { position: relative; width: 38px; height: 38px; display: block; }
+.ff-o {
+    position: absolute;
+    inset: 4px;
+    border-radius: 50%;
+    border: 4px solid #f2a6a6;
+    background: rgba(10, 10, 10, 0.72);
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5);
+}
+.ff-ico em { position: absolute; right: -14px; bottom: -2px; font: 700 11px/1 var(--ui-cond); font-style: normal; color: #111; background: var(--fish-cream); padding: 2px 3px 1px; }
+@media (pointer: coarse) { .ff-ico em { display: none; } }
+.ff-ring { position: absolute; inset: 0; border-radius: 50%; border: 2px solid #f2a6a6; opacity: 0; }
+.ff-txt { font: 700 17px/1 var(--ui-cond); letter-spacing: 0.18em; text-transform: uppercase; text-shadow: 0 1px 3px #000; white-space: nowrap; }
+/* ketuk: cincin memancar berulang */
+.cue-tap .ff-ring, .cue-slack .ff-ring { animation: ff-ring 0.7s ease-out infinite; }
+.cue-slack .ff-ring { animation-duration: 0.38s; border-color: var(--fish-amber); }
+.cue-slack .ff-o { border-color: var(--fish-amber); }
+.cue-tap .ff-txt { color: #b6e38a; }
+.cue-slack .ff-txt { color: var(--fish-amber); }
+@keyframes ff-ring { from { transform: scale(0.8); opacity: 0.9; } to { transform: scale(1.7); opacity: 0; } }
+/* ikan menarik: tombol dicoret, jangan ketuk */
+.cue-run .ff-o, .cue-danger .ff-o { opacity: 0.55; }
+.cue-run .ff-o::after, .cue-danger .ff-o::after { content: ''; position: absolute; left: 50%; top: -6px; bottom: -6px; width: 4px; margin-left: -2px; background: #ff6b4a; transform: rotate(45deg); box-shadow: 0 0 0 1px #000; }
+.cue-run .ff-txt { color: #ffb08a; }
+.cue-danger .ff-txt { color: #ff5a3c; animation: ff-blink 0.15s linear infinite alternate; }
+/* umpan balik ketukan */
+.ff-cue.hit .ff-o { animation: ff-hit 0.2s ease-out; }
+.ff-cue.bad .ff-o { animation: ff-bad 0.3s ease-out; }
+@keyframes ff-hit { 0% { transform: scale(0.82); background: rgba(182, 227, 138, 0.6); } 100% { transform: none; } }
+@keyframes ff-bad { 0% { transform: scale(1.15); background: rgba(255, 70, 40, 0.75); } 100% { transform: none; } }
+.ff-pct { position: absolute; left: 0; right: 0; bottom: -1px; text-align: center; font: 700 11px var(--ui-cond); letter-spacing: 0.14em; text-transform: uppercase; color: var(--ui-dim); text-shadow: 0 1px 2px #000; }
+.ff-pct b { font-size: 13px; color: var(--zc); font-variant-numeric: tabular-nums; }
+
+/* panah lawan arah lari ikan */
+.ff-steer {
+    bottom: max(30px, calc(env(safe-area-inset-bottom) + 24px));
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    color: var(--fish-cream);
+    filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.8));
+}
+.ff-steer.l { left: calc(50% - 190px); }
+.ff-steer.r { right: calc(50% - 190px); }
+.ff-steer svg { width: 34px; height: 50px; fill: none; stroke: currentColor; stroke-width: 6; stroke-linecap: square; stroke-linejoin: miter; }
+.ff-steer svg path:last-child { opacity: 0.45; }
+.ff-steer span { font: 700 12px var(--ui-cond); letter-spacing: 0.18em; text-transform: uppercase; }
+.ff-steer.visible.l svg { animation: ff-nudge-l 0.5s ease-in-out infinite alternate; }
+.ff-steer.visible.r svg { animation: ff-nudge-r 0.5s ease-in-out infinite alternate; }
+.ff-steer.good { color: #b6e38a; }
+@keyframes ff-nudge-l { from { transform: translateX(4px); } to { transform: translateX(-4px); } }
+@keyframes ff-nudge-r { from { transform: translateX(-4px); } to { transform: translateX(4px); } }
+
+/* vignette tepi layar */
+.ff-vig { inset: 0; pointer-events: none; transition: opacity 0.25s, box-shadow 0.25s; }
+.ff-vig.visible { opacity: 1; }
+.ff-vig.danger { box-shadow: inset 0 0 90px 18px rgba(200, 30, 10, 0.55); animation: ff-blink 0.22s ease-in-out infinite alternate; }
+.ff-vig.slack { box-shadow: inset 0 0 70px 10px rgba(255, 170, 70, 0.28); }
+
+@media (max-height: 460px) {
+    .ff-gauge { width: 176px; bottom: max(8px, calc(env(safe-area-inset-bottom) + 4px)); }
+    .ff-ico { width: 32px; height: 32px; }
+    .ff-txt { font-size: 15px; }
+    .ff-name { font-size: 17px; }
+    .ff-dist b { font-size: 17px; }
+    .ff-boss { width: min(400px, 52vw); }
+}
+
+/* Kartu tangkapan */
+.fh-card {
+    left: 50%;
+    top: 16%;
+    width: min(300px, 80vw);
+    transform: translate(-50%, -10px);
+    padding: 14px 18px 12px;
+    text-align: center;
+    background: linear-gradient(170deg, rgba(239, 230, 210, 0.96), rgba(218, 205, 178, 0.96));
+    color: #2b2a22;
+    border-radius: 4px;
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.4), inset 0 0 0 1px rgba(122, 98, 60, 0.4);
+}
+.fh-card.visible { transform: translate(-50%, 0); }
+.fh-card-kicker { font-size: 10px; font-weight: 700; letter-spacing: 0.26em; text-transform: uppercase; color: #7e2f22; }
+.fh-card-name { margin: 4px 0 10px; font: 700 25px/1.1 'Pandora Title', Georgia, serif; letter-spacing: 0.04em; }
+.fh-card-stats { display: flex; justify-content: space-between; gap: 8px; padding: 8px 0; border-top: 1px solid rgba(80, 64, 40, 0.25); border-bottom: 1px solid rgba(80, 64, 40, 0.25); }
+.fh-card-stats div { flex: 1; }
+.fh-card-stats em { display: block; font-size: 9px; font-style: normal; font-weight: 700; letter-spacing: 0.16em; text-transform: uppercase; color: #6b6450; }
+.fh-card-stats b { display: block; margin-top: 2px; font-size: 15px; font-variant-numeric: tabular-nums; }
+.fh-card-foot { margin-top: 8px; font-size: 11px; color: #5d5747; }
+/* warna kelangkaan pada kartu tangkapan */
+.fh-card .fh-rar { color: #2b2a22; }
+.fh-card.rar-sedang .fh-rar { color: #4f7a3c; }
+.fh-card.rar-jarang .fh-rar { color: #2f6aa0; }
+.fh-card.rar-langka .fh-rar { color: #7a4aa8; }
+.fh-card.rar-epik .fh-rar { color: #b4561c; }
+.fh-card.rar-epik { box-shadow: 0 14px 36px rgba(0, 0, 0, 0.4), inset 0 0 0 2px rgba(196, 110, 50, 0.6); }
+.fh-card.rar-legendaris .fh-rar { color: #a8740c; }
+.fh-card.rar-legendaris {
+    background: linear-gradient(170deg, rgba(250, 238, 200, 0.97), rgba(226, 196, 120, 0.97));
+    box-shadow: 0 0 0 2px rgba(214, 166, 60, 0.9), 0 0 34px rgba(255, 200, 80, 0.55), 0 14px 36px rgba(0, 0, 0, 0.4);
+}
+.fh-card.rar-legendaris .fh-card-kicker { color: #8a5a06; }
+
+/* Pemberitahuan singkat */
+.fh-toast {
+    left: 50%;
+    top: 22%;
+    transform: translate(-50%, -6px);
+    padding: 9px 18px;
+    text-align: center;
+    background: var(--fish-char);
+    border-radius: 6px;
+    box-shadow: inset 0 0 0 1px rgba(239, 230, 210, 0.12);
+}
+.fh-toast.visible { transform: translate(-50%, 0); }
+.fh-toast b { display: block; font: 700 16px 'Pandora Title', Georgia, serif; letter-spacing: 0.06em; color: var(--fish-amber); }
+.fh-toast span { display: block; margin-top: 2px; font-size: 12px; color: rgba(239, 230, 210, 0.8); }
+.fh-toast span:empty { display: none; }
+
+/* Isi keranjang */
+.fh-creel {
+    right: max(14px, env(safe-area-inset-right));
+    top: max(58px, calc(env(safe-area-inset-top) + 52px));
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 7px 4px 9px;
+    background: var(--ui-panel);
+    border-left: 2px solid var(--fish-amber);
+    clip-path: polygon(0 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%);
+    font: 700 15px/1 var(--ui-cond);
+    letter-spacing: 0.04em;
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+}
+#fishing-hud > .fh-creel.visible { pointer-events: auto; }
+.fh-creel kbd { margin: 0 0 0 2px; font-size: 10px; }
+@media (pointer: coarse) { .fh-creel kbd { display: none; } .fh-creel { padding: 7px 10px 6px; } }
+.fh-creel svg { width: 18px; height: 18px; color: var(--fish-slate); }
+
+/* Label kecil di bawah tombol O mobile (Lempar / Sentak / Gulung) */
+.fish-o-label {
+    position: absolute;
+    left: 50%;
+    top: calc(100% + 3px);
+    transform: translateX(-50%);
+    display: none;
+    white-space: nowrap;
+    font: 700 10px 'Inter', 'Segoe UI', sans-serif;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--fish-cream);
+    text-shadow: 0 1px 2px #000;
+    pointer-events: none;
+}
+body.fishing-rod-equipped .fish-o-label:not(:empty) { display: block; }
+body.fishing-rod-equipped #btn-mobile-shield { border-color: rgba(255, 181, 97, 0.7) !important; }
+/* Saat memegang joran tombol serang (segitiga dan kotak) tidak dipakai, jadi disembunyikan */
+body.fishing-rod-equipped #btn-mobile-punch,
+body.fishing-rod-equipped #btn-mobile-kick { display: none !important; }
+body.fishing-busy #btn-mobile-jump { opacity: 0.35; }
+
+/* Kontrol sentuh aktif: tombol aksi memenuhi sudut kanan bawah, jadi bar tenaga dan tegangan
+   pindah ke atas tengah; petunjuk naik di atas bar nyawa yang di ponsel berada di bawah tengah */
+body:has(#mobile-play-controls[style*="block"]) #fishing-hud .fh-power {
+    top: max(58px, calc(env(safe-area-inset-top) + 50px));
+    bottom: auto;
+}
+@media (pointer: coarse) {
+    #fishing-hud .fh-power { top: max(58px, calc(env(safe-area-inset-top) + 50px)); bottom: auto; }
+}
+@media (max-height: 500px), (pointer: coarse) {
+    #fishing-hud .fh-hint { bottom: max(58px, calc(env(safe-area-inset-bottom) + 50px)); }
+    #fishing-hud .fh-card { top: 10%; }
+}
+
+/* ---------- Tombol panah geser joran (menggantikan analog selama memancing) ---------- */
+body.fishing-busy #mobile-joystick-zone { visibility: hidden !important; pointer-events: none !important; }
+.fish-steer {
+    position: fixed;
+    left: max(22px, env(safe-area-inset-left));
+    bottom: max(110px, calc(env(safe-area-inset-bottom) + 100px));
+    z-index: 30;
+    display: none;
+    gap: 14px;
+    /* induknya (#mobile-play-controls) pointer-events: none, jadi tombol harus menyalakannya sendiri */
+    pointer-events: auto;
+}
+body.fishing-busy .fish-steer { display: flex; }
+body.fishing-catch-cam .fish-steer { display: none; }
+.fish-steer-btn {
+    width: 64px;
+    height: 64px;
+    padding: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 50%;
+    border: 1.5px solid rgba(239, 230, 210, 0.42);
+    background: rgba(24, 24, 21, 0.28);
+    color: var(--fish-cream);
+    -webkit-tap-highlight-color: transparent;
+    touch-action: none;
+    transition: transform 0.06s linear, background 0.08s linear, border-color 0.08s linear;
+}
+.fish-steer-btn svg { width: 26px; height: 26px; pointer-events: none; }
+.fish-steer-btn.active { transform: scale(0.92); background: rgba(255, 181, 97, 0.28); border-color: var(--fish-amber); color: #fff; }
+
+/* ---------- Kamera tangkapan: latar kabur seperti bokeh, fokus di ikan ---------- */
+#fishing-bokeh {
+    position: fixed;
+    inset: 0;
+    z-index: 9984;
+    pointer-events: none;
+    opacity: 0;
+    -webkit-mask-image: radial-gradient(ellipse var(--rx, 120px) var(--ry, 200px) at var(--fx, 50%) var(--fy, 50%), transparent 50%, #000 100%);
+    mask-image: radial-gradient(ellipse var(--rx, 120px) var(--ry, 200px) at var(--fx, 50%) var(--fy, 50%), transparent 50%, #000 100%);
+    background: radial-gradient(ellipse at center, transparent 45%, rgba(10, 12, 14, 0.42) 100%);
+}
+body:not(.play-mode-active) #fishing-bokeh,
+#fishing-bokeh:not(.on) { display: none; }
+/* blur hanya hidup selama sorotan ikan (kelas .on). play-hud.css mematikan semua backdrop-filter di perangkat
+   sentuh demi GPU; lapisan ini dikecualikan (id + !important menang atas *) karena hanya aktif ~5 detik. */
+#fishing-bokeh.on {
+    backdrop-filter: blur(9px) saturate(1.12) brightness(0.9) !important;
+    -webkit-backdrop-filter: blur(9px) saturate(1.12) brightness(0.9) !important;
+}
+@media (pointer: coarse) {
+    #fishing-bokeh.on {
+        backdrop-filter: blur(6px) brightness(0.92) !important;
+        -webkit-backdrop-filter: blur(6px) brightness(0.92) !important;
+    }
+}
+/* selama sorotan ikan: HUD lain disingkirkan, kartu nama ikan jadi judul di atas */
+body.fishing-catch-cam #stamina-gauge,
+body.fishing-catch-cam #player-combat-hud,
+body.fishing-catch-cam .fh-creel,
+body.fishing-catch-cam #mobile-joystick-zone,
+body.fishing-catch-cam .mobile-action-buttons > :not(#btn-mobile-shield) { opacity: 0 !important; pointer-events: none !important; transition: opacity 0.3s; }
+body.fishing-catch-cam #fishing-hud .fh-card { top: max(7%, calc(env(safe-area-inset-top) + 18px)); }
+/* layar mendatar: kartu di sisi kiri, tegak di tengah; ikan dibingkai di sisa layar kanan (catchFrame) */
+@media (min-aspect-ratio: 11/10) {
+    body.fishing-catch-cam #fishing-hud .fh-card {
+        left: max(4%, calc(env(safe-area-inset-left) + 14px));
+        top: 46%;
+        width: min(270px, 34vw);
+        transform: translate(-12px, -50%);
+    }
+    body.fishing-catch-cam #fishing-hud .fh-card.visible { transform: translate(0, -50%); }
+}
+@media (max-height: 420px) {
+    body.fishing-catch-cam #fishing-hud .fh-card { padding: 10px 14px 9px; }
+    body.fishing-catch-cam #fishing-hud .fh-card-name { font-size: 21px; margin: 2px 0 7px; }
+}
+@media (pointer: coarse) { .fb-act kbd { display: none; } }
+/* layar sentuh: tombol arah & tombol aksi menempati sudut bawah, panah "lawan" pindah ke dalam */
+@media (max-height: 460px) {
+    .ff-steer { bottom: max(14px, calc(env(safe-area-inset-bottom) + 10px)); }
+    .ff-steer.l { left: calc(50% - 150px); }
+    .ff-steer.r { right: calc(50% - 150px); }
+    .ff-steer svg { width: 28px; height: 40px; }
+}

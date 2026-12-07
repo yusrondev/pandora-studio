@@ -144,8 +144,22 @@ const ShadowCache = {
         const renderOriginal = shadowMap.render;
         const cache = this;
         shadowMap.render = function (lights, activeScene, activeCamera) {
+            const baked = window.PandoraBakedShadow;
+            // Pemanggangan bayangan (js/core/baked-shadow.js) memakai pass bayangan apa adanya
+            if (baked && baked.baking) {
+                renderOriginal.call(this, lights, activeScene, activeCamera);
+                return;
+            }
+            // Bayangan statis sudah dipanggang ke tekstur: peta realtime hanya berisi karakter & benda bergerak,
+            // tanpa dasar statis yang perlu disalin atau dipanggang ulang
+            if (baked && isPlayMode && baked.isActive()) {
+                renderOriginal.call(this, lights, baked.dynamicScene(), activeCamera);
+                return;
+            }
             const map = sunLight.shadow.map;
-            const usable = this.needsUpdate && isPlayMode && map && lights.length === 1 && renderer.capabilities.isWebGL2;
+            // Lampu pembawa bayangan panggang tidak pernah digambar (autoUpdate false), jadi tidak dihitung
+            const drawnLights = lights.filter(l => !(l.shadow && l.shadow.autoUpdate === false && !l.shadow.needsUpdate));
+            const usable = this.needsUpdate && isPlayMode && map && drawnLights.length === 1 && drawnLights[0] === sunLight && renderer.capabilities.isWebGL2;
             if (!usable) {
                 renderOriginal.call(this, lights, activeScene, activeCamera);
                 return;
@@ -213,6 +227,7 @@ function applyShadowExtent(isGameplay) {
 
 function updateShadowSchedule(isGameplay) {
     applyShadowExtent(isPlayMode);
+    if (isPlayMode && window.PandoraBakedShadow) PandoraBakedShadow.checkSun();
     if (isPlayMode) {
         // Saat bermain: peta bayangan digambar tiap frame (cepat, dasar statis disalin dari cache), jadi bayangan
         // karakter & objek bergerak halus. Area hanya bergeser saat pemain keluar dari zona tengah.
@@ -450,6 +465,11 @@ function animate(rafTs) {
             CinematicManager.updateIdleFox(delta, elapsedTime);
         }
     }
+
+    // Memancing: lapisan pose prosedural (pegang joran, lempar, tarik) di atas animasi mixer,
+    // lalu joran, senar, pelampung, dan ikan. Roda L1 memulihkan waktu lambat dengan detik nyata.
+    if (window.PandoraGearWheel) PandoraGearWheel.update(realDelta);
+    if (window.PandoraFishing) PandoraFishing.update(delta, realDelta);
 
     // Api Rage Mode mengikuti tulang tangan yang sudah final untuk frame ini
     if (typeof PandoraUltimate !== 'undefined') {

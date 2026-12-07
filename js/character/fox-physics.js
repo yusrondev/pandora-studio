@@ -58,7 +58,12 @@ window.addEventListener('keydown', (e) => {
     if (k === 'q' || code === 'KeyQ') {
         keys.q = true;
         // Q = tombol O: dodge sekali tekan, auto-repeat dari tombol yang ditahan diabaikan
-        if (!e.repeat && window.PandoraDodge) PandoraDodge.request();
+        // Saat joran dipegang, Q = lempar / sentak / gulung (lihat js/fishing/fishing-system.js)
+        // Tangan kosong + hero punya circle.fbx: Q memutar klip itu, bukan dodge
+        if (!e.repeat && !(window.PandoraFishing && PandoraFishing.onCircleDown())) {
+            if (window.PandoraPadMoves && PandoraPadMoves.request('circle')) { /* ditangani */ }
+            else if (window.PandoraDodge) PandoraDodge.request();
+        }
     }
     if (k === 'c' || code === 'KeyC') {
         manualProne = !manualProne;
@@ -94,7 +99,10 @@ window.addEventListener('keyup', (e) => {
     if (k === 'd' || k === 'arrowright' || code === 'KeyD') keys.d = false;
     if (k === 'shift' || code === 'ShiftLeft' || code === 'ShiftRight') keys.shift = false;
     if (k === ' ' || code === 'Space') keys.space = false;
-    if (k === 'q' || code === 'KeyQ') keys.q = false;
+    if (k === 'q' || code === 'KeyQ') {
+        keys.q = false;
+        if (window.PandoraFishing) PandoraFishing.onCircleUp();
+    }
 
     // FIX BUG: Saat pemain melepas tombol gerak, reset idleTimer seketika ke 0.0
     // sehingga variasi idle lanjutan TIDAK AKAN PERNAH langsung muncul
@@ -1065,7 +1073,7 @@ function updateWolfPhysics(dt, elapsed) {
     const isStationaryJumping = !!(wolfCharacter && wolfCharacter.isJumping && (wolfCharacter.isStationaryJump || wolfCharacter.activeJumpKey === 'jumpNormal' || wolfCharacter.jumpRootMotion));
     const isPlayerInCombat = !!(wolfCharacter && (wolfCharacter.isKicking || wolfCharacter.isPunching || wolfCharacter.isTakingHit || wolfCharacter.isBlocking));
     const backflipStep = PandoraBackflip.update(dt, wolfCharacter, _bossEncounter, inputX, inputY, isGrounded);
-    let isMovementLocked = isPlayerInCombat || isStationaryJumping || !!window.PandoraUltimateCasting || backflipStep !== null;
+    let isMovementLocked = isPlayerInCombat || isStationaryJumping || !!window.PandoraUltimateCasting || !!window.PandoraFishingBusy || backflipStep !== null;
 
     // Vektor arah pandangan kamera pada bidang horizontal (XZ ground plane)
     let camFwd;
@@ -1097,6 +1105,9 @@ function updateWolfPhysics(dt, elapsed) {
     const dodgeDir = (inputMag > DODGE_INPUT_DEADZONE && moveDirLen > 0.0001) ? moveWorldDir : null;
     const dodgeStep = PandoraDodge.update(dt, wolfCharacter, dodgeDir, isGrounded);
     if (dodgeStep !== null) isMovementLocked = true;
+
+    // Gerakan tombol pad (tangan kosong): batal saat pemain mulai bergerak atau melompat
+    if (window.PandoraPadMoves) PandoraPadMoves.update(dt, wolfCharacter, inputMag > DODGE_INPUT_DEADZONE || !!keys.space);
 
     // Auto-Lock target musuh terdekat untuk orientasi pertarungan & kamera
     const combatTarget = getCombatLockTarget(foxRoot, 9.5, 12.0);
@@ -1801,7 +1812,7 @@ function updateWolfPhysics(dt, elapsed) {
         }
 
         // Jump diperbolehkan meskipun sedang memukul atau menendang (jump akan meng-cancel aksi tersebut)
-        if (window.PandoraUltimateCasting || PandoraBackflip.active || PandoraDodge.active) keys.space = false;
+        if (window.PandoraUltimateCasting || window.PandoraFishingBusy || PandoraBackflip.active || PandoraDodge.active) keys.space = false;
         if (keys.space && isGrounded && !(wolfCharacter && wolfCharacter.isJumping)) {
             const hasWalkRunInput = Boolean(keys.w || keys.s || (typeof mobileJoystickForward !== 'undefined' && Math.abs(mobileJoystickForward) > 0.18));
             const isSprinting = (huntBlend > 0.4 && Math.abs(currentSpeed) > 1.8);
@@ -2020,10 +2031,12 @@ function updateWolfPhysics(dt, elapsed) {
         }
     }
 
-    // Eksplorasi: sudut naik-turun kamera pelan kembali setinggi bahu saat pemain tidak menggeser kamera
-    if (!isUserHoldingCamera && !PandoraDodge.active && exploreWeight > 0.001) {
+    // Eksplorasi: sudut naik-turun kamera pelan kembali setinggi bahu, tetapi HANYA saat karakter berjalan.
+    // Saat diam, sudut yang diatur pemain dibiarkan apa adanya (tidak turun sendiri).
+    const camMoveK = THREE.MathUtils.clamp((Math.abs(currentSpeed) - 0.15) / 0.6, 0, 1);
+    if (!isUserHoldingCamera && !PandoraDodge.active && exploreWeight > 0.001 && camMoveK > 0) {
         const goal = THREE.MathUtils.degToRad(EXPLORE_CAM_PITCH);
-        camOrbitPitch += (goal - camOrbitPitch) * Math.min(1, EXPLORE_CAM_PITCH_RETURN * dt) * exploreWeight;
+        camOrbitPitch += (goal - camOrbitPitch) * Math.min(1, EXPLORE_CAM_PITCH_RETURN * dt) * exploreWeight * camMoveK;
     }
 
     window.camOrbitYaw = camOrbitYaw;
@@ -2678,6 +2691,43 @@ window.updateLegArticulation = updateLegArticulation;
 
     // flatMinWorldY (opsional, query dinding): segitiga DATAR di bawah tinggi ini dilewati sebelum ditransformasi,
     // karena loop dinding juga mengabaikannya (lantai/anak tangga yang masih bisa didaki). Hanya untuk objek tegak.
+    // Broadphase (hitbox sederhana): kotak dunia (AABB) tiap objek dari kotak lokal collider-nya. Dihitung ulang
+    // hanya bila matriks root berubah, jadi objek yang jauh dari kueri dilewati tanpa membalik matriks atau membuka
+    // grid segitiga. Hanya matriks root yang diperbarui (collider disimpan di ruang lokal root), bukan seluruh
+    // hierarki GLB seperti updateMatrixWorld(true) per kueri.
+    const _wbCorner = new THREE.Vector3();
+    const BROAD_PAD = 0.3;
+    function syncCollider(item) {
+        const root = item.root;
+        root.updateWorldMatrix(true, false);
+        const collider = getOrBuildCollider(item);
+        if (!collider || collider.triCount === 0 || !collider.localBox) return null;
+        const e = root.matrixWorld.elements;
+        let wb = item._colWB;
+        let same = !!wb && wb.collider === collider;
+        if (same) for (let i = 0; i < 16; i++) if (wb.m[i] !== e[i]) { same = false; break; }
+        if (!same) {
+            if (!wb) wb = item._colWB = { m: new Float64Array(16), collider: null, minX: 0, maxX: 0, minY: 0, maxY: 0, minZ: 0, maxZ: 0 };
+            wb.collider = collider;
+            wb.m.set(e);
+            const lb = collider.localBox;
+            wb.minX = wb.minY = wb.minZ = Infinity;
+            wb.maxX = wb.maxY = wb.maxZ = -Infinity;
+            for (let k = 0; k < 8; k++) {
+                _wbCorner.set(k & 1 ? lb.maxX : lb.minX, k & 2 ? lb.maxY : lb.minY, k & 4 ? lb.maxZ : lb.minZ).applyMatrix4(root.matrixWorld);
+                if (_wbCorner.x < wb.minX) wb.minX = _wbCorner.x; if (_wbCorner.x > wb.maxX) wb.maxX = _wbCorner.x;
+                if (_wbCorner.y < wb.minY) wb.minY = _wbCorner.y; if (_wbCorner.y > wb.maxY) wb.maxY = _wbCorner.y;
+                if (_wbCorner.z < wb.minZ) wb.minZ = _wbCorner.z; if (_wbCorner.z > wb.maxZ) wb.maxZ = _wbCorner.z;
+            }
+        }
+        return collider;
+    }
+    function nearItem(item, minX, maxX, minY, maxY, minZ, maxZ) {
+        const b = item._colWB;
+        return !(maxX < b.minX - BROAD_PAD || minX > b.maxX + BROAD_PAD || maxY < b.minY - BROAD_PAD || minY > b.maxY + BROAD_PAD
+            || maxZ < b.minZ - BROAD_PAD || minZ > b.maxZ + BROAD_PAD);
+    }
+
     function queryWorldTriangles(item, collider, worldMinX, worldMaxX, worldMinY, worldMaxY, worldMinZ, worldMaxZ, outTris, padY = 0.25, flatMinWorldY = null) {
         outTris.length = 0;
         _triPoolUsed = 0; // hasil query sebelumnya tidak dipakai lagi setelah query baru
@@ -2857,9 +2907,8 @@ window.updateLegArticulation = updateLegArticulation;
                 for (let i = 0; i < list.length; i++) {
                     const item = list[i];
                     if (!item || item.hasCollision === false || !item.root || !item.root.visible) continue;
-                    item.root.updateMatrixWorld(true);
-                    const collider = getOrBuildCollider(item);
-                    if (!collider || collider.triCount === 0) continue;
+                    const collider = syncCollider(item);
+                    if (!collider || !nearItem(item, rootPos.x - r, rootPos.x + r, supMinY, supMaxY, rootPos.z - r, rootPos.z + r)) continue;
                     const supTris = queryWorldTriangles(
                         item, collider,
                         rootPos.x - r, rootPos.x + r, supMinY, supMaxY, rootPos.z - r, rootPos.z + r,
@@ -2883,14 +2932,15 @@ window.updateLegArticulation = updateLegArticulation;
                 const item = list[i];
                 if (!item || item.hasCollision === false || !item.root || !item.root.visible) continue;
 
-                item.root.updateMatrixWorld(true);
-                const collider = getOrBuildCollider(item);
-                if (!collider || collider.triCount === 0) continue;
+                const collider = syncCollider(item);
+                if (!collider) continue;
 
                 const effBaseY = Math.max(rootPos.y, bestSupportY > -900 ? bestSupportY : rootPos.y);
 
                 // Dinding: hanya segitiga yang menjulang di atas mata kaki (loop di bawah melewati yang lebih rendah)
                 const queryR = maxRadius + 0.35;
+                if (!nearItem(item, rootPos.x - queryR, rootPos.x + queryR, effBaseY + 0.22 * scaleFactor, rootPos.y + charHeight + 0.20,
+                    rootPos.z - queryR, rootPos.z + queryR)) continue;
                 const tris = queryWorldTriangles(
                     item,
                     collider,
@@ -2979,17 +3029,16 @@ window.updateLegArticulation = updateLegArticulation;
             return { supportY: bestSupportY, hitWall };
         },
 
-        checkSphereHit(point, radius = 0.35) {
-            const list = window.importedObjectsList;
+        checkSphereHit(point, radius = 0.35, candidates = null) {
+            const list = candidates || window.importedObjectsList;
             if (!Array.isArray(list) || list.length === 0 || !point) return null;
 
             for (let i = 0; i < list.length; i++) {
                 const item = list[i];
                 if (!item || item.hasCollision === false || !item.root || !item.root.visible) continue;
 
-                item.root.updateMatrixWorld(true);
-                const collider = getOrBuildCollider(item);
-                if (!collider || collider.triCount === 0) continue;
+                const collider = syncCollider(item);
+                if (!collider || !nearItem(item, point.x - radius, point.x + radius, point.y - radius, point.y + radius, point.z - radius, point.z + radius)) continue;
 
                 const tris = queryWorldTriangles(
                     item,
@@ -3037,6 +3086,20 @@ window.updateLegArticulation = updateLegArticulation;
             const dist = Math.hypot(dxSeg, dzSeg);
             if (dist < 0.2) return null;
 
+            // Broadphase: hanya objek yang kotaknya menyentuh kotak lintasan sampel (bukan semua objek x 13 sampel)
+            const pr = probeRadius;
+            const bMinX = Math.min(posA.x, posB.x) - pr, bMaxX = Math.max(posA.x, posB.x) + pr;
+            const bMinY = Math.min(posA.y, posB.y) + 0.90 - pr, bMaxY = Math.max(posA.y, posB.y) + 0.90 + pr;
+            const bMinZ = Math.min(posA.z, posB.z) - pr, bMaxZ = Math.max(posA.z, posB.z) + pr;
+            const candidates = this._walkCandidates || (this._walkCandidates = []);
+            candidates.length = 0;
+            for (let i = 0; i < list.length; i++) {
+                const item = list[i];
+                if (!item || item.hasCollision === false || !item.root || !item.root.visible) continue;
+                if (syncCollider(item) && nearItem(item, bMinX, bMaxX, bMinY, bMaxY, bMinZ, bMaxZ)) candidates.push(item);
+            }
+            if (candidates.length === 0) return null;
+
             const steps = Math.max(2, Math.min(14, Math.ceil(dist / 0.55)));
             const samplePt = new THREE.Vector3();
 
@@ -3047,7 +3110,7 @@ window.updateLegArticulation = updateLegArticulation;
                     posA.y + dySeg * alpha + 0.90,
                     posA.z + dzSeg * alpha
                 );
-                const hit = this.checkSphereHit(samplePt, probeRadius);
+                const hit = this.checkSphereHit(samplePt, probeRadius, candidates);
                 if (hit && Math.abs(hit.normal.y) < 0.75) {
                     return {
                         type: 'imported',

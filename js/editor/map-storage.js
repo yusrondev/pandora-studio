@@ -435,6 +435,24 @@ rockTheme: typeof rockParams !== 'undefined' ? rockParams.currentTheme : undefin
     };
 }
 
+// Bayangan statis dipanggang saat map disimpan dan ikut tersimpan di JSON (js/core/baked-shadow.js), jadi
+// Play Demo dan game hasil Generate tinggal memuatnya tanpa menghitung bayangan lagi
+async function attachBakedShadow(mapData) {
+    if (!window.PandoraBakedShadow) return;
+    let dialog = null;
+    try {
+        const record = await PandoraBakedShadow.bakeForSave(mapData, (f) => {
+            if (!dialog && typeof ProjectPanel !== 'undefined' && ProjectPanel.showProgressDialog) dialog = ProjectPanel.showProgressDialog('Memanggang Bayangan');
+            if (dialog) dialog.update(f, 'Menghitung bayangan statis per petak map');
+        });
+        if (record) mapData.bakedShadow = record;
+    } catch (err) {
+        console.warn('[MapStorage] Bayangan panggang gagal, map tetap disimpan tanpa data bake:', err);
+    } finally {
+        if (dialog) dialog.close();
+    }
+}
+
 // --- 4. BACKEND API CLIENT WITH LOCALSTORAGE SYNC FALLBACK ---
 const MapStorageAPI = {
     isFileProtocol() {
@@ -766,6 +784,7 @@ const MapManagerUI = {
             confirmText: currentActiveMapId ? 'Perbarui Map' : 'Simpan Map',
             onConfirm: async (mapName) => {
                 const mapData = serializeMapData(mapName, currentActiveMapId);
+                await attachBakedShadow(mapData);
                 const result = await MapStorageAPI.saveMap(mapData);
 
                 if (result.success) {
@@ -796,6 +815,7 @@ const MapManagerUI = {
             confirmText: 'Perbarui Map',
             onConfirm: async (newName) => {
                 const mapData = serializeMapData(newName, currentActiveMapId);
+                await attachBakedShadow(mapData);
                 const result = await MapStorageAPI.saveMap(mapData);
 
                 if (result.success) {

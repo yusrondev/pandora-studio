@@ -392,17 +392,31 @@ class FoxAIAgent {
     }
 
     canSeePlayer(playerPos) {
-        if (FoxAIManager && typeof FoxAIManager.checkLineOfSight === 'function') {
-            return FoxAIManager.checkLineOfSight(this.root.position, playerPos);
-        }
-        return true;
+        if (!FoxAIManager || typeof FoxAIManager.getBlockingObstacle !== 'function') return true;
+        this.refreshSight(playerPos);
+        return this._sightBlock === null;
     }
 
     getBlockingObstacle(playerPos) {
-        if (FoxAIManager && typeof FoxAIManager.getBlockingObstacle === 'function') {
-            return FoxAIManager.getBlockingObstacle(this.root.position, playerPos);
-        }
-        return null;
+        if (!FoxAIManager || typeof FoxAIManager.getBlockingObstacle !== 'function') return null;
+        this.refreshSight(playerPos);
+        return this._sightBlock;
+    }
+
+    // Time-slicing garis pandang: penghalang di antara musuh & sasaran dihitung ulang paling cepat tiap
+    // 0,09-0,3 dtk (makin jauh makin jarang) atau saat salah satunya bergeser jauh, bukan tiap frame.
+    // Jadwal tiap musuh digeser acak supaya tidak menumpuk di frame yang sama.
+    refreshSight(targetPos) {
+        const p = this.root.position;
+        const s = this._sight || (this._sight = { at: -1e9, ax: 0, az: 0, bx: 0, by: 0, bz: 0 });
+        const now = performance.now();
+        const d = Math.hypot(targetPos.x - p.x, targetPos.z - p.z);
+        const interval = d < 10 ? 90 : d < 25 ? 160 : 300;
+        const moved = Math.abs(s.ax - p.x) + Math.abs(s.az - p.z) + Math.abs(s.bx - targetPos.x) + Math.abs(s.bz - targetPos.z) + Math.abs(s.by - targetPos.y);
+        if (now - s.at < interval && moved < 2.5) return;
+        s.at = s.at < -1e8 ? now - Math.random() * interval * 0.5 : now;
+        s.ax = p.x; s.az = p.z; s.bx = targetPos.x; s.by = targetPos.y; s.bz = targetPos.z;
+        this._sightBlock = FoxAIManager.getBlockingObstacle(p, targetPos);
     }
 
     findClosestItemBox() {
@@ -612,7 +626,8 @@ class FoxAIAgent {
         // Ghosting: pemain tidak terdeteksi sama sekali, hanya bunshin yang masih bisa menjadi sasaran
         const playerHidden = !allyTarget && Boolean((window.PandoraUltimate && PandoraUltimate.ghostActive));
         const distToPlayer = playerPos && !playerHidden ? this.root.position.distanceTo(playerPos) : 999;
-        const hasLOS = playerPos && !playerHidden ? this.canSeePlayer(playerPos) : false;
+        // Garis pandang hanya dipakai di dalam radius aggro: di luar itu tidak dihitung sama sekali
+        const hasLOS = playerPos && !playerHidden && distToPlayer <= this.detectionRadius + 2 ? this.canSeePlayer(playerPos) : false;
 
         // Radius AI Enemy dinamis mengikuti posisi terkini AI (misal dari titik A bergerak ke titik B,
         // radius otomatis berpusat di titik B). AI tidak kembali ke titik awal spawn.
@@ -1522,11 +1537,12 @@ class FoxAIManagerClass {
     }
 
     getBlockingObstacle(posA, posB) {
-        const rayDir = new THREE.Vector3().subVectors(posB, posA);
-        const rayDist = rayDir.length();
+        const rdx = posB.x - posA.x, rdy = posB.y - posA.y, rdz = posB.z - posA.z;
+        const rayDist = Math.hypot(rdx, rdy, rdz);
         if (rayDist < 0.5) return null;
-        const normRayDir = rayDir.clone().normalize();
-        const normRayDirHoriz = new THREE.Vector3(normRayDir.x, 0, normRayDir.z).normalize();
+        // Arah datar sinar (tanpa alokasi objek per batu/pohon: dipanggil berkali-kali per detik per musuh)
+        const hLen = Math.hypot(rdx, rdz) || 1;
+        const hx = rdx / hLen, hz = rdz / hLen;
 
         let closest = null;
         let minProj = Infinity;
@@ -1544,11 +1560,11 @@ class FoxAIManagerClass {
             const topY = rData.topY !== undefined ? rData.topY : rock.position.y + 1.4;
             const botY = rData.bottomY !== undefined ? rData.bottomY : rock.position.y - 1.0;
 
-            const toRock = new THREE.Vector3(rx - posA.x, 0, rz - posA.z);
-            const proj = toRock.dot(normRayDirHoriz);
+            const tx = rx - posA.x, tz = rz - posA.z;
+            const proj = tx * hx + tz * hz;
 
             if (proj > 0.6 && proj < rayDist - 0.6) {
-                const perpDistSq = toRock.lengthSq() - (proj * proj);
+                const perpDistSq = tx * tx + tz * tz - (proj * proj);
                 if (perpDistSq < rad * rad) {
                     const tRay = proj / rayDist;
                     const rayY = posA.y + (posB.y - posA.y) * tRay;
@@ -1585,11 +1601,11 @@ class FoxAIManagerClass {
                 const rad = (item.collisionRadius || 1.4) * 0.98;
                 const colHeight = item.collisionHeight || 2.5;
 
-                const toObj = new THREE.Vector3(rootPos.x - posA.x, 0, rootPos.z - posA.z);
-                const proj = toObj.dot(normRayDirHoriz);
+                const tx = rootPos.x - posA.x, tz = rootPos.z - posA.z;
+                const proj = tx * hx + tz * hz;
 
                 if (proj > 0.6 && proj < rayDist - 0.6) {
-                    const perpDistSq = toObj.lengthSq() - (proj * proj);
+                    const perpDistSq = tx * tx + tz * tz - (proj * proj);
                     if (perpDistSq < rad * rad) {
                         const tRay = proj / rayDist;
                         const rayY = posA.y + (posB.y - posA.y) * tRay;
@@ -1620,11 +1636,11 @@ class FoxAIManagerClass {
             const tree = trees[i];
             if (!tree || !tree.visible) continue;
 
-            const toTree = new THREE.Vector3(tree.position.x - posA.x, 0, tree.position.z - posA.z);
-            const proj = toTree.dot(normRayDirHoriz);
+            const tx = tree.position.x - posA.x, tz = tree.position.z - posA.z;
+            const proj = tx * hx + tz * hz;
 
             if (proj > 0.6 && proj < rayDist - 0.6) {
-                const perpDistSq = toTree.lengthSq() - (proj * proj);
+                const perpDistSq = tx * tx + tz * tz - (proj * proj);
                 if (perpDistSq < 0.65 * 0.65) {
                     const tRay = proj / rayDist;
                     const rayY = posA.y + (posB.y - posA.y) * tRay;
@@ -1888,14 +1904,39 @@ class FoxAIManagerClass {
 
         this.syncSpawnedFoxes();
 
+        const pp = (typeof wolfCharacter !== 'undefined' && wolfCharacter && wolfCharacter.root) ? wolfCharacter.root.position : null;
+        this._frame = (this._frame + 1) | 0;
         for (let i = 0; i < this.agents.length; i++) {
             const agent = this.agents[i];
-            if (agent) {
-                agent.update(dt, elapsed);
+            if (!agent) continue;
+            const stride = this.updateStride(agent, pp);
+            let step = dt + (agent._skipDt || 0);
+            if (stride > 1 && (this._frame + i) % stride !== 0) {
+                // Waktu yang terlewat dikumpulkan lalu dijalankan sekaligus (gerak & animasi tetap sinkron)
+                agent._skipDt = step;
+                continue;
             }
+            agent._skipDt = 0;
+            agent.update(Math.min(0.1, step), elapsed);
         }
 
         this.updateAutoLockCrosshair(dt);
+    }
+
+    // AI throttling: musuh yang tenang & jauh dari pemain (di luar radius aggro + jarak aman) cukup diperbarui
+    // tiap 2 atau 4 frame. Yang sedang bertarung, terkena hit, melayang, terdorong, atau mati tetap tiap frame.
+    updateStride(agent, pp) {
+        if (!pp || !agent.root || !agent.root.visible || agent.isDead) return 1;
+        const st = agent.state || 'IDLE';
+        if (st !== 'IDLE' && st !== 'SEEK_BOX') return 1;
+        if (!agent.isGrounded || (agent.knockbackVel && agent.knockbackVel.lengthSq() > 0.001)) return 1;
+        const m = agent.model;
+        if (m && (m.isPunching || m.isTakingHit)) return 1;
+        const p = agent.root.position;
+        const d = Math.hypot(p.x - pp.x, p.z - pp.z);
+        const aggro = agent.detectionRadius || 18;
+        if (d < aggro + 10) return 1;
+        return d < aggro + 40 ? 2 : 4;
     }
 }
 

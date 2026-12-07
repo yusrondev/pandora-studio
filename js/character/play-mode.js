@@ -7,12 +7,14 @@ function isPlayerDodging() {
 window.isPlayerDodging = isPlayerDodging;
 
 function triggerWolfKick() {
-    if (window.PandoraUltimateCasting || isPlayerDodging()) return;
+    if (window.PandoraUltimateCasting || window.PandoraFishingBusy || isPlayerDodging()) return;
     // Satu klik fisik bisa memicu pointerdown + mousedown + contextmenu sekaligus:
     // hanya event pertama dalam 40ms yang dihitung agar jumlah klik untuk combo akurat.
     const now = (typeof performance !== 'undefined') ? performance.now() : Date.now();
     if (now - lastKickTriggerTime < 40) return;
     lastKickTriggerTime = now;
+    // Tangan kosong + hero punya triangle.fbx: segitiga memutar klip itu, bukan tendangan
+    if (window.PandoraPadMoves && PandoraPadMoves.request('triangle')) return;
 
     const char = (typeof wolfCharacter !== 'undefined' && wolfCharacter) ? wolfCharacter : window.wolfCharacter;
     if (char && typeof char.triggerKick === 'function') {
@@ -23,11 +25,13 @@ window.triggerWolfKick = triggerWolfKick;
 
 let lastPunchTriggerTime = 0;
 function triggerWolfPunch() {
-    if (window.PandoraUltimateCasting || isPlayerDodging()) return;
+    if (window.PandoraUltimateCasting || window.PandoraFishingBusy || isPlayerDodging()) return;
     // Debounce 40ms agar pointerdown + mousedown fisik dihitung tepat 1x klik per input
     const now = (typeof performance !== 'undefined') ? performance.now() : Date.now();
     if (now - lastPunchTriggerTime < 40) return;
     lastPunchTriggerTime = now;
+    // Tangan kosong + hero punya square.fbx: kotak memutar klip itu, bukan pukulan
+    if (window.PandoraPadMoves && PandoraPadMoves.request('square')) return;
 
     const char = (typeof wolfCharacter !== 'undefined' && wolfCharacter) ? wolfCharacter : window.wolfCharacter;
     if (char && typeof char.triggerPunch === 'function') {
@@ -39,7 +43,7 @@ window.triggerWolfPunch = triggerWolfPunch;
 function startWolfBlock() {
     if (window.PandoraBackflip && PandoraBackflip.active) return;
     if (isPlayerDodging()) return;
-    if (window.PandoraUltimateCasting) return;
+    if (window.PandoraUltimateCasting || window.PandoraFishingBusy) return;
     const char = (typeof wolfCharacter !== 'undefined' && wolfCharacter) ? wolfCharacter : window.wolfCharacter;
     if (char && typeof char.startBlock === 'function') {
         char.startBlock();
@@ -489,10 +493,13 @@ function startPlayMode() {
         window.itemBoxManagerInstance.resetForPlay();
     }
     if (window.PandoraUltimate) PandoraUltimate.resetForPlay();
+    if (window.PandoraGearWheel) PandoraGearWheel.close(false);
+    if (window.PandoraFishing) PandoraFishing.reset();
     if (window.PandoraDodge) {
         PandoraDodge.stop(wolfCharacter);
         PandoraDodge.load();
     }
+    if (window.PandoraPadMoves) PandoraPadMoves.stop(wolfCharacter, true);
 
     if (window.plasmaWeaponInstance && typeof window.plasmaWeaponInstance.prewarm === 'function') {
         window.plasmaWeaponInstance.prewarm(renderer, scene, camera);
@@ -517,6 +524,7 @@ function startPlayMode() {
 function stopPlayMode() {
     if (window.PandoraBackflip) PandoraBackflip.stop(wolfCharacter);
     if (window.PandoraDodge) PandoraDodge.stop(wolfCharacter);
+    if (window.PandoraPadMoves) PandoraPadMoves.stop(wolfCharacter, true);
     const transitioning = !!(window.PandoraStageFlow && PandoraStageFlow.isTransitioning);
     // Game hasil generate tidak punya mode editor untuk dituju
     if (window.PANDORA_RUNTIME && !transitioning) return;
@@ -525,6 +533,8 @@ function stopPlayMode() {
     if (!transitioning && window.PandoraGameSession) PandoraGameSession.onDemoEnded();
 
     isPlayMode = false;
+    // Editor kembali ke bayangan realtime penuh (scene bisa diubah)
+    if (window.PandoraBakedShadow) PandoraBakedShadow.disable();
     if (!window.PANDORA_RUNTIME && !transitioning && typeof unbakeTrees === 'function') unbakeTrees();
     keys.w = false;
     keys.a = false;
@@ -555,6 +565,8 @@ function stopPlayMode() {
         window.itemBoxManagerInstance.resetForPlay();
     }
     if (window.PandoraUltimate) PandoraUltimate.resetForPlay();
+    if (window.PandoraGearWheel) PandoraGearWheel.close(false);
+    if (window.PandoraFishing) PandoraFishing.reset();
     if (typeof ItemSystem !== 'undefined') {
         ItemSystem.reset();
     }

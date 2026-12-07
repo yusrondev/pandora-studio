@@ -36,6 +36,8 @@ function tintGroundUnderGrass() {
 function applyMapDataToScene(mapData) {
     if (typeof StyleMeter !== 'undefined') StyleMeter.reset();
     if (!mapData) return;
+    // Bayangan panggang milik stage ini (js/core/baked-shadow.js); dipasang saat prepareStage
+    if (window.PandoraBakedShadow) PandoraBakedShadow.setStageRecord(mapData.bakedShadow || null);
 
     // Simpan snapshot untuk undo sebelum menerapkan map
     if (typeof saveState === 'function' && !mapData._skipHistory) {

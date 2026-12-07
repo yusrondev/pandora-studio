@@ -1,0 +1,363 @@
+/* =========================================================
+   RODA PILIHAN L1 (gaya roda senjata): tangan kosong + empat jenis joran. Tiap joran membawa umpannya
+   sendiri dan punya spesifikasi & warna berbeda (FISHING_ROD_TYPES), jadi pemain cukup memilih joran.
+   L1 / E membuka roda, waktu melambat, layar meredup. Mouse: arahkan lalu klik (atau tahan E,
+   arahkan, lepas). Sentuh: ketuk irisan untuk melihat, ketuk lagi untuk memakai.
+   Jurus (Bunshin, Rage, Ghosting) sengaja tidak ada: game difokuskan ke memancing dulu.
+   ========================================================= */
+const GEAR_WHEEL_TIMESCALE = 0.06;
+const GEAR_WHEEL_RECOVER = 0.25;
+
+const GEAR_WHEEL_ICONS = {
+    bag: '<path d="M10 19h28l-3 21H13z" /><path d="M17 19c0-6 3-10 7-10s7 4 7 10" /><path d="M16 27c4-3 9-3 13 0l4-3-1 4 1 4-4-3c-4 3-9 3-13 0z" fill="currentColor" stroke="none" />',
+    hand: '<path d="M17 27V14a2.6 2.6 0 015.2 0v9M22.2 23V10.5a2.6 2.6 0 015.2 0V23M27.4 23V12.5a2.6 2.6 0 015.2 0V24M32.6 24.5v-7a2.6 2.6 0 015.2 0V30c0 7.5-5.2 12.5-12.4 12.5h-1.2c-4.6 0-7.6-2.6-9.6-6.4l-4.2-8.2a2.7 2.7 0 014.7-2.6L17 27" />'
+};
+// ikon joran: batang berwarna sesuai joran, tebal mengikuti kekuatannya, reel & senar dengan warna teks
+function gearWheelRodIcon(t) {
+    const w = (1.8 + t.strength * 1.5).toFixed(1);
+    const nodes = t.look.nodes ? `<path d="M15.5 31l2.6 2.4M21.5 24.2l2.6 2.4M27.5 17.4l2.6 2.4M33.5 10.6l2.6 2.4" stroke="#3b2c1a" stroke-width="1.6" />` : '';
+    return `<path d="M9 40L39 6" stroke="${t.look.icon}" stroke-width="${w}" />${nodes}` +
+        `<path d="M9 40l3.6-4.1" stroke-width="${(+w + 1.6).toFixed(1)}" />` +
+        `<circle cx="15" cy="35.5" r="3.4" /><path d="M15 35.5l-3.2 3" />` +
+        `<path d="M39 6v20" stroke-width="1.3" stroke-dasharray="2 2.4" /><path d="M39 26c-1.8 0-2.4 2-2.4 4.2s1 4.8 2.4 4.8 2.4-2.6 2.4-4.8S40.8 26 39 26z" fill="currentColor" stroke="none" />`;
+}
+
+const PandoraGearWheel = {
+    isOpen: false,
+    hover: 0,
+    el: null,
+    openedAt: 0,
+    keyHeld: false,
+    movedByPointer: false,
+    recover: 0,
+    lastPointerType: 'mouse',
+
+    slots: [
+        { id: 'hand', kind: 'hand', label: 'Tangan', title: 'Tangan Kosong', desc: 'Simpan joran dan berjalan bebas dengan tangan kosong.' },
+        { id: 'bambu', kind: 'rod', label: 'Bambu' },
+        { id: 'karbon', kind: 'rod', label: 'Karbon' },
+        { id: 'fiber', kind: 'rod', label: 'Fiber' },
+        { id: 'ultralight', kind: 'rod', label: 'Ultralight' },
+        { id: 'bag', kind: 'bag', label: 'Tas', title: 'Tas Ikan', desc: 'Lihat ikan hasil tangkapan, rekor, dan koleksi jenis ikan.' }
+    ],
+
+    // ---------- Bangun ----------
+    build() {
+        if (this.el) return;
+        const n = this.slots.length;
+        const C = 260, R0 = 112, R1 = 236, RR = 226, GAP = 1.1;
+        const toXY = (r, deg) => {
+            const a = THREE.MathUtils.degToRad(deg);
+            return [C + Math.cos(a) * r, C + Math.sin(a) * r];
+        };
+        let wedges = '';
+        this.slots.forEach((slot, i) => {
+            const mid = -90 + i * (360 / n);
+            const a0 = mid - 180 / n + GAP, a1 = mid + 180 / n - GAP;
+            const [x0, y0] = toXY(R1, a0), [x1, y1] = toXY(R1, a1), [x2, y2] = toXY(R0, a1), [x3, y3] = toXY(R0, a0);
+            const d = `M${x0.toFixed(1)} ${y0.toFixed(1)}A${R1} ${R1} 0 0 1 ${x1.toFixed(1)} ${y1.toFixed(1)}L${x2.toFixed(1)} ${y2.toFixed(1)}A${R0} ${R0} 0 0 0 ${x3.toFixed(1)} ${y3.toFixed(1)}Z`;
+            // pita tepi luar: menyala saat irisan dipilih
+            const [r0x, r0y] = toXY(RR, a0), [r1x, r1y] = toXY(RR, a1);
+            const rim = `M${x0.toFixed(1)} ${y0.toFixed(1)}A${R1} ${R1} 0 0 1 ${x1.toFixed(1)} ${y1.toFixed(1)}L${r1x.toFixed(1)} ${r1y.toFixed(1)}A${RR} ${RR} 0 0 0 ${r0x.toFixed(1)} ${r0y.toFixed(1)}Z`;
+            const [ix, iy] = toXY((R0 + R1) / 2 + 4, mid);
+            const [ex, ey] = toXY(R0 + 12, mid);
+            wedges += `<g class="gw-wedge gw-${slot.kind}" data-i="${i}">
+                <path class="gw-shape" d="${d}" />
+                <path class="gw-rim" d="${rim}" />
+                <g class="gw-ico" transform="translate(${(ix - 20).toFixed(1)} ${(iy - 28).toFixed(1)}) scale(0.84)" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">${slot.kind === 'rod' ? gearWheelRodIcon(FISHING_ROD_TYPES[slot.id]) : GEAR_WHEEL_ICONS[slot.id]}</g>
+                <text class="gw-lab" x="${ix.toFixed(1)}" y="${(iy + 28).toFixed(1)}">${slot.label}</text>
+                <path class="gw-eq" d="M${ex.toFixed(1)} ${(ey - 5).toFixed(1)}l5 5-5 5-5-5z" />
+            </g>`;
+        });
+        const el = document.createElement('div');
+        el.id = 'gear-wheel';
+        el.innerHTML = `
+            <div class="gw-backdrop"></div>
+            <div class="gw-stage">
+            <div class="gw-wrap">
+                <svg class="gw-svg" viewBox="0 0 520 520" aria-hidden="true">
+                    <defs>
+                        <radialGradient id="gwHover" cx="50%" cy="50%" r="50%">
+                            <stop offset="45%" stop-color="rgba(255,181,97,0.05)" />
+                            <stop offset="100%" stop-color="rgba(255,181,97,0.34)" />
+                        </radialGradient>
+                    </defs>
+                    <circle class="gw-ring" cx="260" cy="260" r="244" />
+                    <circle class="gw-ring in" cx="260" cy="260" r="104" />
+                    ${wedges}
+                </svg>
+                <div class="gw-center">
+                    <div class="gw-kicker"></div>
+                    <div class="gw-name"></div>
+                    <button type="button" class="gw-use">Pakai</button>
+                </div>
+            </div>
+            <div class="gw-detail">
+                <div class="gw-dhead"><span class="gw-dname"></span><span class="gw-dtag"></span></div>
+                <div class="gw-desc"></div>
+                <div class="gw-stats"></div>
+            </div>
+            </div>
+            <div class="gw-help"></div>`;
+        document.body.appendChild(el);
+        this.el = el;
+        this.svg = el.querySelector('.gw-svg');
+        this.wedgeEls = Array.from(el.querySelectorAll('.gw-wedge'));
+        const q = (s) => el.querySelector(s);
+        this.ui = { kicker: q('.gw-kicker'), name: q('.gw-name'), desc: q('.gw-desc'), stats: q('.gw-stats'), use: q('.gw-use'), help: q('.gw-help'), dname: q('.gw-dname'), dtag: q('.gw-dtag') };
+        this.bindEvents();
+        this.resize();
+        window.addEventListener('resize', () => this.resize());
+    },
+
+    resize() {
+        if (!this.el) return;
+        // layar lebar: panel keterangan di samping roda; layar tegak: di bawahnya
+        const wide = window.innerWidth >= window.innerHeight * 1.05;
+        const size = wide
+            ? Math.min(window.innerWidth - 330, window.innerHeight * 0.84, 560)
+            : Math.min(window.innerWidth * 0.94, window.innerHeight * 0.6, 560);
+        this.el.style.setProperty('--gw', Math.round(Math.max(240, size)) + 'px');
+        this.el.classList.toggle('gw-wide', wide);
+        this.el.classList.toggle('gw-compact', size < 400);
+    },
+
+    bindEvents() {
+        const el = this.el;
+        el.addEventListener('pointermove', (e) => {
+            this.lastPointerType = e.pointerType || 'mouse';
+            if (e.pointerType !== 'mouse') return;
+            const i = this.slotAt(e.clientX, e.clientY);
+            if (i >= 0 && i !== this.hover) {
+                this.hover = i;
+                this.movedByPointer = true;
+                this.render();
+                if (window.PandoraFishing) PandoraFishing.sound('tick', 0.6);
+            }
+        });
+        el.addEventListener('pointerdown', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            this.lastPointerType = e.pointerType || 'mouse';
+            if (e.target.closest('.gw-use')) { this.confirm(); return; }
+            const i = this.slotAt(e.clientX, e.clientY);
+            if (i < 0) {
+                // ketuk di luar roda: tutup tanpa mengganti apa pun
+                if (!e.target.closest('.gw-center')) this.close();
+                return;
+            }
+            if (e.pointerType === 'mouse' || i === this.hover) {
+                this.hover = i;
+                this.confirm();
+            } else {
+                this.hover = i;
+                this.render();
+            }
+        });
+        // touchstart dicegah: tanpa ini ketukan yang menutup roda menjadi "klik hantu" pada tombol di bawahnya
+        ['click', 'mousedown', 'mouseup', 'contextmenu', 'touchstart', 'touchend'].forEach((t) => {
+            el.addEventListener(t, (e) => {
+                e.stopPropagation();
+                if (t === 'contextmenu' || t === 'touchstart' || t === 'touchend') e.preventDefault();
+            }, { passive: false });
+        });
+    },
+
+    slotAt(cx, cy) {
+        const r = this.svg.getBoundingClientRect();
+        const s = r.width / 520;
+        const dx = cx - (r.left + r.width / 2), dy = cy - (r.top + r.height / 2);
+        const d = Math.hypot(dx, dy) / s;
+        if (d < 116 * 0.92 || d > 290) return -1;
+        let deg = THREE.MathUtils.radToDeg(Math.atan2(dy, dx)) + 90;
+        deg = (deg + 360 + 180 / this.slots.length) % 360;
+        return Math.floor(deg / (360 / this.slots.length));
+    },
+
+    // ---------- Buka / tutup ----------
+    canOpen() {
+        if (typeof isPlayMode === 'undefined' || !isPlayMode || !window.wolfCharacter) return false;
+        if (typeof PlayerHealthState !== 'undefined' && PlayerHealthState.isDead) return false;
+        if (window.PandoraGamePaused || (window.PandoraStageFlow && PandoraStageFlow.isTransitioning)) return false;
+        if (typeof CinematicPlayer !== 'undefined' && CinematicPlayer.active) return false;
+        if (window.PandoraDodge && PandoraDodge.isBusy(wolfCharacter)) return false;
+        // saat ikan sedang ditarik / disorot roda tidak dibuka
+        if (window.PandoraFishing && ['fight', 'land', 'trophy', 'strike', 'cast'].includes(PandoraFishing.state)) return false;
+        return true;
+    },
+
+    toggle() {
+        if (this.isOpen) this.close();
+        else this.open();
+    },
+
+    open() {
+        if (this.isOpen || !this.canOpen()) return;
+        this.build();
+        this.isOpen = true;
+        this.openedAt = performance.now();
+        this.movedByPointer = false;
+        this.recover = 0;
+        // irisan awal = joran yang sedang dipegang, atau tangan kosong
+        const F = window.PandoraFishing;
+        this.hover = F && F.equipped ? Math.max(0, this.slots.findIndex(s => s.id === F.rodId)) : 0;
+        if (window.PandoraBackflip) PandoraBackflip.stop(wolfCharacter);
+        window.PandoraUltimateCasting = true;
+        window.PandoraTimeScale = GEAR_WHEEL_TIMESCALE;
+        document.body.classList.add('gear-wheel-open');
+        this.el.classList.add('open');
+        const touch = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+        this.ui.help.innerHTML = touch
+            ? '<span>Ketuk untuk melihat</span><span>Ketuk lagi untuk memakai</span><span>Ketuk luar untuk batal</span>'
+            : '<span><kbd>←</kbd><kbd>→</kbd> Pilih</span><span><kbd>Klik</kbd> Pakai</span><span><kbd>I</kbd> Tas</span><span><kbd>Esc</kbd> Batal</span>';
+        this.render();
+        if (navigator.vibrate) navigator.vibrate(10);
+    },
+
+    close() {
+        if (!this.isOpen) return;
+        this.isOpen = false;
+        this.keyHeld = false;
+        this.el.classList.remove('open');
+        document.body.classList.remove('gear-wheel-open');
+        window.PandoraUltimateCasting = false;
+        // waktu kembali normal secara halus
+        this.recover = GEAR_WHEEL_RECOVER;
+    },
+
+    update(realDt) {
+        // tas ikan terbuka: waktu ditahan lambat seperti roda, lalu pulih halus saat ditutup
+        if (window.PandoraFishBag && PandoraFishBag.holdsTime()) {
+            window.PandoraTimeScale = GEAR_WHEEL_TIMESCALE;
+            this.recover = GEAR_WHEEL_RECOVER;
+            return;
+        }
+        if (this.isOpen) {
+            if (!this.canStayOpen()) { this.close(); return; }
+            window.PandoraTimeScale = GEAR_WHEEL_TIMESCALE;
+        } else if (this.recover > 0) {
+            this.recover = Math.max(0, this.recover - realDt);
+            const k = THREE.MathUtils.smootherstep(1 - this.recover / GEAR_WHEEL_RECOVER, 0, 1);
+            window.PandoraTimeScale = THREE.MathUtils.lerp(GEAR_WHEEL_TIMESCALE, 1, k);
+        }
+    },
+
+    canStayOpen() {
+        if (typeof isPlayMode === 'undefined' || !isPlayMode) return false;
+        if (typeof PlayerHealthState !== 'undefined' && PlayerHealthState.isDead) return false;
+        if (typeof CinematicPlayer !== 'undefined' && CinematicPlayer.active) return false;
+        return true;
+    },
+
+    // ---------- Pilihan ----------
+    confirm() {
+        const slot = this.slots[this.hover];
+        const F = window.PandoraFishing;
+        if (F) {
+            if (slot.kind === 'hand') F.unequip(false);
+            else if (slot.kind === 'rod') F.equip(slot.id);
+        }
+        this.close();
+        if (slot.kind === 'bag' && window.PandoraFishBag) PandoraFishBag.open();
+    },
+
+    isEquipped(slot) {
+        const F = window.PandoraFishing;
+        if (slot.kind === 'bag') return false;
+        if (!F) return slot.kind === 'hand';
+        if (slot.kind === 'hand') return !F.equipped;
+        return F.equipped && F.rodId === slot.id;
+    },
+
+    // ---------- Gambar isi ----------
+    render() {
+        if (!this.el) return;
+        this.wedgeEls.forEach((w, i) => {
+            w.classList.toggle('hover', i === this.hover);
+            w.classList.toggle('equipped', this.isEquipped(this.slots[i]));
+        });
+        const slot = this.slots[this.hover];
+        const ui = this.ui;
+        let title = slot.title || slot.label, kicker = '', desc = slot.desc || '', stats = null;
+        const on = this.isEquipped(slot);
+        if (slot.kind === 'rod') {
+            const t = FISHING_ROD_TYPES[slot.id];
+            title = t.name;
+            desc = t.desc;
+            stats = fishingRodStats(t);
+            const bait = FISHING_TACKLE_TYPES[t.tackle];
+            kicker = (on ? 'Dipegang · ' : '') + 'Umpan ' + (bait ? bait.short.toLowerCase() : '-');
+        } else if (slot.kind === 'bag') {
+            const n = window.PandoraFishing ? (PandoraFishing.creel.items || []).length : 0;
+            kicker = n + ' / ' + FISH_BAG_CAPACITY + ' ekor';
+        } else {
+            kicker = on ? 'Sedang dipakai' : 'Simpan joran';
+        }
+        ui.kicker.textContent = kicker;
+        ui.name.textContent = slot.label;
+        ui.dname.textContent = title;
+        ui.dtag.textContent = on ? 'Dipakai' : '';
+        ui.desc.textContent = desc;
+        ui.stats.innerHTML = '';
+        if (stats) {
+            // bar bersegmen 10 petak seperti statistik senjata di game
+            stats.forEach(([label, v]) => {
+                const row = document.createElement('div');
+                row.className = 'gw-stat';
+                const n = Math.max(1, Math.round(v * 10));
+                let seg = '';
+                for (let j = 0; j < 10; j++) seg += `<i${j < n ? ' class="on"' : ''}></i>`;
+                row.innerHTML = `<em></em><span>${seg}</span>`;
+                row.querySelector('em').textContent = label;
+                ui.stats.appendChild(row);
+            });
+        }
+        ui.use.style.display = this.lastPointerType !== 'mouse' ? '' : 'none';
+    },
+
+    // ---------- Keyboard ----------
+    onKeyDown(event) {
+        if (typeof isPlayMode === 'undefined' || !isPlayMode) return;
+        if (event.code === 'KeyE') {
+            event.preventDefault();
+            if (event.repeat) return;
+            if (!this.isOpen) {
+                this.open();
+                this.keyHeld = this.isOpen;
+            } else {
+                this.confirm();
+            }
+            return;
+        }
+        if (!this.isOpen) return;
+        const k = event.code;
+        const handled = ['Escape', 'Enter', 'Space', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'KeyA', 'KeyD', 'KeyW', 'KeyS', 'KeyQ'];
+        // tombol roda tidak boleh sampai ke kontrol gerak (Space jadi lompat setelah roda tertutup)
+        if (handled.includes(k)) event.stopImmediatePropagation();
+        // tombol gerak yang sedang ditahan (lari) berulang otomatis: abaikan supaya pilihan tidak berputar sendiri
+        if (event.repeat && /^Key[WASD]$/.test(k)) return;
+        if (k === 'Escape') {
+            event.preventDefault();
+            this.close();
+        } else if (k === 'Enter' || k === 'Space') {
+            event.preventDefault();
+            this.confirm();
+        } else if (k === 'ArrowLeft' || k === 'ArrowRight' || k === 'KeyA' || k === 'KeyD' || k === 'ArrowUp' || k === 'ArrowDown') {
+            event.preventDefault();
+            const step = (k === 'ArrowRight' || k === 'KeyD' || k === 'ArrowDown') ? 1 : -1;
+            this.hover = (this.hover + step + this.slots.length) % this.slots.length;
+            this.render();
+        }
+    },
+
+    onKeyUp(event) {
+        if (event.code !== 'KeyE' || !this.keyHeld) return;
+        this.keyHeld = false;
+        // tahan E, arahkan mouse, lepas E = pakai (seperti roda senjata)
+        if (this.isOpen && this.movedByPointer && performance.now() - this.openedAt > 260) this.confirm();
+    }
+};
+
+window.PandoraGearWheel = PandoraGearWheel;
+window.addEventListener('keydown', (e) => PandoraGearWheel.onKeyDown(e), true);
+window.addEventListener('keyup', (e) => PandoraGearWheel.onKeyUp(e), true);

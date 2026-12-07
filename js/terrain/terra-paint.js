@@ -978,6 +978,8 @@ void terrainSample(vec3 baseCol){
     const grassCenter = new THREE.Vector3(1e9, 0, 0); let grassCamD = 0;
     const focus = new THREE.Vector3();
     function getFocus() {
+        // Pemanggangan bayangan (js/core/baked-shadow.js) membangun tanaman per petak map, bukan di sekitar pemain
+        if (TP.focusOverride) return focus.copy(TP.focusOverride);
         const pc = window.wolfCharacter, playerObj = pc && (pc.root || (pc.isObject3D ? pc : null));
         if (typeof isPlayMode !== 'undefined' && isPlayMode && playerObj) focus.copy(playerObj.position);
         else if (typeof controls !== 'undefined' && controls && controls.target) focus.copy(controls.target);
@@ -2447,7 +2449,7 @@ vec3 impN(vec4 n, float a, float th){ vec3 d = n.rgb / max(a, 1e-3) * 2. - 1.; r
     const fCenter = new THREE.Vector3(1e9, 0, 0);
     const plantFade = P => P._fade || (P._fade = { value: new THREE.Vector4(0, 0, 1e5, 2e5) });
     function rebuildPlants(k) {
-        const list = FL[k], P = PLANTS[k]; if (P.tree) colDirty = true;
+        const list = FL[k], P = PLANTS[k]; if (P.tree || P.solid) colDirty = true;
         if (P.mask !== undefined) return;
         if (!list.length && !fMeshes[k]) return;
         const ms = plantMeshes(k), cnt = ms.map(() => 0), per = Math.ceil(P.max / P.variants), f = getFocus(), cx = f.x, cz = f.z, R = Q.fdist * (P.tree || P.solid ? 1.6 : Q.lite ? 0.65 : 1); // ringan: bunga & semak kecil memudar lebih dekat
@@ -2478,8 +2480,8 @@ vec3 impN(vec4 n, float a, float th){ vec3 d = n.rgb / max(a, 1e-3) * 2. - 1.; r
                 full.instanceMatrix.array.set(d.mats.subarray(0, d.n * 16)); full.instanceColor.array.set(d.cols.subarray(0, d.n * 3));
                 const ft = full.geometry.attributes.aTone; if (ft && d.tones) { ft.array.set(d.tones.subarray(0, d.n)); ft.needsUpdate = true; }
                 full.count = d.n; full.instanceMatrix.needsUpdate = true; full.instanceColor.needsUpdate = true;
-                full.castShadow = !!P.shadow && Q.plantShadows; m.castShadow = false;
-            } else m.castShadow = !!P.shadow && Q.plantShadows;
+                full.castShadow = !!P.shadow && (Q.plantShadows || TP.bakeMode); m.castShadow = false;
+            } else m.castShadow = !!P.shadow && (Q.plantShadows || TP.bakeMode); // bake: bayangan tanaman selalu ikut, preset apa pun
         });
         cullDirty = true; // culling dihitung sekali di akhir frame, bukan per jenis
         renderer.shadowMap.needsUpdate = true;
@@ -2945,17 +2947,21 @@ vec3 impN(vec4 n, float a, float th){ vec3 d = n.rgb / max(a, 1e-3) * 2. - 1.; r
     function raysOn() { const sl = pandoraSun(); return TP.ready && !isXLow() && !!sl && sl.visible !== false && sl.castShadow && renderer.shadowMap.enabled && !!sl.shadow.map && (warmForce || raysSunUp() > 0.01); }
     const rayMat = new THREE.ShaderMaterial({
         depthTest: false, depthWrite: false, toneMapped: false, defines: { RN: MOBILE ? 14 : 24 },
-        uniforms: { tD: VOL.uD, tS: { value: null }, uSM: { value: new THREE.Matrix4() }, uPI: { value: new THREE.Matrix4() }, uCW: { value: new THREE.Matrix4() }, uCam: { value: new THREE.Vector3() }, uSun: TU.uSun, uMaxD: { value: 55 }, uDen: { value: 0.005 }, uJ: { value: 0 } },
+        uniforms: { tB: { value: null }, uBM: { value: new THREE.Matrix4() }, uBOn: { value: 0 }, tD: VOL.uD, tS: { value: null }, uSM: { value: new THREE.Matrix4() }, uPI: { value: new THREE.Matrix4() }, uCW: { value: new THREE.Matrix4() }, uCam: { value: new THREE.Vector3() }, uSun: TU.uSun, uMaxD: { value: 55 }, uDen: { value: 0.005 }, uJ: { value: 0 } },
         vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }',
         fragmentShader: `#include <packing>
-  uniform sampler2D tD, tS; uniform mat4 uSM, uPI, uCW; uniform vec3 uCam, uSun; uniform float uMaxD, uDen, uJ; varying vec2 vUv;
+  uniform sampler2D tD, tS, tB; uniform mat4 uSM, uPI, uCW, uBM; uniform vec3 uCam, uSun; uniform float uMaxD, uDen, uJ, uBOn; varying vec2 vUv;
+  // Bayangan panggang (js/core/baked-shadow.js): peta kedalaman matahari 16 bit di kanal RG
+  float bakedLit(vec3 p){ vec3 b = (uBM * vec4(p, 1.)).xyz; if (b.x <= 0. || b.x >= 1. || b.y <= 0. || b.y >= 1. || b.z >= 1.) return 1.;
+   vec4 t = texture2D(tB, b.xy); return step(b.z - .0015, dot(t.rg, vec2(65280. / 65536., 255. / 65536.))); }
   void main(){
    float d = texture2D(tD, vUv).r; vec4 vp = uPI * vec4(vUv * 2. - 1., d * 2. - 1., 1.); vp /= vp.w;
    vec3 wp = (uCW * vp).xyz, rd = wp - uCam; float L = length(rd); rd /= L; float D = min(L, uMaxD), st = D / float(RN);
    float j = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715))) + uJ);
    float acc = 0., wsum = 0.;
-   for (int i = 0; i < RN; i++) { float t = (float(i) + j) * st; vec3 sc = (uSM * vec4(uCam + rd * t, 1.)).xyz;
+   for (int i = 0; i < RN; i++) { float t = (float(i) + j) * st; vec3 wpi = uCam + rd * t, sc = (uSM * vec4(wpi, 1.)).xyz;
     float lit = 1.; if (all(greaterThan(sc, vec3(0.))) && all(lessThan(sc, vec3(1.)))) lit = step(sc.z - .0015, unpackRGBAToDepth(texture2D(tS, sc.xy)));
+    if (uBOn > .5) lit *= bakedLit(wpi);
     float w = exp(-t * uDen); acc += lit * w; wsum += w; }
    float lit = acc / max(wsum, 1e-4), amt = 1. - exp(-D * uDen);
    float c = dot(rd, uSun), g = .62, hg = (1. - g * g) / pow(1. + g * g - 2. * g * c, 1.5);
@@ -2981,7 +2987,10 @@ vec3 impN(vec4 n, float a, float th){ vec3 d = n.rgb / max(a, 1e-3) * 2. - 1.; r
             RAYS.rt = new THREE.WebGLRenderTarget(rw, rh, { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, format: THREE.RGBAFormat, type: hf ? THREE.HalfFloatType : THREE.UnsignedByteType, depthBuffer: false });
             rayCMat.uniforms.tR.value = RAYS.rt.texture; rayCMat.uniforms.uTx.value.set(1 / rw, 1 / rh);
         }
-        const u = rayMat.uniforms; u.tS.value = sl.shadow.map.texture; u.uSM.value.copy(sl.shadow.matrix); camera.updateMatrixWorld(); u.uPI.value.copy(camera.projectionMatrixInverse); u.uCW.value.copy(camera.matrixWorld); camera.getWorldPosition(u.uCam.value);
+        const u = rayMat.uniforms; u.tS.value = sl.shadow.map.texture; u.uSM.value.copy(sl.shadow.matrix);
+        // Saat bake aktif peta realtime hanya berisi karakter: celah daun dibaca dari tekstur panggang
+        const bk = window.PandoraBakedShadow, bOn = !!(bk && bk.isActive() && bk.texture);
+        u.uBOn.value = bOn ? 1 : 0; u.tB.value = bOn ? bk.texture : sl.shadow.map.texture; if (bOn) u.uBM.value.copy(bk.matrix); camera.updateMatrixWorld(); u.uPI.value.copy(camera.projectionMatrixInverse); u.uCW.value.copy(camera.matrixWorld); camera.getWorldPosition(u.uCam.value);
         const fog = scene.fog, fd = !fog ? 0.002 : fog.isFogExp2 ? fog.density : 2 / Math.max(1, fog.far); // kabut linear Pandora: kerapatan setara
         u.uDen.value = Math.max(0.004, fd * 2.2); u.uJ.value = (RAYS.f = (RAYS.f + 1) % 64) * 0.618;
         rayCMat.uniforms.uCol.value.copy(sl.color).multiplyScalar(Math.min(1.5, sl.intensity * Math.PI / 3)); // lampu three r128 (legacy) = intensitas fisik / PI
@@ -3231,10 +3240,29 @@ vec3 tpDec(vec4 c){ return uSceneSRGB > .5 ? sRGBToLinear(c).rgb : c.rgb; }`)
         { n: 'Nila', dep: 0.17, wid: 0.42, blunt: 0.55, back: [0.17, 0.2, 0.19], flank: [0.42, 0.46, 0.44], belly: [0.74, 0.74, 0.7], bars: 1, tail: 'round', dors: 'long', size: [0.22, 0.4], depth: [0.35, 0.65], spd: [0.1, 1.1], turn: 2.4, graze: 1, min: 0.35 },
         { n: 'Mas', dep: 0.15, wid: 0.55, blunt: 0.6, back: [0.5, 0.3, 0.07], flank: [0.86, 0.56, 0.16], belly: [0.96, 0.86, 0.6], scales: 1, tail: 'fork', dors: 'long', barb: 2, size: [0.35, 0.7], depth: [0.4, 0.7], spd: [0.1, 0.9], turn: 1.8, graze: 1, min: 0.45 },
         { n: 'Koi', dep: 0.145, wid: 0.55, blunt: 0.6, back: [0.95, 0.95, 0.92], flank: [0.95, 0.95, 0.92], belly: [0.97, 0.96, 0.94], koi: 1, tail: 'fork', dors: 'long', barb: 2, size: [0.35, 0.7], depth: [0.3, 0.6], spd: [0.1, 0.8], turn: 1.6, graze: 1, min: 0.45 },
-        { n: 'Lele', dep: 0.075, wid: 0.8, blunt: 0.45, back: [0.09, 0.09, 0.08], flank: [0.2, 0.19, 0.16], belly: [0.55, 0.52, 0.44], tail: 'round', dors: 'lele', barb: 4, size: [0.4, 0.75], depth: [0.92, 0.97], spd: [0.05, 0.8], turn: 1.6, bottom: 1, min: 0.5 }
+        { n: 'Lele', dep: 0.075, wid: 0.8, blunt: 0.45, back: [0.09, 0.09, 0.08], flank: [0.2, 0.19, 0.16], belly: [0.55, 0.52, 0.44], tail: 'round', dors: 'lele', barb: 4, size: [0.4, 0.75], depth: [0.92, 0.97], spd: [0.05, 0.8], turn: 1.6, bottom: 1, cat: 1, min: 0.5 },
+        // jenis tambahan (ikan air tawar Nusantara): tiap jenis punya bentuk badan, warna, dan kebiasaan sendiri
+        { n: 'Mujair', dep: 0.16, wid: 0.42, blunt: 0.55, back: [0.08, 0.09, 0.08], flank: [0.26, 0.28, 0.26], belly: [0.52, 0.52, 0.47], bars: 1, tail: 'round', dors: 'long', size: [0.15, 0.3], depth: [0.3, 0.6], spd: [0.1, 1.1], turn: 2.5, graze: 1, min: 0.3 },
+        { n: 'Gurame', dep: 0.21, wid: 0.36, blunt: 0.48, back: [0.3, 0.29, 0.2], flank: [0.62, 0.6, 0.48], belly: [0.88, 0.84, 0.72], bars: 1, tail: 'round', dors: 'long', size: [0.35, 0.65], depth: [0.25, 0.55], spd: [0.08, 0.8], turn: 1.5, graze: 1, min: 0.5 },
+        { n: 'Patin', dep: 0.1, wid: 0.55, blunt: 0.55, back: [0.18, 0.2, 0.24], flank: [0.6, 0.63, 0.67], belly: [0.92, 0.92, 0.92], tail: 'fork', dors: 'short', barb: 2, cat: 1, size: [0.45, 0.9], depth: [0.55, 0.85], spd: [0.15, 1.2], turn: 2, school: 1, min: 0.6 },
+        { n: 'Baung', dep: 0.085, wid: 0.65, blunt: 0.5, back: [0.24, 0.19, 0.13], flank: [0.46, 0.38, 0.27], belly: [0.8, 0.75, 0.62], tail: 'fork', dors: 'short', barb: 4, cat: 1, size: [0.3, 0.6], depth: [0.85, 0.96], spd: [0.05, 0.9], turn: 1.8, bottom: 1, min: 0.5 },
+        { n: 'Gabus', dep: 0.07, wid: 0.85, blunt: 0.4, back: [0.1, 0.11, 0.08], flank: [0.3, 0.29, 0.22], belly: [0.72, 0.7, 0.6], spots: 0.2, tail: 'round', dors: 'long', size: [0.3, 0.6], depth: [0.4, 0.8], spd: [0.05, 1.4], turn: 2.2, min: 0.4 },
+        { n: 'Toman', dep: 0.075, wid: 0.85, blunt: 0.4, back: [0.08, 0.09, 0.07], flank: [0.24, 0.22, 0.16], belly: [0.78, 0.74, 0.62], band: [0.72, 0.36, 0.14], spots: 0.2, tail: 'round', dors: 'long', size: [0.6, 1.1], depth: [0.35, 0.7], spd: [0.05, 1.6], turn: 2, min: 0.7 },
+        { n: 'Arwana', dep: 0.105, wid: 0.32, blunt: 0.62, back: [0.5, 0.36, 0.08], flank: [0.96, 0.72, 0.2], belly: [0.99, 0.88, 0.55], tail: 'round', dors: 'short', barb: 2, size: [0.55, 0.9], depth: [0.05, 0.2], spd: [0.15, 1.2], turn: 2.2, min: 0.6 },
+        { n: 'Dewa', dep: 0.14, wid: 0.5, blunt: 0.62, back: [0.16, 0.22, 0.2], flank: [0.66, 0.64, 0.54], belly: [0.92, 0.9, 0.8], band: [0.55, 0.42, 0.24], tail: 'fork', dors: 'short', barb: 4, size: [0.6, 1.1], depth: [0.35, 0.65], spd: [0.2, 1.5], turn: 2, rheo: 1, min: 0.7 }
     ];
+    // Kelangkaan & bobot kemunculan. Pengaturan per map (centang, populasi, ukuran) ada di S.fishCfg (panel Pahat > Ikan).
+    const FISH_RARITY = { Wader: 'Umum', Nila: 'Umum', Mujair: 'Umum', Mas: 'Sedang', Lele: 'Sedang', Baung: 'Sedang', Trout: 'Jarang', Gurame: 'Jarang', Patin: 'Jarang', Gabus: 'Jarang', Koi: 'Langka', Toman: 'Epik', Arwana: 'Legendaris', Dewa: 'Legendaris' };
+    const FISH_LABEL = { Wader: 'Wader', Trout: 'Trout', Nila: 'Nila', Mas: 'Mas', Koi: 'Koi', Lele: 'Lele', Mujair: 'Mujair', Gurame: 'Gurame', Patin: 'Patin', Baung: 'Baung', Gabus: 'Gabus', Toman: 'Toman', Arwana: 'Arwana Emas', Dewa: 'Ikan Dewa' };
+    const FISH_DEF_POP = { Umum: 8, Sedang: 5, Jarang: 3, Langka: 2, Epik: 1, Legendaris: 1 };
+    function fishCfgOf(n) {
+        if (!S.fishCfg) S.fishCfg = {};
+        let c = S.fishCfg[n];
+        if (!c) c = S.fishCfg[n] = { on: true, n: FISH_DEF_POP[FISH_RARITY[n]] || 3, size: 1 };
+        return c;
+    }
     function makeFishGeo(P) { // badan halus (40 cincin x 18 sisi), sirip bergaris jari-jari, sisik/mata/gurat sisi per piksel di shader
-        const L = 1, segs = 40, rad = 18, pos = [], col = [], ix = [], aT = [], aX = [], lele = P.n === 'Lele', sc = lele ? 0 : P.n === 'Wader' ? 0.6 : 1;
+        const L = 1, segs = 40, rad = 18, pos = [], col = [], ix = [], aT = [], aX = [], lele = !!P.cat, sc = lele ? 0 : P.n === 'Wader' ? 0.6 : 1;
         const prof = t => { const a = Math.pow(Math.sin(Math.PI * Math.pow(Math.min(1, t * 1.06), P.blunt)), 0.85); return P.dep * a * (1 - 0.62 * sstep(0.62, 1, t)) + 0.006; };
         for (let i = 0; i <= segs; i++) {
             const t = i / segs, z = (0.5 - t) * L, r = prof(t), hw = P.wid * (lele ? 1 + (1 - sstep(0, 0.4, t)) * 0.5 : 1) * (1 - 0.25 * sstep(0.75, 1, t));
@@ -3252,35 +3280,70 @@ vec3 tpDec(vec4 c){ return uSceneSRGB > .5 ? sRGBToLinear(c).rgb : c.rgb; }`)
             }
         }
         for (let i = 0; i < segs; i++) for (let j = 0; j < rad; j++) { const a = i * (rad + 1) + j, b = a + rad + 1; ix.push(a, b, a + 1, a + 1, b, b + 1); }
-        // sirip: tepi pangkal (di badan) dan garis luar; tiap segitiga punya salinan pangkal sendiri supaya garis jari-jari memancar dari akar
-        const fin = (base, outline, c) => {
-            const n = outline.length;
-            for (let k = 0; k < n - 1; k++) {
-                const f = (k + 0.5) / (n - 1), o = pos.length / 3, [bx, by, bz, bt] = base(f);
-                pos.push(bx, by, bz); aT.push(bt); aX.push(-1, f, 0); col.push(...lin(mixc(c, P.back, 0.3)));
-                for (const q of [outline[k], outline[k + 1]]) { pos.push(q[0], q[1], q[2]); aT.push(q[3]); aX.push(-1, q[4], 1); col.push(...lin(c)); }
-                ix.push(o, o + 1, o + 2, o, o + 2, o + 1);
+        // Sirip: tiap sirip berupa grid halus (u = sepanjang pangkal / antar jari-jari, v = pangkal -> tepi) dengan
+        // garis luar melengkung. aX = (-1 - jenis, u, v): jenis 0 = sirip tengah (ekor, punggung, dubur), 1 = sirip dada,
+        // 2 = sirip perut, 3 = sungut. Shader memakai u/v untuk jari-jari, tepi bergerigi, dan gerak lentur/kayuh.
+        const finGrid = (nu, nv, at, c0, c1, type) => {
+            const o = pos.length / 3;
+            for (let i = 0; i <= nu; i++) for (let j = 0; j <= nv; j++) {
+                const u = i / nu, v = j / nv, q = at(u, v);
+                pos.push(q[0], q[1], q[2]); aT.push(q[3]); aX.push(-1 - type, u, v); col.push(...lin(mixc(c0, c1, v * v)));
             }
+            for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) { const a = o + i * (nv + 1) + j, b = a + nv + 1; ix.push(a, b, a + 1, a + 1, b, b + 1); }
         };
         const zt = -0.5 * L + 0.02, fc = P.koi ? [0.95, 0.55, 0.25] : mixc(P.back, P.flank, 0.35), d = P.dep / 0.11, top = P.dep * 0.86;
-        const tailPts = P.tail === 'fork'
-            ? [[0, 0.015, zt, 1, 0], [0, 0.08 * d, zt - 0.07, 1, 0.15], [0, 0.14 * d, zt - 0.13, 1, 0.3], [0, 0.05 * d, zt - 0.06, 1, 0.45], [0, 0, zt - 0.045, 1, 0.5], [0, -0.05 * d, zt - 0.06, 1, 0.55], [0, -0.14 * d, zt - 0.13, 1, 0.7], [0, -0.08 * d, zt - 0.07, 1, 0.85], [0, -0.015, zt, 1, 1]]
-            : [[0, 0.015, zt, 1, 0], [0, 0.09 * d, zt - 0.05, 1, 0.2], [0, 0.11 * d, zt - 0.12, 1, 0.35], [0, 0.05 * d, zt - 0.16, 1, 0.45], [0, -0.05 * d, zt - 0.16, 1, 0.55], [0, -0.11 * d, zt - 0.12, 1, 0.65], [0, -0.09 * d, zt - 0.05, 1, 0.8], [0, -0.015, zt, 1, 1]];
-        fin(f => [0, (0.5 - f) * 0.03, zt + 0.03, 0.97], tailPts, fc);
-        const dz0 = P.dors === 'long' ? 0.2 : P.dors === 'lele' ? 0.1 : 0.07, dz1 = P.dors === 'long' ? -0.25 : P.dors === 'lele' ? -0.02 : -0.15, dh = (P.dors === 'lele' ? 0.05 : 0.085) * d;
-        const dors = []; for (let k = 0; k <= 6; k++) { const f = k / 6, z = dz0 + (dz1 - dz0) * f, h = dh * (P.dors === 'long' ? (f < 0.15 ? f / 0.15 : 1 - (f - 0.15) * 0.55) : Math.sin(Math.PI * Math.pow(f, 0.6)) * (1 - f * 0.3)); dors.push([0, prof(0.5 - z) * 0.86 + h + 0.004, z - 0.02 * f, 0.5 - z, f]); }
-        fin(f => { const z = dz0 + (dz1 - dz0) * f; return [0, prof(0.5 - z) * 0.82, z, 0.5 - z]; }, dors, fc);
-        const an = []; for (let k = 0; k <= 4; k++) { const f = k / 4, z = -0.12 - 0.13 * f; an.push([0, -prof(0.5 - z) * 0.82 - 0.05 * d * Math.sin(Math.PI * Math.pow(f, 0.6)), z - 0.02, 0.5 - z, f]); }
-        fin(f => { const z = -0.12 - 0.13 * f; return [0, -prof(0.5 - z) * 0.8, z, 0.5 - z]; }, an, mixc(P.belly, fc, 0.5));
-        for (const sd of [-1, 1]) {
-            const pz = 0.3, pw = (0.1 + P.wid * 0.06), pl = [[sd * 0.05, -0.06, pz, 0.2, 0], [sd * pw, -0.1, pz - 0.07, 0.27, 0.35], [sd * pw * 0.9, -0.11, pz - 0.14, 0.34, 0.7], [sd * 0.05, -0.08, pz - 0.1, 0.3, 1]];
-            fin(f => [sd * 0.045, -0.055, pz - 0.04 * f, 0.22], pl, mixc(P.belly, fc, 0.5));
-            const vz = -0.05, vl = [[sd * 0.03, -top * 0.9, vz, 0.55, 0], [sd * 0.07, -top - 0.05 * d, vz - 0.06, 0.6, 0.5], [sd * 0.03, -top * 0.9, vz - 0.1, 0.62, 1]];
-            fin(f => [sd * 0.025, -top * 0.85, vz - 0.04 * f, 0.57], vl, mixc(P.belly, fc, 0.5));
+        const fin0 = mixc(fc, P.back, 0.25), fin1 = mixc(fc, [0.82, 0.84, 0.8], P.koi ? 0.15 : 0.28), finB = mixc(P.belly, fc, 0.5);
+        const lerp3 = (A, B, v) => [A[0] + (B[0] - A[0]) * v, A[1] + (B[1] - A[1]) * v, A[2] + (B[2] - A[2]) * v];
+        // --- ekor: pangkal tegak di batang ekor, cuping atas & bawah memanjang (bercabang) atau membulat
+        {
+            const hb = Math.max(0.012, prof(0.965) * 0.9), zb = zt + 0.035, fork = P.tail === 'fork', span = (fork ? 0.15 : 0.115) * d * (lele ? 0.85 : 1);
+            const len = u => { const e = Math.abs(2 * u - 1); return fork ? 0.075 + 0.115 * Math.pow(e, 1.25) - 0.012 * Math.pow(e, 8) : 0.15 * (1 - 0.42 * e * e) * (lele ? 0.9 : 1); };
+            finGrid(14, 5, (u, v) => {
+                const by = (0.5 - u) * 2 * hb, ty = (0.5 - u) * 2 * span * (fork ? 1 : 1 - 0.1 * Math.abs(2 * u - 1)), tz = zt - len(u);
+                const y = by + (ty - by) * Math.pow(v, 0.85), z = zb + (tz - zb) * v + Math.sin(Math.PI * v) * 0.006;
+                return [0, y, z, 0.5 - z];
+            }, fin0, fin1, 0);
         }
+        // --- sirip punggung: layar yang condong ke belakang (pendek runcing / panjang / rendah memanjang pada lele)
+        {
+            const dz0 = P.dors === 'long' ? 0.2 : P.dors === 'lele' ? 0.1 : 0.08, dz1 = P.dors === 'long' ? -0.26 : P.dors === 'lele' ? -0.05 : -0.14, dh = (P.dors === 'lele' ? 0.045 : 0.095) * d;
+            const h = u => P.dors === 'long' ? dh * (u < 0.12 ? Math.sin(u / 0.12 * Math.PI / 2) : 1 - (u - 0.12) * 0.45) * (1 - Math.pow(u, 6) * 0.6)
+                : dh * Math.sin(Math.PI * Math.pow(u, 0.5)) * (1 - u * 0.25);
+            finGrid(14, 4, (u, v) => {
+                const z0 = dz0 + (dz1 - dz0) * u, yb = prof(0.5 - z0) * 0.83, hh = h(u) + 0.004, z = z0 - hh * 0.5 * v * v, y = yb + hh * v;
+                return [0, y, z, 0.5 - z];
+            }, fin0, fin1, 0);
+        }
+        // --- sirip dubur di bawah, dekat ekor
+        finGrid(9, 3, (u, v) => {
+            const z0 = -0.12 - 0.14 * u, yb = -prof(0.5 - z0) * 0.8, hh = (0.058 * d * Math.sin(Math.PI * Math.pow(u, 0.55)) + 0.003) * (lele ? 1.3 : 1), z = z0 - hh * 0.45 * v * v;
+            return [0, yb - hh * v, z, 0.5 - z];
+        }, finB, fin1, 0);
+        for (const sd of [-1, 1]) {
+            // --- sirip dada: dayung membulat di belakang tutup insang, menyudut keluar & ke bawah, jari-jari menyebar
+            const tp = 0.23, zp = 0.5 - tp, bx = prof(tp) * P.wid * 0.8, byp = -prof(tp) * 0.32, Lp = (lele ? 0.1 : 0.14) * (0.8 + 0.2 * d);
+            finGrid(8, 4, (u, v) => {
+                const B = [sd * bx, byp - u * 0.018, zp - u * 0.022];
+                const a = (u - 0.5) * 1.0, dx = sd * (0.42 + 0.08 * Math.cos(a)), dy = -0.28 - Math.sin(a) * 0.55, dz = -1;
+                const ln = Lp * (0.62 + 0.38 * Math.sin(Math.PI * (0.15 + 0.7 * u))) / Math.hypot(dx, dy, dz);
+                const T = [B[0] + dx * ln, B[1] + dy * ln, B[2] + dz * ln], q = lerp3(B, T, v);
+                q[0] += sd * Math.sin(Math.PI * v) * 0.006; return [q[0], q[1], q[2], 0.5 - q[2]];
+            }, mixc(finB, fc, 0.3), fin1, 1);
+            // --- sirip perut: kecil di bawah perut
+            const tv = 0.55, zv = 0.5 - tv, Lv = 0.075 * (0.8 + 0.2 * d);
+            finGrid(5, 3, (u, v) => {
+                const B = [sd * prof(tv) * P.wid * 0.35, -prof(tv) * 0.86, zv - u * 0.03];
+                const a = (u - 0.5) * 0.6, dx = sd * 0.3, dy = -0.55 - a * 0.4, dz = -1, ln = Lv * (0.7 + 0.3 * Math.sin(Math.PI * u)) / Math.hypot(dx, dy, dz);
+                const q = lerp3(B, [B[0] + dx * ln, B[1] + dy * ln, B[2] + dz * ln], v); return [q[0], q[1], q[2], 0.5 - q[2]];
+            }, finB, fin1, 2);
+        }
+        // --- sungut (lele, patin, baung, mas): pita tipis meruncing dari sudut mulut
         if (P.barb) for (let bI = 0; bI < P.barb; bI++) {
             const sd = bI & 1 ? 1 : -1, lo = bI > 1 ? -0.03 : 0, len = lele ? 0.22 : 0.07;
-            fin(() => [sd * 0.025, lo - 0.012, 0.47, 0.02], [[sd * 0.03, lo - 0.01, 0.47, 0.02, 0], [sd * (0.05 + len * 0.6), lo - 0.035, 0.47 - len * 0.7, 0.1, 0.5], [sd * (0.05 + len * 0.65), lo - 0.04, 0.47 - len * 0.75, 0.1, 1]], [0.12, 0.1, 0.08]);
+            finGrid(1, 6, (u, v) => {
+                const w = 0.006 * (1 - v * 0.85) * (u - 0.5) * 2, droop = v * v * len * 0.35;
+                return [sd * (0.03 + v * len * 0.55), lo - 0.012 - droop + w, 0.47 - v * len * 0.75, 0.02 + v * 0.08];
+            }, [0.12, 0.1, 0.08], [0.2, 0.17, 0.13], 3);
         }
         const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setAttribute('aT', new THREE.Float32BufferAttribute(aT, 1)); g.setAttribute('aX', new THREE.Float32BufferAttribute(aX, 3));
         g.setIndex(ix); g.computeVertexNormals(); return g;
@@ -3289,16 +3352,41 @@ vec3 tpDec(vec4 c){ return uSceneSRGB > .5 ? sRGBToLinear(c).rgb : c.rgb; }`)
     // (iridescence 0.3, IOR 1.3, tebal 180-480 nm di Terra Paint) didekati dengan pergeseran warna spekular yang bergantung sudut pandang.
     const fishMat = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.38, metalness: 0.05, side: THREE.DoubleSide, clearcoat: 0.15, clearcoatRoughness: 0.3 });
     fishMat.envMapIntensity = 0.6;
-    fishMat.customProgramCacheKey = () => 'terraFish_v2';
+    fishMat.customProgramCacheKey = () => 'terraFish_v3';
     fishMat.onBeforeCompile = sh => {
-        sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aT; attribute vec3 aPh; attribute vec3 aX; varying float vFT; varying vec3 vFX;')
+        sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aT; attribute vec4 aPh; attribute vec3 aX; varying float vFT; varying vec3 vFX;')
             .replace('#include <begin_vertex>', `vec3 transformed = vec3(position); vFT = aT; vFX = aX;
-  { float t = aT, amp = (.015 + .11*t*t)*(.6 + aPh.y), w = sin(aPh.x - t*5.2); transformed.x += w*amp; }`)
-            .replace('#include <beginnormal_vertex>', `vec3 objectNormal = vec3(normal); { float t = aT, amp = (.015 + .11*t*t)*(.6 + aPh.y); objectNormal.x -= cos(aPh.x - t*5.2)*amp*5.2*.8; }`);
+  { float t = aT, amp = (.015 + .11*t*t)*(.6 + aPh.y), w = sin(aPh.x - t*5.2); transformed.x += w*amp;
+    float tb = t - .45; transformed.x -= aPh.w*tb*tb; // lengkung badan saat berbelok: kepala & ekor ke dalam belokan
+    if(aX.x < -.5){ float ty = floor(-aX.x + .5), u = aX.y, v = aX.z, sw = .5 + aPh.y;
+      if(ty < 1.5){ // sirip tengah: selaput melentur menyusul gelombang badan, tepi bergetar halus
+        transformed.x += sin(aPh.x - t*5.2 - v*1.5 - u*.8)*(.01 + .045*t)*v*sw + sin(aPh.x*1.7 - u*7.)*.004*v;
+      } else if(ty < 2.5){ // sirip dada: mengayuh pelan saat diam, terlipat rapat ke badan saat melaju
+        float sd = sign(position.x), fold = clamp(aPh.y*.9, 0., .85), k = v*(.55 + .45*u), w = sin(aPh.x*.5 + u*.9);
+        transformed.x += sd*(w*.028*(1. - fold) - fold*.045)*k;
+        transformed.y += cos(aPh.x*.5 + u*.9)*.016*k*(1. - fold);
+        transformed.z -= fold*.02*k;
+      } else if(ty < 3.5){ // sirip perut: kibasan kecil
+        transformed.x += sign(position.x)*sin(aPh.x*.5 + 1.3)*.008*v;
+      } else { // sungut melambai
+        transformed.x += sin(aPh.x*.8 + v*2.)*.012*v*v; transformed.y += sin(aPh.x*.6 + v*1.5)*.006*v;
+      }
+    } }`)
+            .replace('#include <beginnormal_vertex>', `vec3 objectNormal = vec3(normal); { float t = aT, amp = (.015 + .11*t*t)*(.6 + aPh.y); objectNormal.x -= cos(aPh.x - t*5.2)*amp*5.2*.8 + 2.*aPh.w*(t - .45)*.8; }`);
         sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vFT; varying vec3 vFX; float fRgh = .38, fScl = 0.;')
             .replace('#include <color_fragment>', `#include <color_fragment>
- if(vFX.x < -.5){ // sirip: garis jari-jari memancar, selaput tipis pucat, ujung lebih gelap
-  float ry = abs(fract(vFX.y*11.) - .5)*2.; diffuseColor.rgb *= mix(.72, 1.12, smoothstep(.15, .55, ry)) * mix(1., .7, vFX.z*vFX.z); fRgh = .5;
+ if(vFX.x < -.5){ // sirip: jari-jari tipis lebih gelap, selaput makin pucat ke tepi, tepi bergerigi di antara jari-jari
+  float ty = floor(-vFX.x + .5), u = vFX.y, v = vFX.z;
+  if(ty < 3.5){
+   float rc = ty < 1.5 ? 17. : ty < 2.5 ? 10. : 6.;
+   float ry = abs(fract(u*rc + .5) - .5)*2.; // 0 = di jari-jari, 1 = tengah selaput
+   if(v > 1. - .13*pow(ry, 1.6)) discard;
+   float ray = smoothstep(.32, .05, ry)*smoothstep(1., .55, v);
+   diffuseColor.rgb *= mix(1., .62, ray);
+   diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb*1.18 + .03, smoothstep(.35, 1., v)*(1. - ray)*.7);
+   diffuseColor.rgb *= mix(.82, 1., smoothstep(0., .25, v)); // pangkal sedikit gelap (bayangan badan)
+   fRgh = .42;
+  } else fRgh = .5;
  } else {
   float t = vFT, ang = vFX.x*6.2832, cy = cos(ang);
   // sisik bertumpuk (baris berselang), memudar di kepala & perut
@@ -3309,8 +3397,13 @@ vec3 tpDec(vec4 c){ return uSceneSRGB > .5 ? sRGBToLinear(c).rgb : c.rgb; }`)
   float gill = smoothstep(.012, 0., abs(t - .2 - .035*cy*cy)) * smoothstep(-.95, -.3, cy); diffuseColor.rgb *= 1. - gill*.45;
   float lat = smoothstep(.04, 0., abs(cy - .08)) * smoothstep(.2, .3, t) * smoothstep(.95, .8, t); diffuseColor.rgb *= 1. - lat*.3*vFX.y;
   // mata: pupil gelap, cincin iris keemasan
-  float su = abs(fract(vFX.x + .5) - .5); vec2 ed = vec2((t - .075)*1.6, (min(abs(su - .2), abs(su - .3)) )*.55); float er = length(ed);
-  if(abs(su - .25) < .12 && er < .03){ diffuseColor.rgb = mix(vec3(.55, .42, .12), vec3(.01), smoothstep(.022, .015, er)); fRgh = .05; }
+  // satu mata di tiap sisi kepala (kiri & kanan), sedikit di atas garis tengah; su = jarak keliling dari punggung (0..0.5)
+  float su = abs(fract(vFX.x + .5) - .5); vec2 ed = vec2((t - .085)*1.05, (su - .2)*.62); float er = length(ed);
+  if(er < .034){ vec3 ec = mix(vec3(.62, .5, .2), vec3(.85, .72, .35), smoothstep(.026, .018, er)); // iris keemasan
+   ec = mix(ec, vec3(.005), smoothstep(.015, .011, er)); // pupil bulat
+   ec = mix(ec, vec3(.12, .1, .07), smoothstep(.028, .034, er)); // tepi gelap kelopak
+   ec += vec3(.9) * smoothstep(.006, .0, length(ed - vec2(-.006, -.006))); // kilau kornea
+   diffuseColor.rgb = ec; fRgh = .04; }
   // garis mulut
   diffuseColor.rgb *= 1. - smoothstep(.01, 0., abs(cy + .15))*smoothstep(.04, .0, t)*.6;
  }`)
@@ -3326,7 +3419,7 @@ vec3 tpDec(vec4 c){ return uSceneSRGB > .5 ? sRGBToLinear(c).rgb : c.rgb; }`)
     };
     const fishGroup = new THREE.Group(); fishGroup.name = 'TerraFish'; scene.add(fishGroup);
     const fishMeshes = FISH_SP.map((P, k) => {
-        P.seed = k * 1.7; const g = makeFishGeo(P), ph = new THREE.InstancedBufferAttribute(new Float32Array(FISH_MAX * 3), 3); ph.setUsage(THREE.DynamicDrawUsage); g.setAttribute('aPh', ph);
+        P.seed = k * 1.7; const g = makeFishGeo(P), ph = new THREE.InstancedBufferAttribute(new Float32Array(FISH_MAX * 4), 4); ph.setUsage(THREE.DynamicDrawUsage); g.setAttribute('aPh', ph);
         const m = new THREE.InstancedMesh(g, fishMat, FISH_MAX); m.count = 0; m.frustumCulled = false; m.castShadow = false; m.receiveShadow = true; m.userData.ph = ph;
         m.name = 'TerraFish_' + P.n; m.raycast = noRay; fishGroup.add(m); return m;
     });
@@ -3338,27 +3431,41 @@ vec3 tpDec(vec4 c){ return uSceneSRGB > .5 ? sRGBToLinear(c).rgb : c.rgb; }`)
         if (!S.fishOn || !wlBox || !TP.ready) { FISH.length = 0; fishMeshes.forEach(m => { m.count = 0; }); return; }
         const Hp = HA(), seg = SEG(), size = SIZE();
         const deep = []; for (let j = wlBox[1]; j <= wlBox[3]; j += 2) for (let i = wlBox[0]; i <= wlBox[2]; i += 2) { const o = j * VNW + i, w = WL[o]; if (w === w && w - Hp[o * 3 + 1] > 0.3) deep.push(o); }
-        const want = Math.min(MOBILE ? 40 : FISH_MAX, Math.round(deep.length / 50 * S.fishD));
+        // target per jenis = populasi (ekor) di pengaturan map; total dibatasi daya tampung air (luas air x "Daya
+        // tampung") dan batas perangkat. Bila melebihi, semua jenis dikurangi sebanding (minimal 1 ekor per jenis aktif).
+        const cap = Math.min(MOBILE ? 40 : FISH_MAX, Math.max(4, Math.round(deep.length / 12 * S.fishD)));
+        fishCap = cap;
+        let wantK = FISH_SP.map(P => { const c = fishCfgOf(P.n); return c.on ? c.n : 0; });
+        const tot = wantK.reduce((a, b) => a + b, 0);
+        if (tot > cap) { const k = cap / tot; wantK = wantK.map(v => v > 0 ? Math.max(1, Math.floor(v * k)) : 0); }
         for (let i = FISH.length - 1; i >= 0; i--) if (wAt(FISH[i].x, FISH[i].z) < 0.18) FISH.splice(i, 1);
-        while (FISH.length > want) FISH.pop();
+        const have = FISH_SP.map(() => 0); FISH.forEach(f => have[f.k]++);
+        for (let i = FISH.length - 1; i >= 0; i--) { const k = FISH[i].k; if (have[k] > wantK[k]) { FISH.splice(i, 1); have[k]--; } }
         let guard = 0;
-        while (FISH.length < want && deep.length && guard++ < 600) {
-            let o = deep[Math.floor(Math.random() * deep.length)];
-            for (let t = 0; t < 3; t++) { const o2 = deep[Math.floor(Math.random() * deep.length)]; if (WL[o2] - Hp[o2 * 3 + 1] > WL[o] - Hp[o * 3 + 1]) o = o2; } // utamakan bagian tengah alur yang dalam
-            const x = ((o % VNW) / seg - 0.5) * size + (Math.random() - 0.5) * 0.4, z = (Math.floor(o / VNW) / seg - 0.5) * size + (Math.random() - 0.5) * 0.4, dp = WL[o] - Hp[o * 3 + 1];
-            const fl = Math.hypot(WFX[o], WFZ[o]), have = FISH_SP.map(() => 0); FISH.forEach(f => have[f.k]++);
-            const wts = FISH_SP.map((P, k) => dp < P.min ? 0 : [0.9, fl > 0.3 ? 1.3 : 0.6, fl > 0.3 ? 0.6 : 1.2, fl > 0.3 ? 0.5 : 1, 0.5, dp > 0.8 ? 0.9 : 0.35][k] / (1 + have[k] * (k ? 0.35 : 0.12)));
-            let r = Math.random() * wts.reduce((a, b) => a + b, 0), k = 0; while (k < wts.length - 1 && (r -= wts[k]) > 0) k++; if (!wts[k]) continue;
-            const P = FISH_SP[k], n = P.school ? 3 + Math.floor(Math.random() * 4) : Math.random() < 0.3 ? 2 : 1, h0 = Math.random() * 6.283;
-            for (let q = 0; q < n && FISH.length < want; q++) {
-                const fx = x + (Math.random() - 0.5) * (P.school ? 0.8 : 1.5), fz = z + (Math.random() - 0.5) * (P.school ? 0.8 : 1.5); if (wAt(fx, fz) < P.min * 0.7) continue;
-                FISH.push({
-                    k, x: fx, z: fz, y: NaN, vy: 0, h: h0 + (Math.random() - 0.5) * (P.school ? 0.4 : 3), sp: P.spd[0], tsp: P.spd[0], turn: 0, ph: Math.random() * 6.283, s: P.size[0] + Math.pow(Math.random(), 1.5) * (P.size[1] - P.size[0]),
-                    dz: Math.random(), t: Math.random() * 3, st: 'cruise', wan: Math.random() * 6.283, pitch: 0, scare: 0
-                });
+        for (let k = 0; k < FISH_SP.length; k++) {
+            const P = FISH_SP[k], sizeK = fishCfgOf(P.n).size;
+            const cells = deep.filter(o => WL[o] - Hp[o * 3 + 1] >= P.min); if (!cells.length) continue;
+            while (have[k] < wantK[k] && guard++ < 900) {
+                let o = cells[Math.floor(Math.random() * cells.length)];
+                for (let t = 0; t < 3; t++) { const o2 = cells[Math.floor(Math.random() * cells.length)]; const f2 = Math.hypot(WFX[o2], WFZ[o2]); if (P.rheo ? f2 > Math.hypot(WFX[o], WFZ[o]) : WL[o2] - Hp[o2 * 3 + 1] > WL[o] - Hp[o * 3 + 1]) o = o2; } // trout & ikan dewa suka arus, lainnya bagian dalam
+                const x = ((o % VNW) / seg - 0.5) * size + (Math.random() - 0.5) * 0.4, z = (Math.floor(o / VNW) / seg - 0.5) * size + (Math.random() - 0.5) * 0.4;
+                const n = P.school ? Math.min(wantK[k] - have[k], 3 + Math.floor(Math.random() * 4)) : 1, h0 = Math.random() * 6.283;
+                for (let q = 0; q < n; q++) {
+                    const fx = x + (Math.random() - 0.5) * (P.school ? 0.8 : 1.5), fz = z + (Math.random() - 0.5) * (P.school ? 0.8 : 1.5); if (wAt(fx, fz) < P.min * 0.7) continue;
+                    const s0 = P.size[0] + Math.pow(Math.random(), 1.5) * (P.size[1] - P.size[0]);
+                    FISH.push({
+                        k, x: fx, z: fz, y: NaN, vy: 0, h: h0 + (Math.random() - 0.5) * (P.school ? 0.4 : 3), sp: P.spd[0], tsp: P.spd[0], turn: 0, ph: Math.random() * 6.283, s0, s: s0 * sizeK,
+                        dz: Math.random(), t: Math.random() * 3, st: 'cruise', wan: Math.random() * 6.283, pitch: 0, scare: 0
+                    });
+                    have[k]++;
+                }
             }
         }
+        if (TP._fishUI) TP._fishUI();
     }
+    let fishCap = 0;
+    // ukuran per jenis diubah di panel: ikan yang sudah ada ikut membesar/mengecil
+    function fishResize() { FISH.forEach(f => { const P = FISH_SP[f.k]; if (f.s0 == null) f.s0 = f.s; f.s = f.s0 * fishCfgOf(P.n).size; }); }
     const _fq = new THREE.Quaternion(), _fe = new THREE.Euler(0, 0, 0, 'YXZ'), _fcnt = new Int32Array(FISH_SP.length);
     // tinggi permukaan air terdekat (NaN = kering / di luar map), seperti wlAt di Terra Paint
     const wlAt = (x, z) => { const seg = SEG(), size = SIZE(), i = Math.round((x / size + 0.5) * seg), j = Math.round((z / size + 0.5) * seg); if (i < 0 || j < 0 || i > seg || j > seg || !WL.length) return NaN; return WL[j * VNW + i]; };
@@ -3443,6 +3550,10 @@ void main(){ vec2 p = gl_PointCoord - .5; p.y = -p.y; float o = abs(vO); if(o <=
     }
     TP.waterNoise = (x, z, p) => { NOISE.push({ x, z, p: p || 1 }); };
     TP.waterLevelAt = (x, z) => wlAt(x, z); TP.fish = FISH; TP.wake = WAKE_U;
+    // Dipakai engine memancing (js/fishing): kedalaman air, jenis & bentuk ikan, serta efek air yang sama dengan pemain
+    TP.waterDepthAt = (x, z) => wAt(x, z); TP.fishSpecies = FISH_SP; TP.fishRarity = n => FISH_RARITY[n] || 'Umum'; TP.fishCfg = n => fishCfgOf(n); TP.fishGeometry = k => fishMeshes[k] && fishMeshes[k].geometry; TP.fishMaterial = fishMat;
+    TP.waterRing = (x, z, amp, delay) => wakeRing(x, z, amp, delay); TP.waterSpray = (x, y, z, n, pw, fx, fz) => spray(x, y, z, n, pw, fx, fz);
+    TP.waterSplash = (x, y, z, pw, R) => bigSplash(x, y, z, pw, 0, 0, R || 0.08); TP.waterFoam = (x, z, pw) => splashFoam(x, z, pw);
     // Titik dorong tanaman: posisi kini tiap karakter + jejak pemain (tiap ~0.35 m) supaya tanaman yang baru dilewati
     // masih rebah lalu pulih. Pemain lebih dulu, musuh terdekat kamera mengisi sisa slot.
     const PUSHERS = new Map();
@@ -3539,6 +3650,8 @@ float wetK(){ float sub = smoothstep(uWetW + .05, uWetW - .01, vWetY); // terend
         if (!(s.wetA > 0)) s.wetH = -1e4;
         U.uWetLine.value = py + s.wetH; U.uWetA.value = s.wetA;
     }
+    const WAKE_EXTRA = [];
+    TP.wakeExtra = (x, z, vx, vz, r, k) => { if (WAKE_EXTRA.length < 4) WAKE_EXTRA.push({ x, z, vx, vz, r, k: Math.max(0, Math.min(1, k)) }); };
     function updateWake(dt) {
         THREATS.length = 0; updateDrops(Math.min(dt, 0.05));
         const U = WAKE_U.uWader.value, UV = WAKE_U.uWaderV.value; U[0].w = U[1].w = 0; UV[0].w = UV[1].w = 0;
@@ -3620,6 +3733,13 @@ float wetK(){ float sub = smoothstep(uWetW + .05, uWetW - .01, vWetY); // terend
             }
             if (ui < 2) { UV[ui].set(sp > 0.1 ? s.vx / sp : 0, sp > 0.1 ? s.vz / sp : 0, sp, vk); U[ui++].set(p.x, p.z, Math.min(1, 0.3 + sp * 0.18), (0.12 + 0.05 * sub) * sc); } // radius pinggang ~0.25-0.35 m
         }
+        // sumber riak V tambahan (mis. ikan yang sedang dilawan pemancing): diisi lewat TP.wakeExtra tiap frame
+        for (const e of WAKE_EXTRA) {
+            if (ui >= 2) break;
+            const sp = Math.hypot(e.vx, e.vz), vk = sstep(0.12, 0.9, sp) * e.k;
+            UV[ui].set(sp > 0.05 ? e.vx / sp : 0, sp > 0.05 ? e.vz / sp : 0, sp, vk); U[ui++].set(e.x, e.z, Math.min(1, 0.3 + sp * 0.18) * e.k, e.r);
+        }
+        WAKE_EXTRA.length = 0;
         for (const [r, s] of WADERS) if (GU.uTime.value - s.seen > 1) WADERS.delete(r);
         // Kirim jejak ke shader: [0] = posisi kini (kepala), lalu titik jalur terbaru -> terlama
         const now = GU.uTime.value, TU = WAKE_U.uTrail.value;
@@ -3703,7 +3823,7 @@ float wetK(){ float sub = smoothstep(uWetW + .05, uWetW - .01, vWetY); // terend
         const P = FISH_SP[f.k], L = f.s * S.fishS; f.pend = 0;
         const away = Math.atan2(f.z - tz, f.x - tx) + (Math.random() - 0.5) * 0.9;
         let da = away - f.h; da = Math.atan2(Math.sin(da), Math.cos(da));
-        f.h += da * (0.5 + Math.random() * 0.25); f.turn = da * 5;
+        f.h += da * (0.25 + Math.random() * 0.15); f.turn = da * 9; // C-start: sentakan belok cepat, badan melengkung, bukan melompat arah
         f.sp = Math.max(f.sp, P.spd[1] * (1.4 + k * 0.6)); f.tsp = P.spd[1] * (1.05 + k * 0.3);
         f.st = 'flee'; f.t = 1.3 + Math.random() * 1.2 + k; f.scare = f.t; f.fx = tx; f.fz = tz; f.alert = Math.min(2.5, (f.alert || 0) + 0.7);
         let best = null, bs = -1e9; // tempat berlindung: air terdalam di depan arah kabur, jauh dari ancaman
@@ -3816,8 +3936,16 @@ float wetK(){ float sub = smoothstep(uWetW + .05, uWetW - .01, vWetY); // terend
             // belok ke arah keinginan dengan batas kecepatan belok per jenis
             let da = Math.atan2(az, ax) - f.h; da = Math.atan2(Math.sin(da), Math.cos(da));
             const maxT = P.turn * (f.scare > 0 ? 2.6 : f.st === 'dart' || f.gt > 0 ? 1.8 : 1) * (f.st === 'rest' ? 0.25 : 1), tw = Math.max(-maxT, Math.min(maxT, da * 2.5));
-            f.turn += (tw - f.turn) * Math.min(1, dt * 4); f.h += f.turn * dt;
-            f.sp += (f.tsp - f.sp) * Math.min(1, dt * (f.tsp > f.sp ? 3.5 : 1.5));
+            f.turn += (tw - f.turn) * Math.min(1, dt * (f.scare > 0 ? 6 : 2.6)); f.h += f.turn * dt;
+            // renang "kibas lalu meluncur": beberapa kibasan ekor mendorong, lalu badan meluncur lurus melambat
+            const calm = f.scare <= 0 && f.st !== 'dart' && !(f.esc > 0) && f.tsp > 0.02 && f.tsp < P.spd[1] * 0.75;
+            f.bcT = (f.bcT || 0) - dt;
+            if (f.bcT <= 0) { f.gl = calm && !f.gl; f.bcT = f.gl ? 0.35 + Math.random() * 0.9 * (P.school ? 0.6 : 1) : 0.5 + Math.random() * 1.1; }
+            if (!calm) f.gl = false;
+            f.ak = (f.ak === undefined ? 1 : f.ak) + ((f.gl ? 0.18 : f.st === 'rest' ? 0.35 : 1) - (f.ak === undefined ? 1 : f.ak)) * Math.min(1, dt * 3);
+            const spT = f.tsp * (calm ? (f.gl ? 0.72 : 1.12) : 1);
+            f.sp += (spT - f.sp) * Math.min(1, dt * (spT > f.sp ? 2.4 * (0.4 + 0.6 * f.ak) : f.gl ? 0.7 : 1.4));
+            f.bd = (f.bd || 0) + (Math.max(-0.42, Math.min(0.42, f.turn * 0.14)) - (f.bd || 0)) * Math.min(1, dt * 8);
             // gerak: renang sendiri ditambah sebagian arus
             const dr = P.rheo ? 0.9 : 0.45, mvK = 1.4; // ikan dibesarkan (fishS) jadi lajunya ikut dinaikkan agar tidak terasa lamban
             const nx = f.x + (Math.cos(f.h) * f.sp * mvK + wx * fs * 0.35 * dr) * dt, nz = f.z + (Math.sin(f.h) * f.sp * mvK + wz * fs * 0.35 * dr) * dt;
@@ -3833,16 +3961,16 @@ float wetK(){ float sub = smoothstep(uWetW + .05, uWetW - .01, vWetY); // terend
             let top = lvl - 0.05 - L * 0.08, low = bed + L * 0.09; if (top < low) top = low = (lvl + bed) / 2; const ty = Math.max(low, Math.min(top, lvl - dep * fr));
             if (f.y !== f.y || Math.abs(f.y - ty) > 3) f.y = ty; const vyM = f.scare > 0 ? 1.3 : 0.6; f.vy += (Math.max(-vyM, Math.min(vyM, (ty - f.y) * 2.2)) - f.vy) * Math.min(1, dt * 2.5); f.y += f.vy * dt; if (f.y > top || f.y < low) { f.y = Math.max(low, Math.min(top, f.y)); f.vy *= 0.3; }
             const pt = f.st === 'graze' && f.y < bed + L * 0.3 ? 0.55 : -Math.atan2(f.vy, Math.max(0.15, f.sp)) * 0.8; f.pitch += (pt - f.pitch) * Math.min(1, dt * 2);
-            f.ph += dt * (3 + f.sp * 14 / Math.max(0.4, Math.sqrt(L * 2)) + (f.st === 'rest' ? 0 : 1.5));
+            f.ph += dt * (3 + f.sp * 14 / Math.max(0.4, Math.sqrt(L * 2)) + (f.st === 'rest' ? 0 : 1.5)) * (0.3 + 0.7 * f.ak);
         }
         for (const f of FISH) if (f.respawn) { f.respawn = 0; f.stuck = 0; const g = fishGoal(f.x, f.z, FISH_SP[f.k].min, 30); if (g) { f.x = g[0]; f.z = g[1]; f.y = NaN; f.vy = 0; } }
         _fcnt.fill(0);
         for (const f of FISH) {
             if (f.y !== f.y) continue;
             const m = fishMeshes[f.k], c = _fcnt[f.k]++, ph = m.userData.ph.array, L = f.s * S.fishS;
-            _fe.set(f.pitch, Math.PI / 2 - f.h, f.turn * -0.1); _fq.setFromEuler(_fe); _s.setScalar(L); _p.set(f.x, f.y, f.z);
+            _fe.set(f.pitch, Math.PI / 2 - f.h, (f.bd || 0) * -0.35); _fq.setFromEuler(_fe); _s.setScalar(L); _p.set(f.x, f.y, f.z);
             m.setMatrixAt(c, _m.compose(_p, _fq, _s)); const wl2 = WL[gIdx(f.x, f.z)];
-            ph[c * 3] = f.ph; ph[c * 3 + 1] = Math.min(1, f.sp * 0.9 + Math.abs(f.turn) * 0.15); ph[c * 3 + 2] = wl2 === wl2 ? Math.max(0, wl2 - f.y) : 0.3;
+            ph[c * 4] = f.ph; ph[c * 4 + 1] = Math.min(1, f.sp * 0.9 + Math.abs(f.turn) * 0.15) * (0.25 + 0.75 * (f.ak === undefined ? 1 : f.ak)) - 0.6 * (1 - (f.ak === undefined ? 1 : f.ak)) * 0.5; ph[c * 4 + 2] = wl2 === wl2 ? Math.max(0, wl2 - f.y) : 0.3; ph[c * 4 + 3] = f.bd || 0;
         }
         fishMeshes.forEach((m, k) => { m.count = _fcnt[k]; m.instanceMatrix.needsUpdate = true; m.userData.ph.needsUpdate = true; });
     }
@@ -4219,7 +4347,7 @@ float wetK(){ float sub = smoothstep(uWetW + .05, uWetW - .01, vWetY); // terend
         const wat = serializeWater();
         const isDefault = !anyW && !anyR && masks.every(m => !m) && !Object.keys(plants).length && !wat.water && !wat.gb && !CLINES.length;
         if (isDefault) return null;
-        return { v: 1, spl: SPL, nl: NL, splat, rut: anyR ? pack(RM, 1) : null, rutN: RUT, masks, plants, plantsAuto, plantsTone, layers, water: wat.water, gb: wat.gb, cl: CLINES.map(l => l.p.map(r2)), look: { hblend: S.hblend, nmul: S.nmul, macro: S.macro, gdens: S.gdens, gh: S.gh, grng: S.grng, bugD: S.bugD, fishOn: S.fishOn, fishD: S.fishD, fishS: S.fishS } };
+        return { v: 1, spl: SPL, nl: NL, splat, rut: anyR ? pack(RM, 1) : null, rutN: RUT, masks, plants, plantsAuto, plantsTone, layers, water: wat.water, gb: wat.gb, cl: CLINES.map(l => l.p.map(r2)), look: { hblend: S.hblend, nmul: S.nmul, macro: S.macro, gdens: S.gdens, gh: S.gh, grng: S.grng, bugD: S.bugD, fishOn: S.fishOn, fishD: S.fishD, fishS: S.fishS, fishCfg: S.fishCfg ? JSON.parse(JSON.stringify(S.fishCfg)) : undefined } };
     };
     function resetAll() {
         W.fill(0); RM.fill(128); OM.forEach(m => m.fill(0)); FL.forEach(l => { l.length = 0; }); setLines(null); colDirty = true;
@@ -4246,6 +4374,12 @@ float wetK(){ float sub = smoothstep(uWetW + .05, uWetW - .01, vWetY); // terend
                 if (Array.isArray(data.layers)) data.layers.forEach((l, i) => { if (LAYERS[i] && Array.isArray(l)) { LAYERS[i].scale = +l[0] || LAYERS[i].scale; LAYERS[i].n = Number.isFinite(+l[1]) ? +l[1] : LAYERS[i].n; } });
                 else LAYERS.forEach((l, i) => { l.scale = LAYER_DEFAULTS[i][0]; l.n = LAYER_DEFAULTS[i][1]; });
                 if (data.look) ['hblend', 'nmul', 'macro', 'gdens', 'gh', 'grng', 'bugD', 'fishD', 'fishS'].forEach(k => { if (Number.isFinite(+data.look[k])) S[k] = +data.look[k]; });
+                // pengaturan ikan per jenis: map lama tanpa data ini memakai bawaan (semua jenis, populasi sesuai kelangkaan)
+                S.fishCfg = {};
+                if (data.look && data.look.fishCfg && typeof data.look.fishCfg === 'object') Object.keys(data.look.fishCfg).forEach(n => {
+                    const c = data.look.fishCfg[n]; if (!c || !FISH_LABEL[n]) return;
+                    S.fishCfg[n] = { on: c.on !== false, n: Math.max(0, Math.min(30, Math.round(+c.n) || 0)), size: Math.max(0.5, Math.min(2, +c.size || 1)) };
+                });
                 if (data.look && typeof data.look.fishOn === 'boolean') S.fishOn = data.look.fishOn;
                 if (Array.isArray(data.cl)) setLines(data.cl);
                 loadWater(data);
@@ -4366,8 +4500,87 @@ float wetK(){ float sub = smoothstep(uWetW + .05, uWetW - .01, vWetY); // terend
     }
     let colGrid = null, colDirty = true; const COL_CELL = 4;
     const colKey = (ix, iz) => ix * 73856093 ^ iz * 19349663;
+    /* ---------- Batu: bentuk penampang asli setinggi badan ----------
+     * Tiap batu (batu, batu berlumut, tebing, pecahan) diubah ke dunia persis seperti saat dirender (posisi, miring,
+     * rotasi, skala), lalu titik-titik kulitnya yang berada setinggi badan (12 cm - 1.8 m di atas tanah) diproyeksikan
+     * ke bidang datar dan dikumpulkan per sudut (48 irisan) -> poligon bintang yang mengikuti lekuk batu.
+     * Dihitung malas (hanya batu di dekat pemain) dan disimpan sampai batunya berubah. Batu < 30 cm bisa dilangkahi. */
+    const ROCK_BINS = 48, ROCK_STEP = 0.3;
+    function rockLocal(k, v) {
+        const P = PLANTS[k]; P._rockL = P._rockL || [];
+        if (P._rockL[v]) return P._rockL[v];
+        const ms = plantMeshes(k), geo = ms[v % ms.length].geometry, pa = geo.attributes.position;
+        let rmax = 0; for (let i = 0; i < pa.count; i++) rmax = Math.max(rmax, Math.hypot(pa.getX(i), pa.getY(i), pa.getZ(i)));
+        return (P._rockL[v] = { pa, rmax });
+    }
+    const _rm = new THREE.Matrix4(), _rq = new THREE.Quaternion(), _re = new THREE.Euler(), _rp = new THREE.Vector3(), _rs = new THREE.Vector3(), _rv = new THREE.Vector3();
+    function rockShape(e) {
+        const it = e.it, P = PLANTS[e.k], g0 = heightAt(it.x, it.z);
+        const key = it.x + ',' + it.z + ',' + it.r + ',' + it.s + ',' + it.sy + ',' + it.tx + ',' + it.tz + ',' + (it.v | 0) + ',' + g0.toFixed(3);
+        if (it._rk === key) return it._rc;
+        const L = rockLocal(e.k, (it.v || 0) % P.variants), pa = L.pa;
+        _rp.set(it.x, g0 - (P.cliff ? 0.3 * it.s : 0.02), it.z); _re.set(it.tx * P.tilt, it.r, it.tz * P.tilt); _rq.setFromEuler(_re); _rs.set(it.s, it.s * it.sy, it.s);
+        _rm.compose(_rp, _rq, _rs);
+        const r = new Float32Array(ROCK_BINS); let top = -1e9, n = 0;
+        for (let i = 0; i < pa.count; i++) {
+            _rv.fromBufferAttribute(pa, i).applyMatrix4(_rm); top = Math.max(top, _rv.y);
+            const gy = heightAt(_rv.x, _rv.z), h = _rv.y - gy; if (h < 0.12 || _rv.y > g0 + 1.8 + Math.max(0, gy - g0)) continue;
+            const dx = _rv.x - it.x, dz = _rv.z - it.z, d = Math.hypot(dx, dz);
+            let b = Math.floor((Math.atan2(dz, dx) / 6.2832 + 0.5) * ROCK_BINS); if (b >= ROCK_BINS) b = 0;
+            if (d > r[b]) { if (!r[b]) n++; r[b] = d; }
+        }
+        let rc = null;
+        if (n >= 3 && top - g0 >= ROCK_STEP) {
+            // irisan kosong (jarang, di batu kecil) diisi interpolasi tetangga yang terisi
+            for (let b = 0; b < ROCK_BINS; b++) if (!r[b]) {
+                let a = 1, c = 1; while (!r[(b - a + ROCK_BINS) % ROCK_BINS] && a < ROCK_BINS) a++; while (!r[(b + c) % ROCK_BINS] && c < ROCK_BINS) c++;
+                const ra = r[(b - a + ROCK_BINS) % ROCK_BINS], rb = r[(b + c) % ROCK_BINS]; r[b] = ra + (rb - ra) * a / (a + c);
+            }
+            // titik poligon di tengah tiap irisan
+            const pts = new Float32Array(ROCK_BINS * 2); let rM = 0;
+            for (let b = 0; b < ROCK_BINS; b++) { const a = ((b + 0.5) / ROCK_BINS - 0.5) * 6.2832; pts[b * 2] = it.x + Math.cos(a) * r[b]; pts[b * 2 + 1] = it.z + Math.sin(a) * r[b]; rM = Math.max(rM, r[b]); }
+            rc = { pts, rM, top };
+        }
+        it._rk = key; it._rc = rc; return rc;
+    }
+    // dorong lingkaran keluar dari poligon batu; mengembalikan posisi baru di _rockOut atau false
+    const _rockOut = { x: 0, z: 0 };
+    function rockPush(rc, cx, cz, px, pz, rad) {
+        const dx0 = px - cx, dz0 = pz - cz; if (dx0 * dx0 + dz0 * dz0 > (rc.rM + rad) * (rc.rM + rad)) return false;
+        const pts = rc.pts; let best = 1e9, qx = 0, qz = 0, ex = 0, ez = 0, inside = false;
+        for (let b = 0; b < ROCK_BINS; b++) {
+            const b2 = (b + 1) % ROCK_BINS, ax = pts[b * 2], az = pts[b * 2 + 1], bx = pts[b2 * 2], bz = pts[b2 * 2 + 1], vx = bx - ax, vz = bz - az, L2 = vx * vx + vz * vz;
+            // titik di dalam poligon bintang: cek segitiga (pusat, a, b)
+            const c1 = (ax - cx) * (pz - cz) - (az - cz) * (px - cx), c2 = vx * (pz - az) - vz * (px - ax), c3 = (cx - bx) * (pz - bz) - (cz - bz) * (px - bx);
+            if (c1 >= 0 && c2 >= 0 && c3 >= 0) inside = true;
+            let t = L2 > 1e-9 ? ((px - ax) * vx + (pz - az) * vz) / L2 : 0; t = t < 0 ? 0 : t > 1 ? 1 : t;
+            const sx = ax + vx * t, sz = az + vz * t, d2 = (px - sx) * (px - sx) + (pz - sz) * (pz - sz);
+            if (d2 < best) { best = d2; qx = sx; qz = sz; const L = Math.sqrt(L2) || 1; ex = vz / L; ez = -vx / L; }
+        }
+        const d = Math.sqrt(best);
+        if (inside) {
+            // normal tepi menghadap keluar (poligon berputar berlawanan jarum jam di bidang x-z)
+            if (ex * (qx - cx) + ez * (qz - cz) < 0) { ex = -ex; ez = -ez; }
+            _rockOut.x = qx + ex * (rad + 0.005); _rockOut.z = qz + ez * (rad + 0.005); return true;
+        }
+        if (d >= rad) return false;
+        _rockOut.x = qx + (px - qx) / (d || 1) * rad; _rockOut.z = qz + (pz - qz) / (d || 1) * rad; return true;
+    }
+    let colStamp = 0;
     function buildColGrid() {
         colGrid = new Map(); colDirty = false;
+        PLANTS.forEach((P, k) => { // batu: masuk ke semua sel yang tersentuh lingkaran batasnya
+            if (P.tree || !P.solid || !FL[k].length) return;
+            for (const it of FL[k]) {
+                const L = rockLocal(k, (it.v || 0) % P.variants), rb = L.rmax * it.s * Math.max(1, it.sy) * 1.05 + 0.05;
+                if (rb < 0.12) continue;
+                const e = { rock: true, it, k, rb, st: 0 };
+                for (let ix = Math.floor((it.x - rb) / COL_CELL); ix <= Math.floor((it.x + rb) / COL_CELL); ix++)
+                    for (let iz = Math.floor((it.z - rb) / COL_CELL); iz <= Math.floor((it.z + rb) / COL_CELL); iz++) {
+                        const key = colKey(ix, iz); let arr = colGrid.get(key); if (!arr) colGrid.set(key, arr = []); arr.push(e);
+                    }
+            }
+        });
         PLANTS.forEach((P, k) => {
             if (!P.tree || !FL[k].length) return;
             for (const it of FL[k]) {
@@ -4390,11 +4603,20 @@ float wetK(){ float sub = smoothstep(uWetW + .05, uWetW - .01, vWetY); // terend
         if (!TP.ready) return null;
         if (colDirty || !colGrid) buildColGrid();
         let px = x, pz = z;
-        for (let iter = 0; iter < 2; iter++) {
+        for (let iter = 0; iter < 3; iter++) {
             const ix0 = Math.floor((px - rad - 1.5) / COL_CELL), ix1 = Math.floor((px + rad + 1.5) / COL_CELL), iz0 = Math.floor((pz - rad - 1.5) / COL_CELL), iz1 = Math.floor((pz + rad + 1.5) / COL_CELL);
+            colStamp++;
             for (let ix = ix0; ix <= ix1; ix++) for (let iz = iz0; iz <= iz1; iz++) {
                 const arr = colGrid.get(colKey(ix, iz)); if (!arr) continue;
                 for (const e of arr) {
+                    if (e.rock) {
+                        if (e.st === colStamp) continue; e.st = colStamp; // batu yang menempati beberapa sel: sekali saja
+                        const it = e.it, ddx = px - it.x, ddz = pz - it.z, mr = e.rb + rad; if (ddx * ddx + ddz * ddz >= mr * mr) continue;
+                        const rc = rockShape(e); if (!rc) continue;
+                        if (y !== undefined && y > rc.top - 0.2) continue; // di atas batu (melompat / turun dari tebing)
+                        if (rockPush(rc, it.x, it.z, px, pz, rad)) { px = _rockOut.x; pz = _rockOut.z; }
+                        continue;
+                    }
                     const dx = px - e.x, dz = pz - e.z, md = e.r + rad, d2 = dx * dx + dz * dz; if (d2 >= md * md) continue;
                     if (y !== undefined && y > heightAt(e.tx, e.tz) + e.h) continue; // di atas batang (mis. melompat dari tebing)
                     const d = Math.sqrt(d2); if (d > 1e-4) { px += dx / d * (md - d); pz += dz / d * (md - d); } else px += md;
@@ -4945,8 +5167,42 @@ float wetK(){ float sub = smoothstep(uWetW + .05, uWetW - .01, vWetY); // terend
         slider(fs, 'fvar', 'Variasi skala', 0, 0.8, 0.01, pc);
         // Ikan
         const fsl = $('#tp-fish-sliders');
-        slider(fsl, 'fishD', 'Jumlah ikan', 0.2, 3, 0.1, v => v.toFixed(1) + 'x', () => fishSync());
+        slider(fsl, 'fishD', 'Daya tampung air', 0.2, 3, 0.1, v => v.toFixed(1) + 'x', () => { fishSync(); fishTotalUI(); });
         slider(fsl, 'fishS', 'Ukuran ikan', 0.5, 5, 0.1, v => v.toFixed(1) + 'x');
+        // Daftar jenis ikan di danau/sungai map ini: centang, populasi (ekor), ukuran per jenis
+        const fsp = $('#tp-fish-species');
+        function fishTotalUI() {
+            const t = fsp && fsp.querySelector('.tp-fs-total'); if (!t) return;
+            const sum = FISH_SP.reduce((a, P) => { const c = fishCfgOf(P.n); return a + (c.on ? c.n : 0); }, 0);
+            t.textContent = sum + ' ekor' + (fishCap ? ' · air muat ' + fishCap : '');
+            t.classList.toggle('over', !!fishCap && sum > fishCap);
+            t.title = fishCap && sum > fishCap ? 'Air terlalu kecil: populasi dikurangi sebanding. Perluas air atau naikkan daya tampung.' : '';
+        }
+        function buildFishSpecies() {
+            if (!fsp) return;
+            const order = ['Umum', 'Sedang', 'Jarang', 'Langka', 'Epik', 'Legendaris'];
+            const list = FISH_SP.map(P => P.n).sort((a, b) => order.indexOf(FISH_RARITY[a]) - order.indexOf(FISH_RARITY[b]));
+            fsp.innerHTML = '<div class="tp-fs-head"><span>Jenis ikan di map ini</span><span class="tp-fs-total"></span></div>' + list.map(n => {
+                const c = fishCfgOf(n), r = FISH_RARITY[n];
+                return `<div class="tp-fs-row${c.on ? '' : ' off'}" data-n="${n}">
+                    <label class="tp-fs-name"><input type="checkbox"${c.on ? ' checked' : ''}><b>${FISH_LABEL[n]}</b><i class="tp-fs-rar r-${r.toLowerCase()}">${r}</i></label>
+                    <label class="tp-fs-ctl"><span>Populasi</span><input type="range" class="tp-fs-pop" min="0" max="30" step="1" value="${c.n}"><em>${c.n} ekor</em></label>
+                    <label class="tp-fs-ctl"><span>Ukuran</span><input type="range" class="tp-fs-size" min="0.5" max="2" step="0.05" value="${c.size}"><em>${c.size.toFixed(2)}x</em></label>
+                </div>`;
+            }).join('');
+            const total = fishTotalUI;
+            total();
+            let syncT = 0; const later = () => { clearTimeout(syncT); syncT = setTimeout(() => { fishSync(); fishTotalUI(); }, 120); };
+            fsp.querySelectorAll('.tp-fs-row').forEach(row => {
+                const c = fishCfgOf(row.dataset.n);
+                row.querySelector('input[type=checkbox]').addEventListener('change', e => { c.on = e.target.checked; row.classList.toggle('off', !c.on); total(); later(); });
+                const pop = row.querySelector('.tp-fs-pop'), size = row.querySelector('.tp-fs-size');
+                pop.addEventListener('input', () => { c.n = +pop.value; pop.nextElementSibling.textContent = c.n + ' ekor'; total(); later(); });
+                size.addEventListener('input', () => { c.size = +size.value; size.nextElementSibling.textContent = c.size.toFixed(2) + 'x'; fishResize(); });
+            });
+        }
+        buildFishSpecies();
+        TP._fishUI = fishTotalUI;
         const plantsEl = $('#tp-plants');
         plantsEl.innerHTML = PLANTS.map((p, i) => `<button type="button" class="tp-btn${i === S.plant ? ' active' : ''}" data-p="${i}">${p.name}</button>`).join('');
         plantsEl.querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
@@ -5032,7 +5288,7 @@ float wetK(){ float sub = smoothstep(uWetW + .05, uWetW - .01, vWetY); // terend
         return {
             drawThumb, selectLayer: selectLayerUI, syncMode,
             drawAllThumbs() { for (let L = 0; L < NL; L++) drawThumb(L); },
-            refresh() { Object.keys(sliders).forEach(k => sliders[k]()); const fo = $('#tp-fish-on'); if (fo) fo.checked = S.fishOn; }
+            refresh() { Object.keys(sliders).forEach(k => sliders[k]()); const fo = $('#tp-fish-on'); if (fo) fo.checked = S.fishOn; buildFishSpecies(); fishResize(); }
         };
     }
     ui = buildUI();

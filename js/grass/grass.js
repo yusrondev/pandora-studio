@@ -283,6 +283,10 @@ const genshinGrassShader = {
                 vec4 grassShadowWorld = mix(grassRootWorld, worldPosition, 0.2);
                 grassShadowWorld.y += directionalLightShadows[0].shadowNormalBias;
                 vDirectionalShadowCoord[0] = directionalShadowMatrix[0] * grassShadowWorld;
+                #if NUM_DIR_LIGHT_SHADOWS > 1
+                    // Bayangan panggang (js/core/baked-shadow.js) juga dibaca di pangkal helai
+                    vDirectionalShadowCoord[1] = directionalShadowMatrix[1] * vec4(grassRootWorld.xyz + vec3(0.0, directionalLightShadows[1].shadowNormalBias, 0.0), 1.0);
+                #endif
             #endif
             #include <fog_vertex>
         }

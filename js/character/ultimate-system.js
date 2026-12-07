@@ -3,6 +3,9 @@
    L1 memperlambat waktu dan mendekatkan kamera, lalu pemain memilih jurus dari menu.
    Bunshin adalah salinan karakter pemain yang mengikuti dan menyerang musuh di sekitarnya.
    ========================================================= */
+// Jurus dimatikan sementara: game difokuskan ke memancing. Orb energi tidak ditampilkan dan roda L1
+// (js/fishing/fishing-wheel.js) tidak menawarkan jurus. Ubah ke true untuk menghidupkannya lagi.
+const ULTIMATE_JUTSU_ENABLED = false;
 const ULTIMATE_MAX_ORBS = 3;
 const ULTIMATE_REGEN_SECONDS = 45;  // Waktu mengisi satu orb, jauh lebih lambat dari stamina
 const ULTIMATE_MENU_TIMESCALE = 0.06;
@@ -600,7 +603,7 @@ const PandoraUltimate = {
             orbs.push(fill);
         }
         const column = document.querySelector('#player-combat-hud .player-bars-column');
-        if (column) column.insertBefore(orbRow, column.firstChild);
+        if (column && ULTIMATE_JUTSU_ENABLED) column.insertBefore(orbRow, column.firstChild);
 
         const button = document.createElement('button');
         button.type = 'button';
@@ -609,7 +612,9 @@ const PandoraUltimate = {
         const press = (event) => {
             event.preventDefault();
             event.stopPropagation();
-            this.toggleMenu();
+            // L1 sekarang membuka roda pilihan (joran, umpan, dan jurus)
+            if (window.PandoraGearWheel) PandoraGearWheel.toggle();
+            else this.toggleMenu();
         };
         button.addEventListener('touchstart', press, { passive: false });
         button.addEventListener('click', press);
@@ -657,6 +662,19 @@ const PandoraUltimate = {
         // Energi kurang cukup terlihat dari pilihan yang redup, tanpa teks
         const option = this.options[this.selected];
         hint.textContent = this.orbs < option.cost ? '' : this.unavailableReason(option);
+    },
+
+    // Dipanggil roda pilihan L1 (js/fishing/fishing-wheel.js): jurus langsung dilepas tanpa menu daftar
+    castFromWheel(id) {
+        const option = this.options.find(o => o.id === id);
+        if (!option) return 'Jurus tidak dikenal';
+        const reason = this.unavailableReason(option);
+        if (reason) return reason;
+        this.timeRecover = ULTIMATE_TIME_RECOVER;
+        this.orbs -= option.cost;
+        this.renderOrbs();
+        option.run();
+        return '';
     },
 
     unavailableReason(option) {
@@ -1000,6 +1018,8 @@ window.PandoraUltimate = PandoraUltimate;
 
 window.addEventListener('keydown', (event) => {
     if (typeof isPlayMode === 'undefined' || !isPlayMode || event.repeat) return;
+    // Roda pilihan L1 mengambil alih tombol E dan navigasinya
+    if (window.PandoraGearWheel && !PandoraUltimate.menuOpen) return;
     if (event.code === 'KeyE') {
         PandoraUltimate.toggleMenu();
     } else if (PandoraUltimate.menuOpen && event.code === 'Enter') {

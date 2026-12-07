@@ -105,8 +105,10 @@ const STAMINA_ARC_SPAN = 52;      // Derajat dari sumbu datar ke tiap ujung busu
 const STAMINA_ARC_RADIUS = 40;    // Dalam viewBox 100
 const STAMINA_COMET_DEGREES = 42; // Panjang ekor komet
 const STAMINA_SMOOTHING = 12;
-const STAMINA_ANCHOR_HEIGHT = 0.68; // Dikali skala karakter: kira-kira setinggi dada
-const STAMINA_SIDE_GAP = 0.1;       // Terhadap tinggi layar, jarak dari tubuh karakter
+const STAMINA_ANCHOR_HEIGHT = 0.68; // Cadangan bila tulang leher tidak ditemukan (dikali skala karakter)
+const STAMINA_SHOULDER_RATIO = 0.97; // Pangkal leher x rasio ini = setinggi bahu
+const STAMINA_SIDE_GAP = 0.05;      // Terhadap tinggi layar: jarak minimum dari tubuh karakter
+const STAMINA_SIDE_WORLD = 0.26;    // Dikali tinggi bahu: jarak samping di dunia, ikut membesar saat kamera mendekat
 const STAMINA_FOLLOW_RATE = 16;
 const STAMINA_FULL_HIDE_DELAY = 0.8; // Detik busur tetap terlihat setelah penuh sebelum memudar
 const StaminaGauge = {
@@ -182,15 +184,43 @@ const StaminaGauge = {
 
     // Nilai tampilan mengejar stamina dengan halus; stamina sendiri berubah per langkah aksi
     // Menempel di sisi kanan karakter pada layar. Sedikit dihaluskan supaya tidak ikut bergetar mengikuti animasi.
+    // Tinggi bahu diukur sekali per karakter dari tulang leher, supaya busur sejajar bahu untuk hero
+    // setinggi apa pun (konstanta lama hanya pas untuk tubuh rubah dan jatuh di dekat kaki hero manusia)
+    shoulderHeight(root) {
+        const ch = wolfCharacter;
+        if (this.shoulderFor === ch && this.shoulderH > 0) return this.shoulderH;
+        let h = 0;
+        const R = window.PandoraHitboxSystem;
+        if (ch.isLoaded !== false && R && typeof R.resolveBone === 'function') {
+            const neck = R.resolveBone(ch, 'Neck') || R.resolveBone(ch, 'Head');
+            if (neck) {
+                neck.updateWorldMatrix(true, false);
+                const p = neck.getWorldPosition(new THREE.Vector3());
+                h = (p.y - root.position.y) * STAMINA_SHOULDER_RATIO;
+            }
+        }
+        if (h > 0.2) {
+            this.shoulderFor = ch;
+            this.shoulderH = h;
+            return h;
+        }
+        return STAMINA_ANCHOR_HEIGHT * root.scale.y;
+    },
+
     follow(dt) {
         if (typeof wolfCharacter === 'undefined' || !wolfCharacter || !wolfCharacter.root) return;
         const root = wolfCharacter.root;
-        this.anchor.set(root.position.x, root.position.y + STAMINA_ANCHOR_HEIGHT * root.scale.y, root.position.z);
+        const sh = this.shoulderHeight(root);
+        this.anchor.set(root.position.x, root.position.y + sh, root.position.z);
         camera.updateMatrixWorld();
+        // titik di samping bahu (searah kanan kamera), supaya busur tidak menempel ke badan
+        const side = this.sideAnchor || (this.sideAnchor = new THREE.Vector3());
+        side.setFromMatrixColumn(camera.matrixWorld, 0).multiplyScalar(sh * STAMINA_SIDE_WORLD).add(this.anchor).project(camera);
         this.anchor.project(camera);
         if (this.anchor.z > 1) return;
         const size = this.el.offsetWidth;
-        const targetX = (this.anchor.x * 0.5 + 0.5) * window.innerWidth + STAMINA_SIDE_GAP * window.innerHeight - size * 0.5;
+        const gap = Math.max(STAMINA_SIDE_GAP * window.innerHeight, (side.x - this.anchor.x) * 0.5 * window.innerWidth);
+        const targetX = (this.anchor.x * 0.5 + 0.5) * window.innerWidth + gap - size * 0.5;
         const targetY = (0.5 - this.anchor.y * 0.5) * window.innerHeight - size * 0.5;
         const blend = this.screenX === null ? 1 : 1 - Math.exp(-STAMINA_FOLLOW_RATE * dt);
         this.screenX = this.screenX === null ? targetX : this.screenX + (targetX - this.screenX) * blend;
@@ -363,6 +393,9 @@ const StyleMeter = {
 };
 window.StyleMeter = StyleMeter;
 
+// Sementara game fokus memancing: bar HP pemain tidak ditampilkan. Ubah ke true untuk memunculkannya lagi.
+const PLAYER_HP_BAR_ENABLED = false;
+
 const CombatHUD = {
     bossContainer: null,
     bossNameLabel: null,
@@ -427,7 +460,7 @@ const CombatHUD = {
 
     onPlayModeStart() {
         if (!this.playerHUD) this.init();
-        if (this.playerHUD) this.playerHUD.style.display = 'flex';
+        if (this.playerHUD) this.playerHUD.style.display = PLAYER_HP_BAR_ENABLED ? 'flex' : 'none';
         PlayerHealthState.reset(100);
     },
 

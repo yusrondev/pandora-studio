@@ -518,10 +518,15 @@ const PandoraStageFlow = {
         // Batch instanced pakis/rumpun dibangun sekarang agar shader instancing-nya ikut dikompilasi
         if (typeof flushFernBatches === 'function') flushFernBatches();
         if (typeof BossKillCam !== 'undefined') BossKillCam.prewarm();
+        // Bayangan statis dari data bake stage (tanpa menghitung). Hanya bila belum ada / scene Studio sudah diubah,
+        // dipanggang sekali di sini, di balik layar loading (js/core/baked-shadow.js)
+        if (window.PandoraBakedShadow) {
+            await PandoraBakedShadow.prepareForPlay(f => { if (onProgress) onProgress(0.55 + f * 0.1); });
+        }
         // Semua shader (termasuk air, rumput per petak, efek tersembunyi, bayangan) dikompilasi sekarang,
         // dicicil supaya bar loading tetap bergerak (js/core/shader-warmup.js)
         if (window.PandoraShaderWarmup) {
-            await PandoraShaderWarmup.run(f => { if (onProgress) onProgress(0.55 + f * 0.45); });
+            await PandoraShaderWarmup.run(f => { if (onProgress) onProgress(0.65 + f * 0.35); });
         } else {
             const culled = [];
             scene.traverse((object) => {
@@ -632,6 +637,8 @@ const PandoraStageFlow = {
     rememberStudioStage() {
         if (!window.PANDORA_RUNTIME && !this.studioSnapshot && typeof serializeMapData === 'function') {
             this.studioSnapshot = serializeMapData(currentActiveMapName || 'Stage', currentActiveMapId);
+            // Bayangan panggang stage asal ikut dikembalikan (tidak perlu dipanggang ulang)
+            if (window.PandoraBakedShadow && PandoraBakedShadow.stageRecord) this.studioSnapshot.bakedShadow = PandoraBakedShadow.stageRecord;
         }
     },
 

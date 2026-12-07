@@ -122,6 +122,7 @@ class ItemBoxManager {
         if (this.isInitialized) return;
         if (typeof scene === 'undefined') return;
         this.isInitialized = true;
+        this.containerGroup.userData.dynamicShadow = true; // kotak item diambil & muncul lagi: tidak ikut dipanggang
         scene.add(this.containerGroup);
 
         const glow = this.makeTexture((ctx, size) => {

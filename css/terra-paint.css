@@ -42,3 +42,24 @@
 }
 #tp-panel .tp-file:hover { border-color: var(--accent, #4772b3); color: var(--text-bright, #fff); }
 #tp-panel .tp-file input { display: none; }
+
+/* Jenis ikan per map: centang, populasi (ekor), ukuran */
+#tp-panel .tp-fish-species { margin: 4px 0 10px; display: flex; flex-direction: column; gap: 3px; }
+#tp-panel .tp-fs-head { display: flex; justify-content: space-between; margin: 6px 0 2px; font-size: 11px; font-weight: 600; color: var(--text-bright, #fff); }
+#tp-panel .tp-fs-total { font-weight: 400; color: var(--text-muted, #8e8e8e); font-variant-numeric: tabular-nums; }
+#tp-panel .tp-fs-row { padding: 5px 6px 4px; border: 1px solid var(--widget-border, #323232); border-radius: var(--radius-sm, 4px); background: rgba(255, 255, 255, 0.025); }
+#tp-panel .tp-fs-row.off { opacity: 0.5; }
+#tp-panel .tp-fs-row.off .tp-fs-ctl { pointer-events: none; }
+#tp-panel .tp-fs-name { display: flex; align-items: center; gap: 6px; font-size: 11px; cursor: pointer; }
+#tp-panel .tp-fs-name input { margin: 0; accent-color: var(--accent, #4772b3); }
+#tp-panel .tp-fs-name b { flex: 1; font-weight: 500; color: var(--text-bright, #fff); }
+#tp-panel .tp-fs-rar { font-style: normal; font-size: 9px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; padding: 1px 5px; border-radius: 3px; background: rgba(255, 255, 255, 0.08); color: #b9b9b9; }
+#tp-panel .tp-fs-rar.r-sedang { color: #9ccf86; background: rgba(120, 190, 100, 0.14); }
+#tp-panel .tp-fs-rar.r-jarang { color: #7fb4e6; background: rgba(90, 150, 220, 0.15); }
+#tp-panel .tp-fs-rar.r-langka { color: #c39ae8; background: rgba(170, 120, 230, 0.16); }
+#tp-panel .tp-fs-rar.r-epik { color: #f0a067; background: rgba(230, 130, 60, 0.17); }
+#tp-panel .tp-fs-rar.r-legendaris { color: #ffd76a; background: rgba(255, 200, 60, 0.18); box-shadow: 0 0 6px rgba(255, 200, 60, 0.35); }
+#tp-panel .tp-fs-ctl { display: grid; grid-template-columns: 48px 1fr 46px; align-items: center; gap: 6px; margin-top: 3px; font-size: 10px; color: var(--text-muted, #8e8e8e); }
+#tp-panel .tp-fs-ctl input { width: 100%; margin: 0; height: 14px; }
+#tp-panel .tp-fs-ctl em { font-style: normal; text-align: right; font-variant-numeric: tabular-nums; color: var(--text-main, #cfcfcf); }
+#tp-panel .tp-fs-total.over { color: #e0a050; }

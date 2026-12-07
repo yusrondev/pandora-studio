@@ -11,6 +11,7 @@ class PlasmaWeapon {
         this.isInitialized = false;
         this.wolfModel = null;
         this.mountGroup = new THREE.Group();
+        this.mountGroup.userData.dynamicShadow = true; // senjata berpindah tangan: bayangannya selalu realtime (baked-shadow.js)
         this.mountGroup.name = 'PlasmaWeaponMountGroup';
 
         // Core states from plasma.html
@@ -178,6 +179,9 @@ class PlasmaWeapon {
 
         this.boomL = new THREE.PointLight(0xff8a3a, 0, 45, 2);
         this.missL = new THREE.PointLight(0xff9040, 0, 18, 2);
+        // Lampu efek hanya menyala saat dipakai. Lampu ber-intensitas 0 yang tetap "visible" tetap dihitung di setiap
+        // piksel semua material (rumput, pohon, tanah...), jadi disembunyikan saat padam.
+        this.boomL.visible = this.missL.visible = false;
         scene.add(this.boomL, this.missL);
 
         this.glowSprite = new THREE.Sprite(this.hm);
@@ -677,6 +681,7 @@ class PlasmaWeapon {
         if (this.boomL) {
             this.boomL.position.copy(pos).addScaledVector(normal, 0.6);
             this.boomL.intensity = 45 * scale;
+            this.boomL.visible = true;
         }
 
         if (this.glowSprite) {
@@ -857,8 +862,8 @@ class PlasmaWeapon {
         }
         this.groundFires = [];
 
-        if (this.missL) this.missL.intensity = 0;
-        if (this.boomL) this.boomL.intensity = 0;
+        if (this.missL) { this.missL.intensity = 0; this.missL.visible = false; }
+        if (this.boomL) { this.boomL.intensity = 0; this.boomL.visible = false; }
     }
 
     endMissile(m) {
@@ -1157,6 +1162,7 @@ class PlasmaWeapon {
         if (lastMissile && this.missL) {
             this.missL.position.copy(lastMissile.p);
             this.missL.intensity = 15 * (0.85 + 0.15 * Math.sin(elapsedTime * 50));
+            this.missL.visible = true;
         } else if (this.missL) {
             this.missL.intensity = 0;
         }
@@ -1268,7 +1274,9 @@ class PlasmaWeapon {
 
         if (this.boomL) {
             this.boomL.intensity = this.flash * 70;
+            this.boomL.visible = this.boomL.intensity > 0.05;
         }
+        if (this.missL) this.missL.visible = this.missL.intensity > 0.05;
         this.flash *= Math.exp(-4 * dt);
         this.U.uFlash.value = this.flash;
 

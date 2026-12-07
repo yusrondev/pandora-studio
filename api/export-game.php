@@ -464,7 +464,7 @@ $hasAttachments = true;
 
 // --- Engine: hanya file gameplay ---
 $gameScripts = [
-    'js/core/asset-cache.js', 'js/core/random.js', 'js/core/game-settings.js', 'js/core/scene.js', 'js/core/ktx2-support.js', 'js/core/cinematic-shared.js', 'js/core/cinematic-player.js', 'js/core/imported-objects.js', 'js/core/imported-batcher.js', 'js/city-kit/city-kit-runtime.js', 'js/china-kit/china-kit-runtime.js', 'js/core/boss-kill-cam.js', 'js/core/post-fx.js', 'js/core/tone-grade.js', 'js/runtime/game-shim.js',
+    'js/core/asset-cache.js', 'js/core/random.js', 'js/core/game-settings.js', 'js/core/scene.js', 'js/core/baked-shadow.js', 'js/core/ktx2-support.js', 'js/core/cinematic-shared.js', 'js/core/cinematic-player.js', 'js/core/imported-objects.js', 'js/core/imported-batcher.js', 'js/city-kit/city-kit-runtime.js', 'js/china-kit/china-kit-runtime.js', 'js/core/boss-kill-cam.js', 'js/core/post-fx.js', 'js/core/tone-grade.js', 'js/runtime/game-shim.js',
     'js/environment/sky.js', 'js/terrain/terrain.js', 'js/terrain/terra-paint.js', 'js/water/water-manager.js', 'js/environment/fog-manager.js', 'js/environment/weather.js',
     'js/trees/foliage-materials.js', 'js/trees/falling-leaves.js', 'js/trees/tree-generators.js', 'js/trees/reference-conifer.js', 'js/grass/grass.js',
     'js/rocks/rock-manager.js', 'js/terrain/terrain-shapes.js', 'js/roads/road-network.js', 'js/flowers/flower-manager.js', 'js/ferns/fern-manager.js', 'js/bushes/bush-manager.js',
@@ -474,10 +474,10 @@ $gameScripts = [
     'js/character/fox-stats.js', 'js/character/fox-physics.js', 'js/character/fox-spawner.js',
     'js/items/plasma-weapon.js', 'js/items/item-box-manager.js', 'js/items/item-system.js', 'js/character/fox-ai.js',
     'js/character/combat-hud.js', 'js/character/hit-feedback.js', 'js/character/soul-absorb.js', 'js/character/mobile-controls.js', 'js/character/player-spawn.js',
-    'js/character/play-mode.js', 'js/character/backflip.js', 'js/character/dodge.js', 'js/character/barrier.js', 'js/character/ultimate-system.js', 'js/core/shader-warmup.js', 'js/core/render-loop.js', 'js/environment/portal-manager.js', 'js/environment/trigger-manager.js',
+    'js/character/play-mode.js', 'js/character/backflip.js', 'js/character/dodge.js', 'js/character/pad-moves.js', 'js/character/barrier.js', 'js/character/ultimate-system.js', 'js/fishing/fishing-gear.js', 'js/fishing/fishing-rig.js', 'js/fishing/fishing-system.js', 'js/fishing/fishing-wheel.js', 'js/core/shader-warmup.js', 'js/core/render-loop.js', 'js/environment/portal-manager.js', 'js/environment/trigger-manager.js',
     'js/core/stage-loader.js', 'js/core/game-session.js', 'js/multiplayer/net-client.js', 'js/multiplayer/remote-players.js', 'js/multiplayer/map-preview.js', 'js/multiplayer/lobby.js', 'js/runtime/game-runtime.js'
 ];
-$gameStyles = ['css/base.css', 'css/icons.css', 'css/play-hud.css', 'css/items.css', 'css/cinematic-fx.css', 'css/settings-panel.css', 'css/mobile-controls.css', 'css/game-session.css', 'css/multiplayer.css', 'css/game-runtime.css'];
+$gameStyles = ['css/base.css', 'css/icons.css', 'css/play-hud.css', 'css/items.css', 'css/cinematic-fx.css', 'css/settings-panel.css', 'css/mobile-controls.css', 'css/fishing.css', 'css/game-session.css', 'css/multiplayer.css', 'css/game-runtime.css'];
 $vendorScripts = ['three.min.js', 'OrbitControls.js', 'fflate.min.js', 'FBXLoader.js', 'SkeletonUtils.js', 'gsap.min.js'];
 if ($hasAttachments) {
     array_splice($vendorScripts, 2, 0, ['GLTFLoader.js', 'KTX2Loader.js', 'DRACOLoader.js', 'meshopt_decoder.js', 'meshopt_simplifier.js']);
@@ -518,6 +518,11 @@ foreach ($stages as $id => $stage) {
     } elseif (!empty($data['cinematic']['scenes'])) {
         foreach ($data['cinematic']['scenes'] as &$cinScene) unset($cinScene['treesSnapshot']);
         unset($cinScene);
+    }
+    // Bayangan statis dipanggang Studio saat stage disimpan (js/core/baked-shadow.js). Tanpa data itu game
+    // memanggangnya sekali saat stage dimuat (loading lebih lama).
+    if (empty($data['bakedShadow']['data'])) {
+        $warnings[] = "Stage {$stage['name']} belum punya bayangan panggang. Buka stage ini di Studio lalu simpan ulang supaya game tidak menghitungnya saat loading.";
     }
     // Urutan acak membuat preset rendah cukup menggambar sebagian awal rumput dan tetap merata
     if (!empty($data['activeGrass'])) shuffle($data['activeGrass']);

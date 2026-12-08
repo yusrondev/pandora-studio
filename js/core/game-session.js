@@ -246,6 +246,9 @@
             if (typeof SettingsPanel === 'undefined' || SettingsPanel.isOpen) return;
             if (typeof isPlayMode === 'undefined' || !isPlayMode || this.isStarting) return;
             if (typeof CinematicPlayer !== 'undefined' && CinematicPlayer.active) return;
+            // Layar judul / loading masih tampil: stage disiapkan di belakangnya. Menu jeda di sini akan
+            // melepas jeda saat ditutup, lalu dunia (burung, suasana) berjalan & berbunyi di balik layar judul.
+            if (window.PandoraRenderHold || document.getElementById('game-title-screen')) return;
             // Online: dunia milik bersama tidak bisa dihentikan satu pemain, menu hanya menutupi layar
             const online = !!(window.PandoraNet && PandoraNet.inGame);
             if (!online) window.PandoraGamePaused = true;
@@ -293,9 +296,18 @@
 
         // Sama seperti tombol "Mulai" di build: layar gelap + bar pemuatan sampai seluruh model stage
         // termuat dan shader terkompilasi, baru permainan terlihat.
+        // Studio: Play Demo memakai tema UI game yang sama dengan build (config/project.json titleTheme),
+        // supaya tas, toko, lobby & pengaturan bisa dicek tanpa mengekspor. Editor sendiri tetap bergaya Studio.
+        applyGameTheme(on) {
+            if (window.PANDORA_RUNTIME) return;
+            const P = window.ProjectPanel && ProjectPanel.project;
+            document.body.classList.toggle('theme-wood', !!on && !!P && P.titleTheme === 'wood');
+        },
+
         async startDemo() {
             if (window.PANDORA_RUNTIME || this.isStarting || (typeof isPlayMode !== 'undefined' && isPlayMode)) return;
             this.isStarting = true;
+            this.applyGameTheme(true);
             const token = ++this.token;
 
             const cover = document.createElement('div');
@@ -363,6 +375,7 @@
             if (window.PANDORA_RUNTIME) return;
             if (window.PandoraMultiplayer) PandoraMultiplayer.onDemoStopped();
             this.isDemo = false;
+            this.applyGameTheme(false);
             this.token++;
             this.stopDeathWatch();
             this._respawning = false;

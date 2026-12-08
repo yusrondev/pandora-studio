@@ -195,6 +195,9 @@
             if (this.fishMesh && this.fishKey === key) return;
             this.disposeFish();
             this.fishMesh = PandoraFishing.buildCatchMesh(k >= 0 ? k : null, species);
+            // mulai tersembunyi: frame pertama update() mengisi pose dasar & lengkung badan dari snapshot
+            // (tanpa ini fishBend masih undefined -> NaN di shader dan ikan tidak tergambar sama sekali)
+            this.fishMesh.visible = false;
             this.fishKey = key;
             scene.add(this.fishMesh);
         }
@@ -278,7 +281,7 @@
             if (Array.isArray(f) && f.length >= 13) {
                 this.ensureFish(f[0], f[1]);
                 const m = this.fishMesh;
-                const first = !m.visible;
+                const first = !m.visible || !Number.isFinite(this.fishBend);
                 m.visible = true;
                 const fk = first ? 1 : k;
                 // pose dasar dari pemancing (tanpa goyangan), dihaluskan; rontaan ditumpuk di layar ini

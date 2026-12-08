@@ -899,6 +899,18 @@ function characterStandHeight(playerRoot, fallbackScale) {
 }
 const _camScaleTmp = new THREE.Vector3();
 
+// Skala badan untuk collision (kapsul objek 3D, pohon, sesama karakter). root.scale tidak bisa dipakai apa adanya:
+// hero FBX bersatuan cm (Fisher, dll.) diskalakan ~0.02 sehingga kapsulnya hanya beberapa milimeter dan objek
+// ber-Auto Collision bisa ditembus. Bila skala tidak cocok dengan tinggi badan sebenarnya, skala dihitung dari tinggi itu.
+function characterBodyScale(root, fallbackScale) {
+    const s = (root && root.scale && root.scale.x) || fallbackScale || 1.85;
+    if (!root) return s;
+    const standH = characterStandHeight(root, s);
+    const fromScale = 0.93 * s; // tinggi badan yang diasumsikan skala ini (sama dengan cadangan characterStandHeight)
+    return (fromScale < standH * 0.5 || fromScale > standH * 2) ? standH / 0.93 : s;
+}
+window.characterBodyScale = characterBodyScale;
+
 function stepEncounterBlend(value, isActive, dt) {
     return isActive
         ? Math.min(1.0, value + dt / ENCOUNTER_BLEND_IN_TIME)
@@ -1251,7 +1263,8 @@ function updateWolfPhysics(dt, elapsed) {
     let groundH = (typeof getTerrainHeightFast === 'function') ? getTerrainHeightFast(foxRoot.position.x, foxRoot.position.z) : 0;
 
     // Simpul anatomis kapsul silindris bipedal humanoid hero (100% mengikuti postur tegak)
-    const heroRadius = 0.38 * (foxScale / 1.85);
+    const bodyScale = characterBodyScale(foxRoot, foxScale);
+    const heroRadius = 0.38 * (bodyScale / 1.85);
     const foxCollisionNodes = [
         { offset: 0.00, radius: heroRadius } // Silinder terpusat di badan/pinggang hero
     ];
@@ -1335,7 +1348,7 @@ function updateWolfPhysics(dt, elapsed) {
         const maxGlbStepUp = (huntBlend > 0.4) ? 0.90 : 0.65;
         const glbRes = window.PandoraGLBCollision.resolveCharacterCollision(
             foxRoot.position,
-            foxScale,
+            bodyScale,
             maxGlbStepUp,
             velocityY,
             (typeof camera !== 'undefined' && camera) ? camera.position : null,
@@ -1470,12 +1483,12 @@ function updateWolfPhysics(dt, elapsed) {
     if (Array.isArray(window.spawnedFoxesList) && window.spawnedFoxesList.length > 0) {
         // Jarak silinder tabrakan tubuh (memungkinkan pukulan rapat mengenai lawan): 0.425 m per karakter
         // berukuran standar, dikali skala tubuh masing-masing (skala hero x skala instance)
-        const playerBodyR = 0.425 * (foxScale / 1.85);
+        const playerBodyR = 0.425 * (bodyScale / 1.85);
         const pPos = foxRoot.position;
         for (let i = 0; i < window.spawnedFoxesList.length; i++) {
             const enemy = window.spawnedFoxesList[i];
             if (!enemy || !enemy.root || !enemy.root.visible) continue;
-            const minPlayerEnemyDist = playerBodyR + 0.425 * ((enemy.root.scale.x || 1.85) / 1.85);
+            const minPlayerEnemyDist = playerBodyR + 0.425 * (characterBodyScale(enemy.root, 1.85) / 1.85);
             const ePos = enemy.root.position;
             const dx = pPos.x - ePos.x;
             const dz = pPos.z - ePos.z;

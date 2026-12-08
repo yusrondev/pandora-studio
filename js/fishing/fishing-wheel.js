@@ -7,6 +7,17 @@
    ========================================================= */
 const GEAR_WHEEL_TIMESCALE = 0.06;
 const GEAR_WHEEL_RECOVER = 0.25;
+// Online: dunia milik bersama tidak boleh melambat karena satu pemain membuka roda / tas. Waktu lambat di host
+// memperlambat simulasi & siaran ikan ke semua joiner (terlihat membeku) dan senar/kail pemain itu melayang.
+function gearWheelSlowScale() {
+    return window.PandoraNet && PandoraNet.inGame ? 1 : GEAR_WHEEL_TIMESCALE;
+}
+// sedang mengetik (chat, nama, kode): tombol huruf milik kolom teks, bukan aksi game
+function pandoraIsTyping(e) {
+    const t = (e && e.target) || document.activeElement;
+    return !!(t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable));
+}
+window.pandoraIsTyping = pandoraIsTyping;
 
 const GEAR_WHEEL_ICONS = {
     bag: '<path d="M10 19h28l-3 21H13z" /><path d="M17 19c0-6 3-10 7-10s7 4 7 10" /><path d="M16 27c4-3 9-3 13 0l4-3-1 4 1 4-4-3c-4 3-9 3-13 0z" fill="currentColor" stroke="none" />',
@@ -21,6 +32,89 @@ function gearWheelRodIcon(t) {
         `<circle cx="15" cy="35.5" r="3.4" /><path d="M15 35.5l-3.2 3" />` +
         `<path d="M39 6v20" stroke-width="1.3" stroke-dasharray="2 2.4" /><path d="M39 26c-1.8 0-2.4 2-2.4 4.2s1 4.8 2.4 4.8 2.4-2.6 2.4-4.8S40.8 26 39 26z" fill="currentColor" stroke="none" />`;
 }
+
+// ---------- Gambar joran 3D (roda L1 & Toko) ----------
+// Model joran yang sama dengan yang dipegang karakter dirender sekali per jenis ke gambar transparan,
+// di-zoom ke gagang, reel & pangkal batang (ujung batang keluar bingkai ke kanan atas) supaya detailnya terlihat.
+const PandoraRodThumbs = {
+    cache: {},
+    S: 512,
+    // bingkai & cahaya: titik tengah di batang (y lokal), setengah lebar bingkai (m), kekuatan lampu
+    view: { cy: 0.42, half: 0.17, hemi: 0.55, key: 1.1, rim: 0.7 },
+
+    get(id) {
+        if (id in this.cache) return this.cache[id];
+        let url = null;
+        try { url = this.render(id); } catch (e) { console.warn('[RodThumb] gagal', id, e); url = null; }
+        // gagal (renderer belum siap): jangan disimpan, coba lagi lain kali
+        if (url) this.cache[id] = url;
+        return url;
+    },
+
+    render(id) {
+        if (typeof renderer === 'undefined' || !window.PandoraFishingGear || !FISHING_ROD_TYPES[id]) return null;
+        const rod = PandoraFishingGear.buildRod(id);
+        const g = rod.group;
+        // joran miring 45° (pangkal kiri bawah -> ujung kanan atas), reel menggantung ke bawah & sedikit ke kamera
+        const yImg = new THREE.Vector3(1, 1, 0).normalize();
+        const c = 0.9, s = 0.44;
+        const zImg = new THREE.Vector3(-0.7071 * c, 0.7071 * c, -s).normalize();
+        const xImg = new THREE.Vector3().crossVectors(yImg, zImg).normalize();
+        zImg.crossVectors(xImg, yImg).normalize();
+        g.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(xImg, yImg, zImg));
+        g.updateMatrixWorld(true);
+        // bingkai: dari tutup pangkal sampai sedikit lewat ikatan pertama batang
+        const V = this.view;
+        const center = new THREE.Vector3(0, V.cy, -0.03).applyMatrix4(g.matrixWorld);
+        const half = V.half;
+        const sc = new THREE.Scene();
+        sc.add(g);
+        sc.add(new THREE.HemisphereLight(0xfff1dc, 0x3a2a1a, V.hemi));
+        const key = new THREE.DirectionalLight(0xfff0d8, V.key);
+        key.position.set(-1.5, 2.5, 3);
+        sc.add(key);
+        const rim = new THREE.DirectionalLight(0xa8d8e0, V.rim);
+        rim.position.set(2, -0.5, -2.5);
+        sc.add(rim);
+        const cam = new THREE.OrthographicCamera(-half, half, half, -half, 0.01, 20);
+        cam.position.copy(center).add(new THREE.Vector3(0, 0, 4));
+        cam.lookAt(center);
+        const S = this.S;
+        const rt = new THREE.WebGLRenderTarget(S, S, { samples: 4 });
+        rt.texture.encoding = THREE.sRGBEncoding;
+        const prevRT = renderer.getRenderTarget();
+        const prevCol = renderer.getClearColor(new THREE.Color()), prevA = renderer.getClearAlpha();
+        const prevShadow = renderer.shadowMap.autoUpdate;
+        renderer.shadowMap.autoUpdate = false;
+        renderer.setRenderTarget(rt);
+        renderer.setClearColor(0x000000, 0);
+        renderer.clear();
+        renderer.render(sc, cam);
+        const buf = new Uint8Array(S * S * 4);
+        renderer.readRenderTargetPixels(rt, 0, 0, S, S, buf);
+        renderer.setRenderTarget(prevRT);
+        renderer.setClearColor(prevCol, prevA);
+        renderer.shadowMap.autoUpdate = prevShadow;
+        rt.dispose();
+        rod.dispose();
+        let any = false;
+        for (let i = 3; i < buf.length; i += 32) if (buf[i] > 8) { any = true; break; }
+        if (!any) return null;
+        const big = document.createElement('canvas');
+        big.width = S; big.height = S;
+        const bctx = big.getContext('2d');
+        const img = bctx.createImageData(S, S);
+        for (let y = 0; y < S; y++) img.data.set(buf.subarray((S - 1 - y) * S * 4, (S - y) * S * 4), y * S * 4); // balik sumbu Y
+        bctx.putImageData(img, 0, 0);
+        const out = document.createElement('canvas');
+        out.width = S / 2; out.height = S / 2;
+        const octx = out.getContext('2d');
+        octx.imageSmoothingQuality = 'high';
+        octx.drawImage(big, 0, 0, S / 2, S / 2);
+        return out.toDataURL('image/png');
+    }
+};
+window.PandoraRodThumbs = PandoraRodThumbs;
 
 const PandoraGearWheel = {
     isOpen: false,
@@ -61,10 +155,15 @@ const PandoraGearWheel = {
             const rim = `M${x0.toFixed(1)} ${y0.toFixed(1)}A${R1} ${R1} 0 0 1 ${x1.toFixed(1)} ${y1.toFixed(1)}L${r1x.toFixed(1)} ${r1y.toFixed(1)}A${RR} ${RR} 0 0 0 ${r0x.toFixed(1)} ${r0y.toFixed(1)}Z`;
             const [ix, iy] = toXY((R0 + R1) / 2 + 4, mid);
             const [ex, ey] = toXY(R0 + 12, mid);
+            // joran: gambar model 3D (zoom ke gagang & reel); ikon garis hanya cadangan bila render gagal
+            const rodImg = slot.kind === 'rod' ? PandoraRodThumbs.get(slot.id) : null;
+            const ico = rodImg
+                ? `<image class="gw-ico gw-rodimg" href="${rodImg}" x="${(ix - 42).toFixed(1)}" y="${(iy - 62).toFixed(1)}" width="84" height="84" />`
+                : `<g class="gw-ico" transform="translate(${(ix - 20).toFixed(1)} ${(iy - 28).toFixed(1)}) scale(0.84)" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">${slot.kind === 'rod' ? gearWheelRodIcon(FISHING_ROD_TYPES[slot.id]) : GEAR_WHEEL_ICONS[slot.id]}</g>`;
             wedges += `<g class="gw-wedge gw-${slot.kind}" data-i="${i}">
                 <path class="gw-shape" d="${d}" />
                 <path class="gw-rim" d="${rim}" />
-                <g class="gw-ico" transform="translate(${(ix - 20).toFixed(1)} ${(iy - 28).toFixed(1)}) scale(0.84)" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">${slot.kind === 'rod' ? gearWheelRodIcon(FISHING_ROD_TYPES[slot.id]) : GEAR_WHEEL_ICONS[slot.id]}</g>
+                ${ico}
                 <text class="gw-lab" x="${ix.toFixed(1)}" y="${(iy + 28).toFixed(1)}">${slot.label}</text>
                 <path class="gw-eq" d="M${ex.toFixed(1)} ${(ey - 5).toFixed(1)}l5 5-5 5-5-5z" />
             </g>`;
@@ -93,6 +192,7 @@ const PandoraGearWheel = {
                 </div>
             </div>
             <div class="gw-detail">
+                <div class="gw-dpic"><img alt=""></div>
                 <div class="gw-dhead"><span class="gw-dname"></span><span class="gw-dtag"></span></div>
                 <div class="gw-desc"></div>
                 <div class="gw-stats"></div>
@@ -104,7 +204,7 @@ const PandoraGearWheel = {
         this.svg = el.querySelector('.gw-svg');
         this.wedgeEls = Array.from(el.querySelectorAll('.gw-wedge'));
         const q = (s) => el.querySelector(s);
-        this.ui = { kicker: q('.gw-kicker'), name: q('.gw-name'), desc: q('.gw-desc'), stats: q('.gw-stats'), use: q('.gw-use'), help: q('.gw-help'), dname: q('.gw-dname'), dtag: q('.gw-dtag') };
+        this.ui = { kicker: q('.gw-kicker'), name: q('.gw-name'), desc: q('.gw-desc'), stats: q('.gw-stats'), use: q('.gw-use'), help: q('.gw-help'), dname: q('.gw-dname'), dtag: q('.gw-dtag'), dpic: q('.gw-dpic'), dimg: q('.gw-dpic img') };
         this.bindEvents();
         this.resize();
         window.addEventListener('resize', () => this.resize());
@@ -203,7 +303,7 @@ const PandoraGearWheel = {
         this.hover = F && F.equipped ? Math.max(0, this.slots.findIndex(s => s.id === F.rodId)) : 0;
         if (window.PandoraBackflip) PandoraBackflip.stop(wolfCharacter);
         window.PandoraUltimateCasting = true;
-        window.PandoraTimeScale = GEAR_WHEEL_TIMESCALE;
+        window.PandoraTimeScale = gearWheelSlowScale();
         document.body.classList.add('gear-wheel-open');
         this.el.classList.add('open');
         const touch = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
@@ -228,17 +328,17 @@ const PandoraGearWheel = {
     update(realDt) {
         // tas ikan terbuka: waktu ditahan lambat seperti roda, lalu pulih halus saat ditutup
         if (window.PandoraFishBag && PandoraFishBag.holdsTime()) {
-            window.PandoraTimeScale = GEAR_WHEEL_TIMESCALE;
+            window.PandoraTimeScale = gearWheelSlowScale();
             this.recover = GEAR_WHEEL_RECOVER;
             return;
         }
         if (this.isOpen) {
             if (!this.canStayOpen()) { this.close(); return; }
-            window.PandoraTimeScale = GEAR_WHEEL_TIMESCALE;
+            window.PandoraTimeScale = gearWheelSlowScale();
         } else if (this.recover > 0) {
             this.recover = Math.max(0, this.recover - realDt);
             const k = THREE.MathUtils.smootherstep(1 - this.recover / GEAR_WHEEL_RECOVER, 0, 1);
-            window.PandoraTimeScale = THREE.MathUtils.lerp(GEAR_WHEEL_TIMESCALE, 1, k);
+            window.PandoraTimeScale = THREE.MathUtils.lerp(gearWheelSlowScale(), 1, k);
         }
     },
 
@@ -304,6 +404,11 @@ const PandoraGearWheel = {
         } else {
             kicker = on ? 'Sedang dipakai' : 'Simpan joran';
         }
+        // pratinjau joran 3D di panel keterangan
+        const rodPic = slot.kind === 'rod' ? PandoraRodThumbs.get(slot.id) : null;
+        ui.dpic.style.display = rodPic ? '' : 'none';
+        if (rodPic && ui.dimg.getAttribute('src') !== rodPic) ui.dimg.src = rodPic;
+        ui.dpic.classList.toggle('locked', !!(slot.kind === 'rod' && F0 && !F0.ownsRod(slot.id)));
         ui.kicker.textContent = kicker;
         ui.name.textContent = slot.label;
         ui.dname.textContent = title;
@@ -330,6 +435,7 @@ const PandoraGearWheel = {
     // ---------- Keyboard ----------
     onKeyDown(event) {
         if (typeof isPlayMode === 'undefined' || !isPlayMode) return;
+        if (!this.isOpen && pandoraIsTyping(event)) return;
         if (event.code === 'KeyE') {
             event.preventDefault();
             if (event.repeat) return;
@@ -363,7 +469,7 @@ const PandoraGearWheel = {
     },
 
     onKeyUp(event) {
-        if (event.code !== 'KeyE' || !this.keyHeld) return;
+        if (event.code !== 'KeyE' || !this.keyHeld || pandoraIsTyping(event)) return;
         this.keyHeld = false;
         // tahan E, arahkan mouse, lepas E = pakai (seperti roda senjata)
         if (this.isOpen && this.movedByPointer && performance.now() - this.openedAt > 260) this.confirm();

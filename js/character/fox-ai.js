@@ -1209,7 +1209,7 @@ class FoxAIAgent {
         if (window.PandoraGLBCollision && Array.isArray(window.importedObjectsList) && window.importedObjectsList.length > 0) {
             const glbRes = window.PandoraGLBCollision.resolveCharacterCollision(
                 this.root.position,
-                1.55 * ((this.root.scale.x || 1.85) / 1.85), // Kapsul tabrakan ikut skala tubuh
+                1.55 * ((typeof characterBodyScale === 'function' ? characterBodyScale(this.root, 1.85) : (this.root.scale.x || 1.85)) / 1.85), // Kapsul tabrakan ikut ukuran tubuh sebenarnya
                 0.70,
                 this.velocityY || 0,
                 null,

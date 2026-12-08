@@ -505,7 +505,7 @@ $gameScripts = [
     'js/character/play-mode.js', 'js/character/backflip.js', 'js/character/dodge.js', 'js/character/pad-moves.js', 'js/character/barrier.js', 'js/character/ultimate-system.js', 'js/fishing/fishing-gear.js', 'js/fishing/fishing-rig.js', 'js/fishing/fishing-thrash.js', 'js/fishing/fishing-system.js', 'js/fishing/fishing-wheel.js', 'js/fishing/fishing-inventory.js', 'js/fishing/fishing-showoff.js', 'js/audio/sfx-bank.js', 'js/core/shader-warmup.js', 'js/core/render-loop.js', 'js/environment/portal-manager.js', 'js/environment/trigger-manager.js',
     'js/core/stage-loader.js', 'js/core/game-session.js', 'js/multiplayer/net-client.js', 'js/multiplayer/remote-players.js', 'js/multiplayer/map-preview.js', 'js/multiplayer/lobby.js', 'js/runtime/title-screen.js', 'js/runtime/game-runtime.js'
 ];
-$gameStyles = ['css/base.css', 'css/icons.css', 'css/play-hud.css', 'css/items.css', 'css/cinematic-fx.css', 'css/settings-panel.css', 'css/mobile-controls.css', 'css/fishing.css', 'css/game-session.css', 'css/multiplayer.css', 'css/game-runtime.css', 'css/title-screen.css'];
+$gameStyles = ['css/base.css', 'css/icons.css', 'css/play-hud.css', 'css/items.css', 'css/cinematic-fx.css', 'css/settings-panel.css', 'css/mobile-controls.css', 'css/fishing.css', 'css/game-session.css', 'css/multiplayer.css', 'css/game-runtime.css', 'css/title-screen.css', 'css/theme-wood.css'];
 $vendorScripts = ['three.min.js', 'OrbitControls.js', 'fflate.min.js', 'FBXLoader.js', 'SkeletonUtils.js', 'gsap.min.js'];
 if ($hasAttachments) {
     array_splice($vendorScripts, 2, 0, ['GLTFLoader.js', 'KTX2Loader.js', 'DRACOLoader.js', 'meshopt_decoder.js', 'meshopt_simplifier.js']);

@@ -767,6 +767,7 @@
                         startPlayMode();
                     }
                     Session.isDemo = true;
+                    if (Session.applyGameTheme) Session.applyGameTheme(true);
                 }
                 loading.reach(60);
 

@@ -413,7 +413,8 @@ function animate(rafTs) {
         updateAllSpawnedFoxesAnimation(delta, elapsedTime);
         if (window.PandoraFootGrounding) PandoraFootGrounding.update();
     }
-    if (window.PandoraRemotePlayers) PandoraRemotePlayers.update(delta);
+    // pemain lain & siaran ikan mengikuti waktu nyata: waktu lambat lokal (roda L1, hit-stop) tidak boleh membekukan mereka
+    if (window.PandoraRemotePlayers) PandoraRemotePlayers.update(realDelta);
 
     if (typeof SelectionOutlineManager !== 'undefined') {
         SelectionOutlineManager.updateAnimation(elapsedTime, delta);

@@ -225,6 +225,9 @@ const PandoraFishBag = {
 
     toggle(tab) { if (this.isOpen) this.close(); else this.open(tab); },
 
+    // gambar joran 3D (js/fishing/fishing-wheel.js), null bila belum bisa dirender
+    rodThumb(id) { return window.PandoraRodThumbs ? PandoraRodThumbs.get(id) : null; },
+
     rodIds() { return typeof FISHING_ROD_TYPES !== 'undefined' ? Object.keys(FISHING_ROD_TYPES) : []; },
     coins() { return (this.creel.coins || 0); },
 
@@ -319,7 +322,7 @@ const PandoraFishBag = {
             if (e.kind === 'rod') {
                 const owned = !F || F.ownsRod(e.id);
                 const using = F && F.equipped && F.rodId === e.id;
-                html += `<div class="fb-slot rod${owned ? ' owned' : ' locked'}${using ? ' using' : ''}" data-i="${i}" style="--rc:${e.t.look.icon}"><svg class="fb-rodico" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">${typeof gearWheelRodIcon === 'function' ? gearWheelRodIcon(e.t) : ''}</svg><span class="fb-w">${owned ? (using ? 'Dipakai' : 'Dimiliki') : fishCoinTxt(e.t.price || 0)}</span></div>`;
+                html += `<div class="fb-slot rod${owned ? ' owned' : ' locked'}${using ? ' using' : ''}" data-i="${i}" style="--rc:${e.t.look.icon}">${this.rodThumb(e.id) ? `<img class="fb-rodimg" src="${this.rodThumb(e.id)}" alt="">` : `<svg class="fb-rodico" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">${typeof gearWheelRodIcon === 'function' ? gearWheelRodIcon(e.t) : ''}</svg>`}<span class="fb-w">${owned ? (using ? 'Dipakai' : 'Dimiliki') : fishCoinTxt(e.t.price || 0)}</span></div>`;
                 return;
             }
             const info = FISH_SPECIES_INFO[e.sp];
@@ -396,7 +399,9 @@ const PandoraFishBag = {
         const ui = this.ui, t = e.t, F = window.PandoraFishing;
         const owned = !F || F.ownsRod(e.id);
         const using = F && F.equipped && F.rodId === e.id;
-        ui.detail.className = 'fb-detail rod';
+        const thumb = this.rodThumb(e.id);
+        ui.detail.className = 'fb-detail rod' + (thumb ? ' rod-3d' : '') + (owned ? '' : ' rod-locked');
+        if (thumb) ui.pic.src = thumb;
         ui.detail.style.setProperty('--rc', t.look.icon);
         ui.rodPic.innerHTML = typeof gearWheelRodIcon === 'function' ? gearWheelRodIcon(t) : '';
         ui.rar.textContent = owned ? 'Dimiliki' : 'Toko';

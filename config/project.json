@@ -3,10 +3,12 @@
     "startStageId": "fisher",
     "stageOrder": [
         "fisher",
-        "river"
+        "river",
+        "terania"
     ],
     "playableStages": [
-        "river"
+        "river",
+        "terania"
     ],
     "allowedDomains": "",
     "titleBackground": "assets\/ui\/title-background.jpg",

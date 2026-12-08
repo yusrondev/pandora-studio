@@ -2045,11 +2045,14 @@ const PandoraFishing = {
         const dt0 = this.lastDt || dt;
         const ratio = dt0 > 0 ? dt / dt0 : 1;
         this.lastDt = dt;
+        // redaman per detik (bukan per frame): saat waktu dilambatkan (roda L1 / tas) redaman per frame
+        // menghabiskan kecepatan sebelum gravitasi sempat bekerja, sehingga kail tampak melayang di udara
+        const dampWater = Math.pow(0.82, dt * 60), dampAir = Math.pow(0.985, dt * 60);
         for (let i = 1; i < n; i++) {
             if (pin[i]) continue;
             const ix = i * 3;
             const under = this.isUnderwater(p[ix], p[ix + 1], p[ix + 2]);
-            const damp = under ? 0.82 : 0.985;
+            const damp = under ? dampWater : dampAir;
             const grav = under ? (i >= FISH_SINKER ? 2.5 : 0.6) : FISH_GRAVITY;
             for (let k = 0; k < 3; k++) {
                 const cur = p[ix + k];
@@ -2513,7 +2516,7 @@ const PandoraFishing = {
             hud.vig.className = 'ff-vig visible ' + (cue === 'danger' ? 'danger' : cue === 'slack' ? 'slack' : '');
             if (hud.cueKey !== cue) {
                 hud.cueKey = cue;
-                hud.cueTxt.textContent = { run: 'Tahan', danger: 'Lepas!', slack: 'Ketuk cepat', tap: 'Ketuk' }[cue];
+                hud.cueTxt.textContent = { run: 'Stop', danger: 'Lepas!', slack: 'Ketuk cepat', tap: 'Ketuk' }[cue];
             }
             // ketukan: denyut pada tombol, merah bila salah waktu
             if ((this.tapCount || 0) !== hud.tapSeen) {

@@ -711,6 +711,11 @@ body.play-mode-active .item-slot-hud.visible {
     -webkit-tap-highlight-color: transparent;
 }
 body.play-mode-active:not(.cinematic-playing):not(.boss-kill-cam) #btn-ultimate { display: block; }
+/* desktop (mouse + keyboard): roda dibuka dengan E, tombol L1 hanya untuk layar sentuh */
+@media (hover: hover) and (pointer: fine) {
+    body.play-mode-active #btn-ultimate { display: none !important; }
+    .mp-party { top: max(14px, env(safe-area-inset-top)); }
+}
 
 #ultimate-menu {
     position: fixed;

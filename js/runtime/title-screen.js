@@ -35,6 +35,8 @@
         const screen = document.createElement('div');
         screen.id = 'game-title-screen';
         if (wood) screen.classList.add('title-wood');
+        // lobby Main Online & panel Pengaturan ikut bertema kayu (css/theme-wood.css)
+        document.body.classList.toggle('theme-wood', wood);
         if (window.PandoraTitleBackdrop) PandoraTitleBackdrop.apply(screen, project);
 
         let title;

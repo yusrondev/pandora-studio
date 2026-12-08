@@ -1057,3 +1057,30 @@ body.fishing-catch-cam #fishing-hud .fh-card { top: max(7%, calc(env(safe-area-i
     .ffs-chev { height: 34px; }
     .ffs-chev i { width: 17px; height: 30px; }
 }
+
+/* ---------- Gambar joran 3D (PandoraRodThumbs) di roda L1 & Toko ---------- */
+.gw-rodimg { transform-box: fill-box; transform-origin: 50% 50%; transition: transform 0.18s ease-out, opacity 0.15s; filter: drop-shadow(0 3px 3px rgba(0, 0, 0, 0.55)); }
+.gw-wedge.hover .gw-rodimg { transform: scale(1.12) rotate(-3deg); }
+.gw-wedge.locked .gw-rodimg { filter: grayscale(0.5) brightness(0.8) drop-shadow(0 3px 3px rgba(0, 0, 0, 0.55)); }
+.gw-dpic {
+    position: relative;
+    height: 132px;
+    margin: -4px -4px 10px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: radial-gradient(ellipse 60% 62% at 50% 52%, rgba(255, 181, 97, 0.18), transparent 72%), rgba(0, 0, 0, 0.25);
+    border-bottom: 1px solid var(--ui-line);
+    overflow: hidden;
+}
+.gw-dpic img { height: 128%; max-width: none; filter: drop-shadow(0 6px 6px rgba(0, 0, 0, 0.55)); animation: gw-rod-in 0.35s cubic-bezier(0.2, 0.9, 0.3, 1.2); }
+.gw-dpic.locked img { filter: grayscale(0.5) brightness(0.8) drop-shadow(0 6px 6px rgba(0, 0, 0, 0.55)); }
+@keyframes gw-rod-in { from { opacity: 0; transform: translate(-10px, 10px) scale(0.92); } to { opacity: 1; transform: none; } }
+#gear-wheel.gw-compact .gw-dpic { height: 92px; }
+
+.fb-slot.rod .fb-rodimg { position: absolute; left: 4%; top: 0; width: 92%; height: 78%; object-fit: contain; pointer-events: none; filter: drop-shadow(0 3px 3px rgba(0, 0, 0, 0.55)); }
+.fb-slot.rod.locked .fb-rodimg { filter: grayscale(0.5) brightness(0.8) drop-shadow(0 3px 3px rgba(0, 0, 0, 0.55)); }
+.fb-detail.rod.rod-3d .fb-rodpic { display: none; }
+.fb-detail.rod.rod-3d .fb-pic { overflow: hidden; }
+.fb-detail.rod.rod-3d .fb-pic img { display: block; width: 100%; height: 100%; max-height: none; max-width: none; object-fit: cover; object-position: 40% 88%; animation: gw-rod-in 0.35s cubic-bezier(0.2, 0.9, 0.3, 1.2); }
+.fb-detail.rod.rod-locked .fb-pic img { filter: grayscale(0.5) brightness(0.8) drop-shadow(0 4px 4px rgba(0, 0, 0, 0.6)); }

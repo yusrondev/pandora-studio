@@ -3707,7 +3707,7 @@ float wetK(){ float sub = smoothstep(uWetW + .05, uWetW - .01, vWetY); // terend
                 bigSplash(p.x, lvl, p.z, pw, s.vx, s.vz, R); splashFoam(p.x, p.z, Math.min(1.6, 0.4 + pw * 0.5));
                 wakeRing(p.x, p.z, Math.min(1.8, 0.8 + pw * 0.45)); wakeRing(p.x, p.z, Math.min(1.4, 0.5 + pw * 0.35), 0.22); wakeRing(p.x, p.z, Math.min(1, 0.3 + pw * 0.25), 0.5);
                 NOISE.push({ x: p.x, z: p.z, p: 0.8 + pw * 1.4 });
-                if (isP === 1 && fall > 1.2 && typeof foxSoundFX !== 'undefined' && foxSoundFX.playSplash) foxSoundFX.playSplash();
+                if (isP === 1 && fall > 3 && performance.now() * 0.001 - (window._foxSplashAt || -9) > 1.2 && typeof foxSoundFX !== 'undefined' && foxSoundFX.playSplash) (window._foxSplashAt = performance.now() * 0.001), foxSoundFX.playSplash(fall > 6 ? { vol: Math.min(1, 0.45 + fall * 0.06) } : { small: true, vol: 0.35 + fall * 0.06 });
             }
             s.wet = true; s.dryT = 0;
             const sub = Math.min(1, dep / (0.55 * sc)), shallow = dep < 0.4 * sc, rn = sstep(2.4, 5.8, sp); // rn: 0 = jalan, 1 = lari
@@ -5128,6 +5128,15 @@ float wetK(){ float sub = smoothstep(uWetW + .05, uWetW - .01, vWetY); // terend
     }, 0));
     TP.heightAt = heightAt;
     TP.placeGrass = placeGrass; TP.rebuildAllPlants = rebuildAllPlants;
+    // lapisan cat tanah paling dominan di titik dunia (dipakai suara langkah kaki): indeks LAYERS, -1 bila di luar peta
+    TP.layerAt = (x, z) => {
+        const gx = Math.floor(wToS(x)), gz = Math.floor(wToS(z));
+        if (gx < 0 || gz < 0 || gx >= SPL || gz >= SPL || !W) return -1;
+        const o = (gz * SPL + gx) * NL; let best = -1, bw = 0.05;
+        for (let c = 0; c < NL; c++) if (W[o + c] > bw) { bw = W[o + c]; best = c; }
+        return best;
+    };
+    TP.layerNames = LAYERS.map(l => l.name);
     TP.paintAt = paintAt; TP.sculptAt = sculptAt; TP.foliageAt = foliageAt; TP.tireAt = tireAt;
     TP.W = W; TP.FL = FL; TP.OM = OM; TP.RM = RM;
     // Pohon untuk burung (js/birds): posisi, tinggi tanah, tinggi puncak tajuk & jari-jari tajuk (dari bounding box geometri)

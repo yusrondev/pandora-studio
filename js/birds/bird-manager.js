@@ -313,6 +313,8 @@ if (aWing != 0.0) transformed = birdWing(transformed, aBird.x);`);
         b.st = 'fly';
         b.burst = 0;
         chirp(b.pos, scared ? 3 : 1);
+        // kepak sayap: selalu saat kabur, sesekali saat pindah pohon biasa (tidak riuh)
+        if (window.PandoraSFX && (scared || Math.random() < 0.3)) PandoraSFX.play('bird_flap', { pos: b.pos, vol: scared ? 0.7 : 0.35, ref: 4, max: scared ? 25 : 16 });
     }
 
     const _v = new THREE.Vector3(), _d = new THREE.Vector3();
@@ -507,9 +509,9 @@ if (aWing != 0.0) transformed = birdWing(transformed, aBird.x);`);
             if (TP.waterNoise) TP.waterNoise(D.x, D.z, 2.4); // ikan ber-otak lokal di layar ini kabur
         }
         if (window.PandoraFishing && PandoraFishing.birdStartle) PandoraFishing.birdStartle(D.x, D.z, DIVE_SCARE_R);
-        if (window.PandoraFishing && typeof camera !== 'undefined') {
+        if (!(window.PandoraSFX && PandoraSFX.play('water_splash_small', { pos: b.pos, vol: 0.8, ref: 5, max: 40 })) && window.PandoraFishing && typeof camera !== 'undefined') {
             const d = camera.position.distanceTo(b.pos);
-            if (d < 30) PandoraFishing.sound('plop', 0.9 * (1 - d / 30));
+            if (d < 30) PandoraFishing.sound('plop', 0.9 * (1 - d / 30), { id: 'none' });
         }
         chirp(b.pos, 3);
         // naik lagi: ke pohon terdekat bila ada, burung pendatang terbang pergi menjauh
@@ -582,7 +584,14 @@ if (aWing != 0.0) transformed = birdWing(transformed, aBird.x);`);
     // =========================================================
     let chirpAt = 0;
     function chirp(p, notes) {
-        const fx = window.foxSoundFX;
+        // kicau rekaman (assets/sfx) bila ada; sintesis di bawah hanya cadangan
+        const S = window.PandoraSFX;
+        if (S && S.has('bird_chirp')) {
+            if (typeof camera === 'undefined' || camera.position.distanceTo(p) > 40) return;
+            S.play(notes >= 3 ? (S.has('bird_alarm') ? 'bird_alarm' : 'bird_chirp') : 'bird_chirp', { pos: p, vol: 0.5, ref: 6, max: 40, rand: 0.1 });
+            return;
+        }
+        const fx = typeof foxSoundFX !== 'undefined' ? foxSoundFX : window.foxSoundFX;
         if (!fx || fx.muted || !fx.ctx || fx.ctx.state !== 'running' || typeof camera === 'undefined') return;
         const d = camera.position.distanceTo(p);
         if (d > 30) return;

@@ -1219,7 +1219,7 @@ function updateWolfPhysics(dt, elapsed) {
         if (footstepCycle > Math.PI) {
             footstepCycle = 0;
             if (isGrounded && typeof foxSoundFX !== 'undefined' && foxSoundFX.playFootstep) {
-                foxSoundFX.playFootstep();
+                foxSoundFX.playFootstep({ cycle: true });
             }
         }
     }
@@ -1727,8 +1727,15 @@ function updateWolfPhysics(dt, elapsed) {
             if (typeof triggerWaterImpactRipple === 'function') {
                 triggerWaterImpactRipple(foxRoot.position.x, foxRoot.position.z, splashPower * 1.3);
             }
+            // Suara cebur hanya bila benar-benar jatuh ke air. Status masuk/keluar air sering berkedip saat
+            // berjalan di tepi atau di dasar yang tidak rata: itu cukup diwakili suara langkah di air, bukan "batu dijatuhkan".
             if (typeof foxSoundFX !== 'undefined' && foxSoundFX.playSplash) {
-                foxSoundFX.playSplash();
+                const nowS = performance.now() * 0.001;
+                if (plungeSpeed > 3 && nowS - (window._foxSplashAt || -9) > 1.2) {
+                    window._foxSplashAt = nowS;
+                    if (plungeSpeed > 6) foxSoundFX.playSplash({ vol: Math.min(1, 0.45 + plungeSpeed * 0.06) });
+                    else foxSoundFX.playSplash({ small: true, vol: 0.35 + plungeSpeed * 0.06 });
+                }
             }
         }
 
@@ -1757,7 +1764,7 @@ function updateWolfPhysics(dt, elapsed) {
                 isGrounded = false;
                 if (typeof spawnSplash === 'function') spawnSplash(foxRoot.position, 28, 1.15);
                 if (typeof triggerWaterImpactRipple === 'function') triggerWaterImpactRipple(foxRoot.position.x, foxRoot.position.z, 1.0);
-                if (typeof foxSoundFX !== 'undefined' && foxSoundFX.playSplash) foxSoundFX.playSplash();
+                if (typeof foxSoundFX !== 'undefined' && foxSoundFX.playSplash) foxSoundFX.playSplash({ small: true, vol: 0.45 });
             }
         } else {
             // === 2. AIR DALAM / LANDSCAPE TERGALI DALAM (DEEP WATER / HALF-BODY FLOATING) ===

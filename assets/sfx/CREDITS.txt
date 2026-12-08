@@ -1,0 +1,61 @@
+SUMBER SUARA (assets/sfx)
+========================
+
+Semua rekaman di folder ini berasal dari Pixabay Sound Effects (https://pixabay.com/sound-effects/),
+di bawah Pixabay Content License (https://pixabay.com/service/license-summary/): boleh dipakai gratis,
+termasuk untuk game komersial, tanpa wajib mencantumkan nama. Tidak boleh dijual / dibagikan ulang
+sebagai file suara lepas (tanpa game).
+
+Diunduh 2026-12-08, lalu diolah untuk game: dipotong per langkah / frasa, dibuang bagian hening,
+disamakan kekerasannya, loop suasana disambung mulus (crossfade), di-encode ke .ogg + .m4a.
+
+Rekaman asli (judul di Pixabay -> file CDN):
+
+- Birds Forest Nature  [amb_forest] (dengung serangga ~300 Hz disaring)
+    https://cdn.pixabay.com/audio/2025/11/30/audio_b96506e0f1.mp3
+- Bird Chirping  [bird_chirp]
+    https://cdn.pixabay.com/audio/2026/02/10/audio_004926ac57.mp3
+- Sweet bird chirping (1)  [bird_chirp]
+    https://cdn.pixabay.com/audio/2026/05/17/audio_5e06c90930.mp3
+- Bird Chittering SFX  [bird_chirp]
+    https://cdn.pixabay.com/audio/2025/06/23/audio_ce5502ac7a.mp3
+- Birds Flapping Wings  [bird_flap]
+    https://cdn.pixabay.com/audio/2022/01/18/audio_d3754d9cf7.mp3
+- Bird Wings  [bird_flap]
+    https://cdn.pixabay.com/audio/2026/01/08/audio_686178ef66.mp3
+- Water Splash 02  [water_splash]
+    https://cdn.pixabay.com/audio/2025/05/30/audio_40604e6a89.mp3
+- Water Splash Effect  [water_splash]
+    https://cdn.pixabay.com/audio/2025/11/26/audio_0267789f35.mp3
+- water splash- small  [water_splash_small]
+    https://cdn.pixabay.com/audio/2022/03/15/audio_ae822961ea.mp3
+- Splash  [water_splash_small]
+    https://cdn.pixabay.com/audio/2021/08/04/audio_f4fe29d76f.mp3
+- Water Drop  [water_plop]
+    https://cdn.pixabay.com/audio/2022/12/25/audio_89a085d9cf.mp3
+- Walk Wet  [step_water]
+    https://cdn.pixabay.com/audio/2022/03/15/audio_f9d5dd6aa0.mp3
+- puddle footsteps  [step_water]
+    https://cdn.pixabay.com/audio/2022/03/10/audio_f3a0ede797.mp3
+- Walking fast in water  [step_wade]
+    https://cdn.pixabay.com/audio/2023/09/25/audio_fc668238f5.mp3
+- Walking through grass  [step_grass]
+    https://cdn.pixabay.com/audio/2022/03/15/audio_2767892f3d.mp3
+- Stone Footsteps 2  [step_stone]
+    https://cdn.pixabay.com/audio/2025/12/21/audio_f6bbd9c4f6.mp3
+- Stone Footsteps 3  [step_stone]
+    https://cdn.pixabay.com/audio/2025/12/21/audio_7e4ec6b904.mp3
+- Footsteps on Gravel - 1  [step_gravel]
+    https://cdn.pixabay.com/audio/2025/09/01/audio_3a70ed1378.mp3
+- Footsteps on Gravel - 2  [step_gravel]
+    https://cdn.pixabay.com/audio/2025/09/01/audio_7bbe71f4f7.mp3
+- Footsteps Walking Boots Leaves Autumn 4  [step_leaves]
+    https://cdn.pixabay.com/audio/2025/10/19/audio_d5bd6dfa75.mp3
+- Footsteps Walking Boots Leaves Autumn 5  [step_leaves]
+    https://cdn.pixabay.com/audio/2025/10/19/audio_fcef821a24.mp3
+- Fishing rod whoosh  [fish_cast]
+    https://cdn.pixabay.com/audio/2025/09/28/audio_7eb51a95b9.mp3
+- Coin Pickup  [ui_coin]
+    https://cdn.pixabay.com/audio/2022/03/20/audio_911556fb62.mp3
+- Get Coin  [ui_coin]
+    https://cdn.pixabay.com/audio/2025/05/30/audio_c48b72a164.mp3

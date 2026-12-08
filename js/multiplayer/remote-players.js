@@ -215,7 +215,7 @@
 
         hide() {
             this.wasAnchored = false;
-            this.fishPrev = null;
+            this.fishPrev = null; this.lc = null; this.tk = 0;
             if (this.rig && this.rig.bones) this.rig.release();
             if (!this.lineFree) return;
             if (this.rod) this.rod.group.visible = false;
@@ -279,6 +279,67 @@
             this.rod.setCrank(this.crank);
             g.updateMatrixWorld(true);
 
+            // ----- ikan yang sedang ditarik / diangkat -----
+            const f = d.f;
+            if (Array.isArray(f) && f.length >= 13) {
+                this.ensureFish(f[0], f[1]);
+                const m = this.fishMesh;
+                const first = !m.visible;
+                m.visible = true;
+                const fk = first ? 1 : k;
+                // pose dasar dari pemancing (tanpa goyangan), dihaluskan; rontaan ditumpuk di layar ini
+                const bp = this.fishBaseP || (this.fishBaseP = new THREE.Vector3());
+                const bq = this.fishBaseQ || (this.fishBaseQ = new THREE.Quaternion());
+                if (first) { bp.set(f[2], f[3], f[4]); bq.set(f[5], f[6], f[7], f[8]).normalize(); this.fishBend = f[12]; }
+                else {
+                    bp.lerp(_rv1.set(f[2], f[3], f[4]), fk);
+                    bq.slerp(_rq1.set(f[5], f[6], f[7], f[8]).normalize(), fk);
+                    this.fishBend += (f[12] - this.fishBend) * k;
+                }
+                m.position.copy(bp);
+                m.quaternion.copy(bq);
+                m.scale.setScalar(f[9] || 0.3);
+                const L = m.scale.x;
+                const FT = window.PandoraFishThrash;
+                const st = this.thrashSt || (this.thrashSt = FT ? FT.state() : null);
+                const tk = f[13] || 0;
+                this.tk = (this.tk || 0) + (tk - (this.tk || 0)) * Math.min(1, dt * (tk > (this.tk || 0) ? 8 : 2.5));
+                const TPw = window.TerraPaint;
+                const lvl = TPw && TPw.waterLevelAt ? TPw.waterLevelAt(bp.x, bp.z) : NaN;
+                // sentakan baru (hitungan dari pemancing berubah): cebur, busa & kemungkinan lompatan yang sama
+                if (f[14] != null && f[14] !== this.lc) {
+                    if (this.lc != null && tk > 0 && FT && st) FT.lunge(st, bp.x, lvl, bp.z, L, Math.max(tk, 0.6), !!f[15]);
+                    this.lc = f[14];
+                }
+                // ikan yang sedang dilawan pemain lain: riak V, air putih, kibasan ekor & busa seperti di layar pemancingnya
+                if (TPw && dt > 0) {
+                    const px = this.fishPrev ? this.fishPrev.x : bp.x, pz = this.fishPrev ? this.fishPrev.z : bp.z;
+                    const vx = (bp.x - px) / dt, vz = (bp.z - pz) / dt;
+                    this.fishV = this.fishV || { x: 0, z: 0 };
+                    this.fishV.x += (vx - this.fishV.x) * Math.min(1, dt * 6);
+                    this.fishV.z += (vz - this.fishV.z) * Math.min(1, dt * 6);
+                    if (lvl === lvl && bp.y < lvl + 0.05 && FT && st) {
+                        const h = f.length > 16 ? f[16] : Math.atan2(this.fishV.z, this.fishV.x);
+                        FT.water(st, bp.x, bp.z, lvl, h, this.fishV.x, this.fishV.z, L, this.tk, lvl - bp.y, dt);
+                    }
+                    this.fishPrev = this.fishPrev || new THREE.Vector3();
+                    this.fishPrev.copy(bp);
+                }
+                let extraBend = 0;
+                if (FT && st && (this.tk > 0.01 || st.jump > 0)) extraBend = FT.pose(st, m, lvl, L, this.tk, dt);
+                const ph = m.userData.ph;
+                if (ph) {
+                    this.fishPh += dt * (10 + this.tk * 8);
+                    ph.array[0] = this.fishPh;
+                    ph.array[1] = Math.max(f[10], this.tk * 1.1);
+                    ph.array[2] = f[11];
+                    ph.array[3] = this.fishBend + extraBend;
+                    ph.needsUpdate = true;
+                }
+            } else if (this.fishMesh) {
+                this.fishMesh.visible = false;
+                this.fishPrev = null; this.lc = null; this.tk = 0;
+            }
             // ----- senar -----
             const n = FISH_HOOK + 1;
             const root = inst.root.position;
@@ -299,6 +360,20 @@
                 world[i * 3] = root.x + P[i * 3] + dx * f;
                 world[i * 3 + 1] = root.y + P[i * 3 + 1] + dy * f;
                 world[i * 3 + 2] = root.z + P[i * 3 + 2] + dz * f;
+            }
+            // ikan meronta / melompat di layar ini: ujung senar ditempel ke mulut ikan yang tergambar di sini
+            // (goyangannya dihitung lokal, jadi bisa sedikit beda dari layar pemancing)
+            const fm = this.fishMesh;
+            if (fm && fm.visible && hookHidden && !snapped) {
+                fm.updateMatrixWorld(true);
+                const mouth = fm.localToWorld(_rv2.set(0, 0, 0.48));
+                const h = FISH_HOOK * 3;
+                const ddx = mouth.x - world[h], ddy = mouth.y - world[h + 1], ddz = mouth.z - world[h + 2];
+                const span = Math.max(1, FISH_HOOK - FISH_BOB);
+                for (let i = FISH_BOB + 1; i <= FISH_HOOK; i++) {
+                    const w = (i - FISH_BOB) / span;
+                    world[i * 3] += ddx * w; world[i * 3 + 1] += ddy * w; world[i * 3 + 2] += ddz * w;
+                }
             }
             const vis = (d.e || 0) > 0.01;
             const lr = this.lineRod.geometry.attributes.position;
@@ -359,53 +434,6 @@
             }
             this.wasAnchored = anchored && rigVis;
 
-            // ----- ikan yang sedang ditarik / diangkat -----
-            const f = d.f;
-            if (Array.isArray(f) && f.length >= 13) {
-                this.ensureFish(f[0], f[1]);
-                const m = this.fishMesh;
-                const first = !m.visible;
-                m.visible = true;
-                const fk = first ? 1 : k;
-                m.position.lerp(_rv1.set(f[2], f[3], f[4]), fk);
-                m.quaternion.slerp(_rq1.set(f[5], f[6], f[7], f[8]).normalize(), fk);
-                m.scale.setScalar(f[9] || 0.3);
-                // ikan yang sedang dilawan pemain lain: riak V & percikan di permukaan seperti di layar pemancingnya
-                const TPw = window.TerraPaint;
-                if (TPw && TPw.wakeExtra && dt > 0) {
-                    const px = this.fishPrev ? this.fishPrev.x : m.position.x, pz = this.fishPrev ? this.fishPrev.z : m.position.z;
-                    const vx = (m.position.x - px) / dt, vz = (m.position.z - pz) / dt;
-                    this.fishV = this.fishV || { x: 0, z: 0 };
-                    this.fishV.x += (vx - this.fishV.x) * Math.min(1, dt * 6);
-                    this.fishV.z += (vz - this.fishV.z) * Math.min(1, dt * 6);
-                    const lvl = TPw.waterLevelAt ? TPw.waterLevelAt(m.position.x, m.position.z) : NaN;
-                    if (lvl === lvl && m.position.y < lvl + 0.05) {
-                        const L = m.scale.x, near = THREE.MathUtils.clamp(1 - (lvl - m.position.y - L * 0.1) / 0.55, 0, 1);
-                        TPw.wakeExtra(m.position.x, m.position.z, this.fishV.x, this.fishV.z, Math.max(0.06, L * 0.28), 0.35 + 0.65 * near);
-                        const sp = Math.hypot(this.fishV.x, this.fishV.z);
-                        this.fishSplashT = (this.fishSplashT || 0) - dt;
-                        if (sp > 1.2 && this.fishSplashT <= 0 && Math.random() < dt * 2 && TPw.waterSpray) {
-                            this.fishSplashT = 0.8;
-                            TPw.waterSpray(m.position.x, lvl, m.position.z, 10, 0.45, this.fishV.x * 0.1, this.fishV.z * 0.1);
-                            if (TPw.waterRing) TPw.waterRing(m.position.x, m.position.z, 0.5);
-                        }
-                    }
-                    this.fishPrev = this.fishPrev || new THREE.Vector3();
-                    this.fishPrev.copy(m.position);
-                }
-                const ph = m.userData.ph;
-                if (ph) {
-                    this.fishPh += dt * 10;
-                    ph.array[0] = this.fishPh;
-                    ph.array[1] = f[10];
-                    ph.array[2] = f[11];
-                    ph.array[3] += (f[12] - ph.array[3]) * k;
-                    ph.needsUpdate = true;
-                }
-            } else if (this.fishMesh) {
-                this.fishMesh.visible = false;
-                this.fishPrev = null;
-            }
             this.fresh = false;
         }
 

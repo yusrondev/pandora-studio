@@ -261,7 +261,7 @@ const FoxStaminaState = {
                 canSprint = false;
                 // Mainkan suara napas lelah jika soundFX tersedia
                 if (typeof foxSoundFX !== 'undefined' && foxSoundFX.playLand) {
-                    foxSoundFX.playLand();
+                    foxSoundFX.playLand({ breath: true });
                 }
             }
         } else if (isMovingForward) {

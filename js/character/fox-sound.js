@@ -15,7 +15,16 @@ class FoxSoundController {
             console.warn("AudioContext not supported");
         }
     }
+    // posisi pemain lokal untuk suara rekaman 3D
+    playerPos() {
+        const w = window.wolfCharacter;
+        return w && w.root ? w.root.position : null;
+    }
+    // bank suara rekaman (assets/sfx) bila sampelnya ada; sintesis di bawah hanya cadangan
+    sfx() { return window.PandoraSFX || null; }
     playJump() {
+        const S = this.sfx();
+        if (S && (S.play('jump', { pos: this.playerPos(), ref: 4 }) | S.footstep(this.playerPos(), 1.3))) return;
         if (this.muted || !this.ctx) return;
         this.init();
         if (this.ctx.state === 'suspended') this.ctx.resume();
@@ -36,7 +45,12 @@ class FoxSoundController {
         osc.start(now);
         osc.stop(now + 0.24);
     }
-    playLand() {
+    playLand(opt) {
+        const S = this.sfx();
+        if (S) {
+            if (opt && opt.breath) { if (S.play('player_breath', { vol: 0.8 })) return; }
+            else if (S.land(this.playerPos(), 1)) return;
+        }
         if (this.muted || !this.ctx) return;
         this.init();
         if (this.ctx.state === 'suspended') this.ctx.resume();
@@ -85,7 +99,13 @@ class FoxSoundController {
         osc.start(now);
         osc.stop(now + 2.45);
     }
-    playFootstep() {
+    // opt.cycle: ketukan berirama lama dari fisika; diabaikan bila langkah rekaman aktif (langkah dari kontak telapak kaki)
+    playFootstep(opt) {
+        const S = this.sfx();
+        if (S && S.stepsReady()) {
+            if (!(opt && opt.cycle)) S.footstep(this.playerPos(), 1.2);
+            return;
+        }
         if (this.muted || !this.ctx) return;
         this.init();
         if (this.ctx.state === 'suspended') this.ctx.resume();
@@ -102,7 +122,9 @@ class FoxSoundController {
         osc.start(now);
         osc.stop(now + 0.06);
     }
-    playSplash() {
+    playSplash(opt) {
+        const S = this.sfx();
+        if (S && S.play((opt && opt.small) ? 'water_splash_small' : 'water_splash', { pos: (opt && opt.pos) || this.playerPos(), vol: (opt && opt.vol) || 1, ref: 6 })) return;
         if (this.muted || !this.ctx) return;
         this.init();
         if (this.ctx.state === 'suspended') this.ctx.resume();
@@ -142,33 +164,7 @@ class FoxSoundController {
         osc.start(now);
         osc.stop(now + 0.14);
     }
-    playBushRustle(intensity = 0.5) {
-        if (this.muted || !this.ctx) return;
-        this.init();
-        if (this.ctx.state === 'suspended') this.ctx.resume();
-        const now = this.ctx.currentTime;
-        const dur = 0.16;
-        const bufferSize = Math.floor(this.ctx.sampleRate * dur);
-        const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
-        const data = buffer.getChannelData(0);
-        for (let i = 0; i < bufferSize; i++) {
-            data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufferSize * 0.45));
-        }
-        const noise = this.ctx.createBufferSource();
-        noise.buffer = buffer;
-        const filter = this.ctx.createBiquadFilter();
-        filter.type = 'bandpass';
-        filter.frequency.setValueAtTime(1200 + Math.random() * 600, now);
-        filter.Q.setValueAtTime(1.2, now);
-        const gain = this.ctx.createGain();
-        const vol = Math.min(0.18, 0.08 * (intensity || 0.5));
-        gain.gain.setValueAtTime(vol, now);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
-        noise.connect(filter);
-        filter.connect(gain);
-        gain.connect(this.ctx.destination);
-        noise.start(now);
-        noise.stop(now + dur);
-    }
+    // gemerisik semak dimatikan (dianggap mengganggu); tetap ada agar pemanggil lama aman
+    playBushRustle() {}
 }
 const foxSoundFX = new FoxSoundController();

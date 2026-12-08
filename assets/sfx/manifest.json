@@ -1,0 +1,151 @@
+{
+    "_info": "Bank suara rekaman Pandora. Tiap id = daftar file (relatif ke assets/sfx/), varian dipilih acak. Tulis file .ogg; browser yang tidak bisa memutar Ogg Vorbis (Safari lama) otomatis memakai file .m4a bernama sama. Id yang daftarnya kosong memakai suara sintesis lama. Sumber & lisensi: CREDITS.txt.",
+    "_ids": {
+        "step_grass": "langkah di rumput / lumut (4-8 varian, sangat pendek)",
+        "step_leaves": "langkah di daun kering",
+        "step_dirt": "langkah di tanah / pasir",
+        "step_gravel": "langkah di kerikil",
+        "step_stone": "langkah di batu tebing / di atas batu",
+        "step_water": "langkah di air dangkal (kecipak)",
+        "step_wade": "langkah di air sedalam lutut-pinggang",
+        "land_grass": "mendarat setelah lompat (opsional, per permukaan seperti step_*)",
+        "jump": "kain / napas saat melompat (opsional)",
+        "player_breath": "napas terengah saat stamina habis",
+        "water_splash": "mencebur ke air",
+        "water_splash_small": "cipratan kecil (ikan menyentak, burung menyambar)",
+        "water_plop": "benda kecil jatuh ke air",
+        "fish_cast": "lemparan joran (desing senar)",
+        "fish_bobber": "pelampung jatuh di air",
+        "fish_bobber_ground": "kail jatuh di tanah",
+        "fish_nibble": "pelampung dicolek ikan",
+        "fish_bite": "pelampung tenggelam (ikan menyambar)",
+        "fish_strike": "menyentak joran",
+        "fish_line_snap": "senar putus",
+        "bird_chirp": "kicau burung kecil (beberapa varian)",
+        "bird_alarm": "kicau panik saat burung kabur",
+        "bird_flap": "kepak sayap saat terbang",
+        "amb_forest": "loop suasana hutan siang (seamless)",
+        "ui_tick": "klik UI",
+        "ui_deny": "UI gagal / tas penuh",
+        "ui_catch": "jingle ikan tertangkap",
+        "ui_coin": "koin (jual ikan / beli joran)"
+    },
+    "step_grass": [
+        "step/grass_01.ogg",
+        "step/grass_02.ogg",
+        "step/grass_03.ogg",
+        "step/grass_04.ogg",
+        "step/grass_05.ogg",
+        "step/grass_06.ogg",
+        "step/grass_07.ogg",
+        "step/grass_08.ogg"
+    ],
+    "step_leaves": [
+        "step/leaves_01.ogg",
+        "step/leaves_02.ogg",
+        "step/leaves_03.ogg",
+        "step/leaves_04.ogg",
+        "step/leaves_05.ogg",
+        "step/leaves_06.ogg",
+        "step/leaves_07.ogg",
+        "step/leaves_08.ogg"
+    ],
+    "step_dirt": [],
+    "step_gravel": [
+        "step/gravel_01.ogg",
+        "step/gravel_02.ogg",
+        "step/gravel_03.ogg",
+        "step/gravel_04.ogg",
+        "step/gravel_05.ogg",
+        "step/gravel_06.ogg",
+        "step/gravel_07.ogg",
+        "step/gravel_08.ogg"
+    ],
+    "step_stone": [
+        "step/stone_01.ogg",
+        "step/stone_02.ogg",
+        "step/stone_03.ogg",
+        "step/stone_04.ogg",
+        "step/stone_05.ogg",
+        "step/stone_06.ogg",
+        "step/stone_07.ogg",
+        "step/stone_08.ogg"
+    ],
+    "step_water": [
+        "step/water_01.ogg",
+        "step/water_02.ogg",
+        "step/water_03.ogg",
+        "step/water_04.ogg",
+        "step/water_05.ogg",
+        "step/water_06.ogg",
+        "step/water_07.ogg",
+        "step/water_08.ogg"
+    ],
+    "step_wade": [
+        "step/wade_01.ogg",
+        "step/wade_02.ogg",
+        "step/wade_03.ogg",
+        "step/wade_04.ogg",
+        "step/wade_05.ogg",
+        "step/wade_06.ogg",
+        "step/wade_07.ogg",
+        "step/wade_08.ogg"
+    ],
+    "jump": [],
+    "player_breath": [],
+    "water_splash": [
+        "water/splash_01.ogg",
+        "water/splash_02.ogg"
+    ],
+    "water_splash_small": [
+        "water/splash_small_01.ogg",
+        "water/splash_small_02.ogg"
+    ],
+    "water_plop": [
+        "water/plop_01.ogg"
+    ],
+    "fish_cast": [
+        "fishing/cast_01.ogg"
+    ],
+    "fish_bobber": [
+        "fishing/bobber_01.ogg",
+        "fishing/bobber_02.ogg"
+    ],
+    "fish_bobber_ground": [],
+    "fish_nibble": [
+        "fishing/nibble_01.ogg"
+    ],
+    "fish_bite": [
+        "fishing/bite_01.ogg"
+    ],
+    "fish_strike": [
+        "fishing/strike_01.ogg"
+    ],
+    "fish_line_snap": [],
+    "bird_chirp": [
+        "birds/chirp_01.ogg",
+        "birds/chirp_02.ogg",
+        "birds/chirp_03.ogg",
+        "birds/chirp_04.ogg",
+        "birds/chirp_05.ogg",
+        "birds/chirp_06.ogg",
+        "birds/chirp_07.ogg"
+    ],
+    "bird_alarm": [
+        "birds/alarm_01.ogg"
+    ],
+    "bird_flap": [
+        "birds/flap_01.ogg",
+        "birds/flap_02.ogg"
+    ],
+    "amb_forest": [
+        "ambience/forest.ogg"
+    ],
+    "ui_tick": [],
+    "ui_deny": [],
+    "ui_catch": [],
+    "ui_coin": [
+        "ui/coin_01.ogg",
+        "ui/coin_02.ogg"
+    ]
+}

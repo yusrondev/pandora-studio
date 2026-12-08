@@ -484,6 +484,8 @@ function animate(rafTs) {
     if (window.PandoraFishing) PandoraFishing.update(delta, realDelta);
     // ikan yang dipamerkan (digantung di pinggang kanan) mengikuti tulang paha yang sudah final
     if (window.PandoraFishShow) PandoraFishShow.update(delta);
+    // suara rekaman: langkah dari kontak telapak kaki + loop suasana (hutan, angin, air)
+    if (window.PandoraSFX) PandoraSFX.update(delta);
 
     // Api Rage Mode mengikuti tulang tangan yang sudah final untuk frame ini
     if (typeof PandoraUltimate !== 'undefined') {

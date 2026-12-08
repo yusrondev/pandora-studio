@@ -1,0 +1,140 @@
+/* =========================================================
+   LAYAR JUDUL BUILD GAME
+   Dua gaya: 'classic' (judul teks di kiri, menu bergaris) dan 'wood' (logo gambar di tengah,
+   tombol papan kayu — dipakai Hookland). Gaya & logo diatur di config/project.json
+   (titleTheme, titleLogo); ditampilkan setelah splash logo studio selesai memudar.
+   ========================================================= */
+(function () {
+    function menuButton(label, run) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        const text = document.createElement('span');
+        text.textContent = label;
+        btn.appendChild(text);
+        btn.addEventListener('click', run);
+        return btn;
+    }
+
+    // Tampil setelah splash studio selesai (kalau masih berjalan), supaya urutannya logo studio -> judul
+    function revealAfterSplash(screen) {
+        const splash = document.getElementById('game-splash');
+        if (!splash || !splash.isConnected) { screen.classList.add('title-in'); return; }
+        screen.classList.add('title-wait');
+        const done = () => {
+            screen.classList.remove('title-wait');
+            screen.classList.add('title-in');
+        };
+        splash.addEventListener('animationend', (e) => { if (e.target === splash) done(); });
+        // jaga-jaga bila animasi tidak berjalan (tab tersembunyi dsb.)
+        setTimeout(() => { if (screen.classList.contains('title-wait')) done(); }, 6000);
+    }
+
+    // project: { name, titleTheme, titleLogo, titleBackground... }; stages = pilihan map; onStart(stageId)
+    function show(project, stages, onStart) {
+        const wood = project.titleTheme === 'wood';
+        const screen = document.createElement('div');
+        screen.id = 'game-title-screen';
+        if (wood) screen.classList.add('title-wood');
+        if (window.PandoraTitleBackdrop) PandoraTitleBackdrop.apply(screen, project);
+
+        let title;
+        if (project.titleLogo) {
+            title = document.createElement('h1');
+            title.className = 'title-logo';
+            const img = document.createElement('img');
+            img.src = project.titleLogo;
+            img.alt = project.name || '';
+            img.draggable = false;
+            title.appendChild(img);
+        } else {
+            title = document.createElement('h1');
+            title.textContent = project.name;
+        }
+        const menu = document.createElement('div');
+        menu.className = 'game-menu';
+        const sub = document.createElement('div');
+        sub.className = 'game-menu-sub';
+
+        const start = (stageId) => {
+            if (typeof enterMobileGameView === 'function') enterMobileGameView();
+            screen.remove();
+            if (window.PandoraFishing && PandoraFishing.resetProgress) PandoraFishing.resetProgress(); // koleksi & tas ikan kosong tiap mulai game
+            onStart(stageId);
+        };
+        const openOnline = () => {
+            if (typeof enterMobileGameView === 'function') enterMobileGameView();
+            if (window.PandoraLobby) PandoraLobby.open();
+        };
+        const openSettings = () => {
+            if (typeof SettingsPanel === 'undefined') return;
+            SettingsPanel.actions = [];
+            SettingsPanel.onClose = null;
+            SettingsPanel.open();
+        };
+
+        let items = [], index = 0, onBack = null;
+        const select = (i) => {
+            if (!items.length) return;
+            index = (i + items.length) % items.length;
+            items.forEach((b, j) => b.classList.toggle('active', j === index));
+        };
+        const setMenu = (buttons, label, back) => {
+            menu.replaceChildren(...buttons);
+            sub.textContent = label || '';
+            sub.hidden = !label;
+            onBack = back || null;
+            items = buttons;
+            items.forEach((b, i) => b.addEventListener('pointerenter', () => select(i)));
+            select(0);
+        };
+        const play = () => (stages.length > 1 ? mapMenu() : start(stages[0] && stages[0].id));
+        const mainMenu = () => setMenu(wood
+            ? [menuButton('Main', play), menuButton('Multiplayer', openOnline)]
+            : [menuButton('Mulai', play), menuButton('Main Online', openOnline), menuButton('Pengaturan', openSettings)]);
+        // daftar map: stage awal + stage yang dicentang sebagai pilihan map di panel Project
+        const mapMenu = () => {
+            const back = menuButton('Kembali', () => mainMenu());
+            back.classList.add('game-menu-back');
+            setMenu(stages.map(st => menuButton(st.name || st.id, () => start(st.id))).concat(back), 'Pilih map', mainMenu);
+        };
+        mainMenu();
+
+        // Navigasi menu seperti game: panah/W-S memilih, Enter/Spasi menjalankan, Esc kembali, kursor ikut memilih
+        const onKey = (e) => {
+            if (!screen.isConnected) { window.removeEventListener('keydown', onKey, true); return; }
+            if (screen.classList.contains('title-wait')) return;
+            // panel lain (lobby, pengaturan) di atas menu: biarkan mereka yang menerima tombol
+            if ((window.PandoraLobby && PandoraLobby.isOpen()) || (typeof SettingsPanel !== 'undefined' && SettingsPanel.isOpen)) return;
+            const k = e.key;
+            if (k === 'ArrowDown' || k === 's' || k === 'S') select(index + 1);
+            else if (k === 'ArrowUp' || k === 'w' || k === 'W') select(index - 1);
+            else if (k === 'Enter' || k === ' ') items[index].click();
+            else if ((k === 'Escape' || k === 'Backspace') && onBack) onBack();
+            else return;
+            e.preventDefault();
+            e.stopImmediatePropagation();
+        };
+        window.addEventListener('keydown', onKey, true);
+
+        const hints = document.createElement('div');
+        hints.className = 'game-menu-hints';
+        hints.innerHTML = '<span><kbd>↑</kbd><kbd>↓</kbd>Pilih</span><span><kbd>Enter</kbd>Konfirmasi</span>';
+        screen.append(title, sub, menu, hints);
+        if (wood) {
+            // pengaturan tetap bisa dibuka: tombol roda gigi kayu kecil di pojok
+            const gear = document.createElement('button');
+            gear.type = 'button';
+            gear.className = 'title-gear';
+            gear.title = 'Pengaturan';
+            gear.setAttribute('aria-label', 'Pengaturan');
+            gear.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.4 13a7.5 7.5 0 0 0 0-2l2-1.6-2-3.4-2.4 1a7.6 7.6 0 0 0-1.7-1L15 3.5h-4l-.4 2.5a7.6 7.6 0 0 0-1.7 1l-2.4-1-2 3.4 2 1.6a7.5 7.5 0 0 0 0 2l-2 1.6 2 3.4 2.4-1a7.6 7.6 0 0 0 1.7 1l.4 2.5h4l.4-2.5a7.6 7.6 0 0 0 1.7-1l2.4 1 2-3.4zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z" transform="translate(-1 0)"/></svg>';
+            gear.addEventListener('click', openSettings);
+            screen.appendChild(gear);
+        }
+        document.body.appendChild(screen);
+        revealAfterSplash(screen);
+        return screen;
+    }
+
+    window.PandoraTitleScreen = { show };
+})();

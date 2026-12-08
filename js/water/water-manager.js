@@ -89,7 +89,8 @@ function getWaterDepthTarget(width, height) {
     if (!waterDepthTarget || waterDepthTarget.width !== width || waterDepthTarget.height !== height) {
         if (waterDepthTarget) waterDepthTarget.dispose();
         const depthTexture = new THREE.DepthTexture();
-        depthTexture.type = THREE.UnsignedShortType;
+        // 24-bit: 16-bit terlalu kasar di kejauhan (tepi danau seberang jadi berundak/bersisik)
+        depthTexture.type = THREE.UnsignedIntType;
         waterDepthTarget = new THREE.WebGLRenderTarget(width, height, {
             depthTexture: depthTexture,
             depthBuffer: true,
@@ -106,6 +107,30 @@ function getWaterDepthTarget(width, height) {
 const waterDepthMaterial = new THREE.MeshBasicMaterial({ colorWrite: false, side: THREE.DoubleSide });
 let waterDepthFrame = 0;
 
+// Depth hanya benar untuk posisi kamera saat ia dibuat. Preset rendah membuatnya jarang (tiap 12-24 frame);
+// kalau kamera sudah bergeser, garis pantai dari depth lama meleset dan tepi air tampak bergerigi.
+// Jadi: depth dipakai penuh hanya bila kamera masih sama; saat kamera bergerak (preset murah) shader
+// memudar ke kedalaman dari tinggi tanah yang selalu halus, lalu depth dibuat lagi begitu kamera diam.
+const _depthCamCaptured = new THREE.Matrix4();
+const _depthProjCaptured = new THREE.Matrix4();
+const _depthCamPrev = new THREE.Matrix4();
+let waterDepthStill = 0;
+let waterDepthMix = 0;
+let waterDepthMixAt = 0;
+function sameCameraMatrix(a, b) {
+    const x = a.elements, y = b.elements;
+    for (let i = 0; i < 16; i++) if (Math.abs(x[i] - y[i]) > 1e-4) return false;
+    return true;
+}
+function updateWaterDepthMix(fresh) {
+    const now = performance.now();
+    const dt = Math.min(0.1, waterDepthMixAt ? (now - waterDepthMixAt) / 1000 : 0.016);
+    waterDepthMixAt = now;
+    // memudar keluar cepat (depth lama langsung salah), masuk lebih pelan supaya buih kontak batu tidak meletup
+    waterDepthMix += ((fresh ? 1 : 0) - waterDepthMix) * Math.min(1, dt * (fresh ? 7 : 25));
+    if (waterMat && waterMat.uniforms && waterMat.uniforms.uDepthMix) waterMat.uniforms.uDepthMix.value = waterDepthMix;
+}
+
 function renderWaterDepthPass(renderer, scene, camera) {
     const isWaterActive = (waterMesh && waterMesh.visible && hasAnyWaterDrawn);
     const isOuterActive = (outerOceanMesh && outerOceanMesh.visible && isOuterOceanEnabled);
@@ -120,7 +145,20 @@ function renderWaterDepthPass(renderer, scene, camera) {
         waterMat.uniforms.uResolution.value.set(width, height);
     }
     waterDepthFrame++;
-    if (waterDepthTarget && waterDepthFrame % PandoraSettings.preset().waterDepthEvery !== 0) return;
+    camera.updateMatrixWorld();
+    const stillNow = sameCameraMatrix(camera.matrixWorld, _depthCamPrev);
+    _depthCamPrev.copy(camera.matrixWorld);
+    waterDepthStill = stillNow ? waterDepthStill + 1 : 0;
+    const every = PandoraSettings.preset().waterDepthEvery;
+    // ponsel & preset rendah: jangan membuat depth tiap frame saat kamera bergerak (mahal); desktop/ultra boleh
+    const cheap = every > 4 || (typeof PANDORA_IS_PHONE !== 'undefined' && PANDORA_IS_PHONE && every > 2);
+    const fresh = !!waterDepthTarget && sameCameraMatrix(camera.matrixWorld, _depthCamCaptured)
+        && sameCameraMatrix(camera.projectionMatrix, _depthProjCaptured);
+    let render;
+    if (!waterDepthTarget) render = true;
+    else if (!fresh) render = !cheap || waterDepthStill >= 2;   // murah: tunggu kamera berhenti sebentar
+    else render = waterDepthFrame % every === 0;               // objek bergerak (ikan, pemain) tetap diperbarui
+    if (!render) { updateWaterDepthMix(fresh); return; }
 
     const target = getWaterDepthTarget(Math.max(1, width >> 1), Math.max(1, height >> 1));
 
@@ -147,6 +185,9 @@ function renderWaterDepthPass(renderer, scene, camera) {
     renderer.setRenderTarget(target);
     renderer.render(scene, camera);
     renderer.setRenderTarget(prevTarget);
+    _depthCamCaptured.copy(camera.matrixWorld);
+    _depthProjCaptured.copy(camera.projectionMatrix);
+    updateWaterDepthMix(true);
 
     scene.overrideMaterial = prevOverride;
     renderer.shadowMap.needsUpdate = prevShadowUpdate;
@@ -826,6 +867,7 @@ const waterMat = new THREE.ShaderMaterial({
             // Mask brush system & terrain height map
             uWaterMask: { value: waterMaskTexture },
             uSceneDepth: { value: dummyDepthTexture },
+            uDepthMix: { value: 0 }, // 0..1: seberapa depth buffer dipercaya (0 saat depth basi karena kamera bergerak)
             uTerrainHeightMap: { value: terrainHeightTexture },
             uResolution: { value: new THREE.Vector2(window.innerWidth, window.innerHeight) },
             uCameraNear: { value: 0.1 },
@@ -965,6 +1007,7 @@ const waterMat = new THREE.ShaderMaterial({
         uniform float uTime, uAmp, uSpeed, uChop;
         uniform sampler2D uWaterMask;
         uniform sampler2D uSceneDepth;
+        uniform float uDepthMix;
         uniform sampler2D uTerrainHeightMap;
         uniform vec2  uResolution;
         uniform float uCameraNear;
@@ -1040,7 +1083,7 @@ const waterMat = new THREE.ShaderMaterial({
                 float waterViewZ = perspectiveDepthToViewZ(gl_FragCoord.z, uCameraNear, uCameraFar);
                 float depthDiff = waterViewZ - sceneViewZ;
                 if (depthDiff >= -0.05) {
-                    contactDepth = min(contactDepth, max(0.0, depthDiff));
+                    contactDepth = mix(contactDepth, min(contactDepth, max(0.0, depthDiff)), uDepthMix);
                 }
             }
 
@@ -1249,6 +1292,7 @@ const waterAbsorbMat = new THREE.ShaderMaterial({
         uniform float uTime, uAmp, uSpeed, uChop;
         uniform sampler2D uWaterMask;
         uniform sampler2D uSceneDepth;
+        uniform float uDepthMix;
         uniform sampler2D uTerrainHeightMap;
         uniform vec2  uResolution;
         uniform float uCameraNear;
@@ -1301,7 +1345,7 @@ const waterAbsorbMat = new THREE.ShaderMaterial({
                 float sceneViewZ = perspectiveDepthToViewZ(sceneDepthRaw, uCameraNear, uCameraFar);
                 float waterViewZ = perspectiveDepthToViewZ(gl_FragCoord.z, uCameraNear, uCameraFar);
                 float depthDiff = waterViewZ - sceneViewZ;
-                if (depthDiff >= -0.05) bufferDepth = min(bufferDepth, max(0.0, depthDiff));
+                if (depthDiff >= -0.05) bufferDepth = mix(bufferDepth, min(bufferDepth, max(0.0, depthDiff)), uDepthMix);
             }
 
             vec3 V = normalize(cameraPosition - vWorldPos);
@@ -1831,6 +1875,7 @@ function initOuterOcean() {
 
             uniform float uTime, uAmp, uSpeed, uChop;
             uniform sampler2D uSceneDepth;
+            uniform float uDepthMix;
             uniform vec2  uResolution;
             uniform float uCameraNear;
             uniform float uCameraFar;
@@ -1872,7 +1917,7 @@ function initOuterOcean() {
                     float waterViewZ = perspectiveDepthToViewZ(gl_FragCoord.z, uCameraNear, uCameraFar);
                     float depthDiff = waterViewZ - sceneViewZ;
                     if (depthDiff >= -0.05) {
-                        contactDepth = max(0.0, depthDiff);
+                        contactDepth = max(0.0, depthDiff) + (1.0 - uDepthMix) * 50.0;
                     }
                 }
 

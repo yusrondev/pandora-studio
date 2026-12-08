@@ -247,7 +247,7 @@ function buildLocks($master, $secret, $hosts) {
 }
 
 /** Halaman game: hanya HUD gameplay dari index.html, tanpa toolbar, panel, dan timeline editor. */
-function buildGameHtml($html, $gameName, $vaultFile, $vendorScripts, $scripts, $styles) {
+function buildGameHtml($html, $gameName, $vaultFile, $vendorScripts, $scripts, $styles, $studioLogo = '') {
     $html = cutBlock($html, '<!-- TOP COMPACT TOOLBAR -->', '<!-- CRASH NITRO KART');
     $html = cutBlock($html, '<!-- MOBILE SIDEBAR OVERLAY BACKDROP -->', '<!-- MOBILE TOUCH CONTROLS');
     $html = cutBlock($html, '<!-- BOTTOM CINEMATIC', '</body>');
@@ -278,13 +278,28 @@ function buildGameHtml($html, $gameName, $vaultFile, $vendorScripts, $scripts, $
         . '<meta http-equiv="Content-Security-Policy" content="' . $policy . '">' . "\n"
         . '<script src="' . $vaultFile . '"></script>' . "\n"
         . implode("\n", $links) . "\n</head>\n<body class=\"pandora-game-runtime\">\n"
-        . engineStateInputs() . gameBootOverlays() . $body . "\n" . implode("\n", $tags) . "\n</body>\n</html>\n";
+        . engineStateInputs() . gameBootOverlays($studioLogo) . $body . "\n" . implode("\n", $tags) . "\n</body>\n</html>\n";
 }
 
 /** Sudah ada sejak baris pertama HTML agar canvas kosong tidak pernah sempat terlihat. */
-function gameBootOverlays() {
-    return '<div id="game-cover"></div>' . "\n"
-        . '<div id="game-splash"><span>PANDORA STUDIO</span></div>' . "\n";
+function gameBootOverlays($studioLogo = '') {
+    $splash = $studioLogo !== ''
+        ? '<div id="game-splash" class="has-logo"><img src="' . htmlspecialchars($studioLogo, ENT_QUOTES) . '" alt="Pandora Studio" draggable="false"></div>'
+        : '<div id="game-splash"><span>PANDORA STUDIO</span></div>';
+    return '<div id="game-cover"></div>' . "\n" . $splash . "\n";
+}
+
+/** Gambar di assets/ui sebagai data URL (logo judul & logo studio ikut tertanam, tanpa file terbuka). */
+function uiImageDataUrl($root, $rel, &$warnings, $label) {
+    $rel = (string) $rel;
+    if ($rel === '') return '';
+    $path = $root . '/' . $rel;
+    $info = preg_match('#^assets/ui/[A-Za-z0-9_-]+\.(jpg|png|webp)$#', $rel) && is_file($path) ? @getimagesize($path) : false;
+    if (!$info || !in_array($info['mime'] ?? '', ['image/jpeg', 'image/png', 'image/webp'], true)) {
+        $warnings[] = $label . ' tidak ditemukan (' . $rel . ').';
+        return '';
+    }
+    return 'data:' . $info['mime'] . ';base64,' . base64_encode((string) file_get_contents($path));
 }
 
 /** Kontrol tersembunyi yang dibaca engine sebagai state lingkungan (nilainya diisi dari stage). */
@@ -488,9 +503,9 @@ $gameScripts = [
     'js/items/plasma-weapon.js', 'js/items/item-box-manager.js', 'js/items/item-system.js', 'js/character/fox-ai.js',
     'js/character/combat-hud.js', 'js/character/hit-feedback.js', 'js/character/soul-absorb.js', 'js/character/mobile-controls.js', 'js/character/player-spawn.js',
     'js/character/play-mode.js', 'js/character/backflip.js', 'js/character/dodge.js', 'js/character/pad-moves.js', 'js/character/barrier.js', 'js/character/ultimate-system.js', 'js/fishing/fishing-gear.js', 'js/fishing/fishing-rig.js', 'js/fishing/fishing-thrash.js', 'js/fishing/fishing-bokeh.js', 'js/fishing/fishing-system.js', 'js/fishing/fishing-wheel.js', 'js/fishing/fishing-inventory.js', 'js/fishing/fishing-showoff.js', 'js/audio/sfx-bank.js', 'js/core/shader-warmup.js', 'js/core/render-loop.js', 'js/environment/portal-manager.js', 'js/environment/trigger-manager.js',
-    'js/core/stage-loader.js', 'js/core/game-session.js', 'js/multiplayer/net-client.js', 'js/multiplayer/remote-players.js', 'js/multiplayer/map-preview.js', 'js/multiplayer/lobby.js', 'js/runtime/game-runtime.js'
+    'js/core/stage-loader.js', 'js/core/game-session.js', 'js/multiplayer/net-client.js', 'js/multiplayer/remote-players.js', 'js/multiplayer/map-preview.js', 'js/multiplayer/lobby.js', 'js/runtime/title-screen.js', 'js/runtime/game-runtime.js'
 ];
-$gameStyles = ['css/base.css', 'css/icons.css', 'css/play-hud.css', 'css/items.css', 'css/cinematic-fx.css', 'css/settings-panel.css', 'css/mobile-controls.css', 'css/fishing.css', 'css/game-session.css', 'css/multiplayer.css', 'css/game-runtime.css'];
+$gameStyles = ['css/base.css', 'css/icons.css', 'css/play-hud.css', 'css/items.css', 'css/cinematic-fx.css', 'css/settings-panel.css', 'css/mobile-controls.css', 'css/fishing.css', 'css/game-session.css', 'css/multiplayer.css', 'css/game-runtime.css', 'css/title-screen.css'];
 $vendorScripts = ['three.min.js', 'OrbitControls.js', 'fflate.min.js', 'FBXLoader.js', 'SkeletonUtils.js', 'gsap.min.js'];
 if ($hasAttachments) {
     array_splice($vendorScripts, 2, 0, ['GLTFLoader.js', 'KTX2Loader.js', 'DRACOLoader.js', 'meshopt_decoder.js', 'meshopt_simplifier.js']);
@@ -554,8 +569,12 @@ if ($titleBgFile !== '') {
         $warnings[] = 'Background layar judul tidak ditemukan. Import ulang gambarnya di panel Project.';
     }
 }
+$titleLogo = uiImageDataUrl($root, $project['titleLogo'] ?? '', $warnings, 'Logo judul');
+$studioLogo = uiImageDataUrl($root, $project['studioLogo'] ?? '', $warnings, 'Logo studio');
 file_put_contents($dest . '/data/project.json', json_encode([
     'name' => $gameName,
+    'titleTheme' => in_array($project['titleTheme'] ?? '', ['classic', 'wood'], true) ? $project['titleTheme'] : 'classic',
+    'titleLogo' => $titleLogo,
     'titleBackground' => $titleBackground,
     'titleBackgroundDim' => max(0, min(90, (int) ($project['titleBackgroundDim'] ?? 45))),
     'titleBackgroundPos' => (string) ($project['titleBackgroundPos'] ?? 'center'),
@@ -785,7 +804,7 @@ if ($toolStatus !== 0) {
 removeTree($workDir);
 
 $html = (string) file_get_contents($root . '/index.html');
-file_put_contents($dest . '/index.html', buildGameHtml($html, $gameName, $vaultFile, $vendorScripts, [$engineFile], $gameStyles));
+file_put_contents($dest . '/index.html', buildGameHtml($html, $gameName, $vaultFile, $vendorScripts, [$engineFile], $gameStyles, $studioLogo));
 
 $siteConf = (string) file_get_contents($dest . '/deploy/nginx-site.conf');
 file_put_contents($dest . '/deploy/nginx-site.conf', str_replace('__LINK_SECRET__', $linkSecret, $siteConf));

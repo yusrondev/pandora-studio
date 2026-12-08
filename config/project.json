@@ -1,5 +1,5 @@
 {
-    "name": "The Fisher",
+    "name": "Hookland",
     "startStageId": "fisher",
     "stageOrder": [
         "fisher",
@@ -11,5 +11,8 @@
     "allowedDomains": "",
     "titleBackground": "assets\/ui\/title-background.jpg",
     "titleBackgroundDim": 45,
-    "titleBackgroundPos": "center"
+    "titleBackgroundPos": "center",
+    "titleTheme": "wood",
+    "titleLogo": "assets\/ui\/hookland-logo.webp",
+    "studioLogo": "assets\/ui\/studio-logo.webp"
 }

@@ -2734,12 +2734,12 @@ vec3 impN(vec4 n, float a, float th){ vec3 d = n.rgb / max(a, 1e-3) * 2. - 1.; r
     const FOAMU = { uFoamT: { value: new THREE.DataTexture(new Uint8Array(4), 1, 1, THREE.RGBAFormat) }, uFoamB: { value: new THREE.Vector4(0, 0, 1, 1) } }; FOAMU.uFoamT.value.needsUpdate = true;
     const waterMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.07, metalness: 0, transparent: true, premultipliedAlpha: true, depthWrite: true, side: THREE.DoubleSide });
     waterMat.envMapIntensity = 0.75;
-    waterMat.customProgramCacheKey = () => 'terraRiver_v4';
+    waterMat.customProgramCacheKey = () => 'terraRiver_v5';
 
     /* Volume air: dunia buram (dasar, batu, ikan) dirender ke tekstur berkedalaman, disalin ke target, lalu lapisan air
      * (layer 1) digambar di atasnya sambil membaca keduanya. Target memakai encoding yang sama dengan tujuan akhir,
      * jadi program shader yang sudah ada dipakai ulang (tidak ada kompilasi ganda); air menggabungkan di ruang tampilan. */
-    const VOL = { rt: null, cp: null, uC: { value: null }, uCp: { value: null }, uDS: { value: 1 }, uD: { value: null }, uRI: { value: new THREE.Vector2(1, 1) }, uN: { value: 0.1 }, uF: { value: 1000 }, uSRGB: { value: 1 }, sz: new THREE.Vector2() };
+    const VOL = { rt: null, cp: null, cpz: null, uZ: { value: null }, uZP: { value: 0 }, uC: { value: null }, uCp: { value: null }, uDS: { value: 1 }, uD: { value: null }, uRI: { value: new THREE.Vector2(1, 1) }, uN: { value: 0.1 }, uF: { value: 1000 }, uSRGB: { value: 1 }, sz: new THREE.Vector2() };
     /* Bawah air: saat kamera tenggelam, seluruh gambar diserap sepanjang jarak pandang dengan koefisien yang SAMA dengan
      * permukaan (Tr = exp(-jarak*k)) dan diisi warna hamburan badan air, jadi warnanya senada dengan air dilihat dari atas.
      * Permukaan air ikut menulis kedalaman, sehingga langit di jendela Snell hanya diserap sejauh jarak ke permukaan. */
@@ -2788,6 +2788,14 @@ vec3 impN(vec4 n, float a, float th){ vec3 d = n.rgb / max(a, 1e-3) * 2. - 1.; r
         fragmentShader: '#include <packing>\nuniform sampler2D tC, tD; uniform float uN, uF, uDS; varying vec2 vUv; void main(){ gl_FragColor = vec4(texture2D(tC, vUv).rgb, -perspectiveDepthToViewZ(texture2D(tD, vUv).r, uN, uF) / uDS); }'
     });
     const cpScene = new THREE.Scene(); { const q = new THREE.Mesh(new THREE.PlaneBufferGeometry(2, 2), cpMat); q.frustumCulled = false; cpScene.add(q); }
+    // Ponsel tanpa target half-float: alpha 8 bit x 250 m = anak tangga ~1 m, jadi ketebalan air dangkal di tepi
+    // berundak (tepi danau bersisik / bolong). Di perangkat itu kedalaman disalin terpisah, dikemas ke RGBA (~24 bit).
+    const cpzMat = new THREE.ShaderMaterial({
+        uniforms: { tD: VOL.uD, uN: VOL.uN, uF: VOL.uF }, depthTest: false, depthWrite: false, toneMapped: false,
+        vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }',
+        fragmentShader: '#include <packing>\nuniform sampler2D tD; uniform float uN, uF; varying vec2 vUv; void main(){ gl_FragColor = packDepthToRGBA(clamp(-perspectiveDepthToViewZ(texture2D(tD, vUv).r, uN, uF) / uF, 0., .99999)); }'
+    });
+    const cpzScene = new THREE.Scene(); { const q = new THREE.Mesh(new THREE.PlaneBufferGeometry(2, 2), cpzMat); q.frustumCulled = false; cpzScene.add(q); }
     // Pantulan planar: scene dicerminkan terhadap permukaan air dekat fokus, dirender kecil lalu didistorsi gelombang
     const REFL = { rt: null, cam: new THREE.PerspectiveCamera(), uTM: { value: new THREE.Matrix4() }, uRT: { value: null }, uOn: { value: 0 }, n: 0, plane: new THREE.Plane(), cp: new THREE.Vector4(), q: new THREE.Vector4(), v: new THREE.Vector3(), t: new THREE.Vector3(), lvl: 0, sz: new THREE.Vector2() };
     function reflScale() {
@@ -2920,6 +2928,9 @@ vec3 impN(vec4 n, float a, float th){ vec3 d = n.rgb / max(a, 1e-3) * 2. - 1.; r
             if (VOL.cp) VOL.cp.dispose();
             VOL.cp = new THREE.WebGLRenderTarget(w, h, { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, format: THREE.RGBAFormat, type: hf ? THREE.HalfFloatType : THREE.UnsignedByteType, depthBuffer: false });
             VOL.uDS.value = hf ? 1 : 250;
+            if (VOL.cpz) { VOL.cpz.dispose(); VOL.cpz = null; }
+            if (!hf) VOL.cpz = new THREE.WebGLRenderTarget(w, h, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, format: THREE.RGBAFormat, type: THREE.UnsignedByteType, depthBuffer: false, generateMipmaps: false });
+            VOL.uZP.value = VOL.cpz ? 1 : 0; VOL.uZ.value = VOL.cpz ? VOL.cpz.texture : VOL.cp.texture;
             VOL.uC.value = VOL.rt.texture; VOL.uCp.value = VOL.cp.texture; VOL.uD.value = dt; VOL.uRI.value.set(1 / w, 1 / h); VOL.uSRGB.value = enc === THREE.sRGBEncoding ? 1 : 0;
         }
         VOL.uN.value = camera.near; VOL.uF.value = camera.far;
@@ -2927,6 +2938,7 @@ vec3 impN(vec4 n, float a, float th){ vec3 d = n.rgb / max(a, 1e-3) * 2. - 1.; r
         const ac = renderer.autoClear, su = renderer.shadowMap.needsUpdate;
         if (water) { // air digambar ke target yang sama: depth buffer asli menyembunyikannya di balik batu & tepian
             renderer.setRenderTarget(VOL.cp); renderer.render(cpScene, compCam);
+            if (VOL.cpz) { renderer.setRenderTarget(VOL.cpz); renderer.render(cpzScene, compCam); }
             const mask = camera.layers.mask, bg = scene.background;
             renderer.setRenderTarget(VOL.rt); renderer.autoClear = false; camera.layers.set(1); scene.background = null; renderer.shadowMap.needsUpdate = false;
             try { renderer.render(scene, camera); }
@@ -2999,12 +3011,12 @@ vec3 impN(vec4 n, float a, float th){ vec3 d = n.rgb / max(a, 1e-3) * 2. - 1.; r
         renderer.setRenderTarget(RAYS.rt); renderer.render(rayScene, compCam); renderer.setRenderTarget(null); renderer.autoClear = ac;
     }
     waterMat.onBeforeCompile = sh => {
-        Object.assign(sh.uniforms, { uTime: GU.uTime, uWN: WU.uWN, uSkyCol: WU.uSkyCol, uFoamT: FOAMU.uFoamT, uFoamB: FOAMU.uFoamB, uRTM: REFL.uTM, uRefl: REFL.uRT, uReflOn: REFL.uOn, uRise: LIFE_U.uRise, uWake: WAKE_U.uWake, uTrail: WAKE_U.uTrail, uUWCol: UW.uCol, uCamUW: UW.uOn, uWader: WAKE_U.uWader, uWaderV: WAKE_U.uWaderV, uSplash: WAKE_U.uSplash, uSceneC: VOL.uCp, uDS: VOL.uDS, uResInv: VOL.uRI, uNear: VOL.uN, uFar: VOL.uF, uSceneSRGB: VOL.uSRGB });
+        Object.assign(sh.uniforms, { uTime: GU.uTime, uWN: WU.uWN, uSkyCol: WU.uSkyCol, uFoamT: FOAMU.uFoamT, uFoamB: FOAMU.uFoamB, uRTM: REFL.uTM, uRefl: REFL.uRT, uReflOn: REFL.uOn, uRise: LIFE_U.uRise, uWake: WAKE_U.uWake, uTrail: WAKE_U.uTrail, uUWCol: UW.uCol, uCamUW: UW.uOn, uWader: WAKE_U.uWader, uWaderV: WAKE_U.uWaderV, uSplash: WAKE_U.uSplash, uSceneC: VOL.uCp, uSceneZ: VOL.uZ, uZPack: VOL.uZP, uDS: VOL.uDS, uResInv: VOL.uRI, uNear: VOL.uN, uFar: VOL.uF, uSceneSRGB: VOL.uSRGB });
         sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aR; attribute vec2 aF; varying vec3 vRU; varying vec2 vRF; varying vec2 vWP; uniform mat4 uRTM; varying vec4 vRP;')
             .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRU = aR; vRF = aF; vec4 wp4 = modelMatrix*vec4(position,1.); vWP = wp4.xz; vRP = uRTM*wp4;');
         sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
 uniform float uTime; uniform sampler2D uWN; uniform vec3 uSkyCol; uniform sampler2D uFoamT; uniform vec4 uFoamB; uniform vec4 uRise[4]; uniform vec4 uWake[16]; uniform vec4 uTrail[64]; uniform vec3 uUWCol; uniform float uCamUW; uniform vec4 uWader[2]; uniform vec4 uWaderV[2]; uniform vec4 uSplash[2]; uniform sampler2D uRefl; uniform float uReflOn; varying vec4 vRP;
-uniform sampler2D uSceneC; uniform float uDS; uniform vec2 uResInv; uniform float uNear; uniform float uFar; uniform float uSceneSRGB; varying vec3 vRU; varying vec2 vRF; varying vec2 vWP;
+uniform sampler2D uSceneC; uniform sampler2D uSceneZ; uniform float uZPack; uniform float uDS; uniform vec2 uResInv; uniform float uNear; uniform float uFar; uniform float uSceneSRGB; varying vec3 vRU; varying vec2 vRF; varying vec2 vWP;
 vec2 wnt(vec2 uv){ return texture(uWN, uv).xy*2.-1.; }
 vec3 tpDec(vec4 c){ return uSceneSRGB > .5 ? sRGBToLinear(c).rgb : c.rgb; }`)
             .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
@@ -3102,9 +3114,9 @@ vec3 tpDec(vec4 c){ return uSceneSRGB > .5 ? sRGBToLinear(c).rgb : c.rgb; }`)
    vec3 tint = mix(vec3(.07,.1,.07), vec3(.7,.76,.78), skyK) * (1.-foam);
    // volume asli: yang ada di balik permukaan (dasar, batu, ikan) dibaca dari pass buram dan diserap sepanjang jalur cahaya di air
    vec2 suv = gl_FragCoord.xy*uResInv; float zW = vViewPosition.z, rl = length(vViewPosition)/max(zW, 1e-3);
-   float zS0 = texture2D(uSceneC, suv).a * uDS; float th0 = max(0., zS0 - zW)*rl;
+   float zS0 = uZPack > .5 ? unpackRGBAToDepth(texture2D(uSceneZ, suv)) * uFar : texture2D(uSceneC, suv).a * uDS; float th0 = max(0., zS0 - zW)*rl;
    vec2 ruv2 = clamp(suv + nW.xz*vec2(.05,.035)*min(th0, 1.2)*(.5 + kk)/max(1., zW*.06), vec2(.001), vec2(.999));
-   float zS = texture2D(uSceneC, ruv2).a * uDS; if(zS < zW){ ruv2 = suv; zS = zS0; }
+   float zS = uZPack > .5 ? unpackRGBAToDepth(texture2D(uSceneZ, ruv2)) * uFar : texture2D(uSceneC, ruv2).a * uDS; if(zS < zW){ ruv2 = suv; zS = zS0; }
    float th = max(0., zS - zW)*rl; vec3 Tr = exp(-th*vec3(.6,.16,.22));
    vec3 scn = tpDec(texture2D(uSceneC, ruv2)), scn0 = tpDec(texture2D(uSceneC, suv));
    vec3 tD = reflectedLight.directDiffuse + reflectedLight.indirectDiffuse;

@@ -28,6 +28,25 @@
         'Tarik napas. Genggam lagi. Perang belum menyebut namamu untuk terakhir kali.'
     ];
 
+    // Teks layar pemuatan (satu sumber untuk build & Play Demo)
+    const LOAD_TEXT = {
+        character: 'Membangunkan sang pemancing',
+        gear: 'Mengikat kail & umpan',
+        world: 'Mengalirkan sungai',
+        spawn: 'Memanggil ikan-ikan',
+        ready: 'Siap mancing!'
+    };
+    const LOAD_TIPS = [
+        'Saat ikan melawan ke kiri, tarik joran ke kanan. Lawan arahnya!',
+        'Layar memerah tanda senar hampir putus. Kendurkan sebentar.',
+        'Makin berat ikannya, makin dalam joran melengkung. Sabar, kuras tenaganya.',
+        'Ikan yang melompat sedang panik. Tahan senar, jangan buru-buru menggulung.',
+        'Bersama teman lebih seru: buka Multiplayer dan adu tangkapan terbesar.',
+        'Sungai yang tenang belum tentu sepi. Coba lempar lebih jauh.',
+        'Setiap ikan punya cerita. Kumpulkan semuanya di koleksimu.'
+    ];
+    const TIP_MS = 4200;
+
     const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 
     const PandoraGameSession = {
@@ -85,22 +104,53 @@
             return el;
         },
 
-        // Layar pemuatan: bar, status, dan persen. Kilau pada bar adalah animasi CSS, jadi tetap bergerak saat
-        // thread utama sibuk mengurai model dan angka persennya sedang tertahan.
+        LOAD_TEXT,
+
+        // Layar pemuatan: judul tahap (font Hookland + titik berayun), bar dengan pelampung, persen, dan tips
+        // yang bergiliran. Semua gerakannya animasi CSS, jadi tetap hidup saat thread utama sibuk mengurai model.
         showLoadingView(cover) {
             const el = document.createElement('div');
             el.className = 'game-loading';
+            const status = document.createElement('div');
+            status.className = 'game-loading-status';
+            const label = document.createElement('span');
+            const dots = document.createElement('em');
+            dots.className = 'game-loading-dots';
+            dots.innerHTML = '<i></i><i></i><i></i>';
+            status.append(label, dots);
             const bar = document.createElement('div');
             bar.className = 'game-loading-bar';
             const fill = document.createElement('i');
+            const bobber = document.createElement('u');
+            bobber.className = 'game-loading-bobber';
+            fill.appendChild(bobber);
             bar.append(fill, document.createElement('b'));
             const meta = document.createElement('div');
             meta.className = 'game-loading-meta';
-            const status = document.createElement('span');
+            const tip = document.createElement('span');
+            tip.className = 'game-loading-tip';
             const percent = document.createElement('span');
-            meta.append(status, percent);
-            el.append(bar, meta);
+            percent.className = 'game-loading-pct';
+            meta.append(tip, percent);
+            el.append(status, bar, meta);
             cover.append(el);
+
+            let tipIndex = Math.floor(Math.random() * LOAD_TIPS.length);
+            const showTip = () => {
+                tip.classList.remove('in');
+                void tip.offsetWidth; // ulang animasi masuk
+                tip.textContent = LOAD_TIPS[tipIndex++ % LOAD_TIPS.length];
+                tip.classList.add('in');
+            };
+            showTip();
+            const tipTimer = setInterval(showTip, TIP_MS);
+            const setLabel = (text) => {
+                if (label.textContent === text) return;
+                label.textContent = text;
+                status.classList.remove('swap');
+                void status.offsetWidth;
+                status.classList.add('swap');
+            };
 
             let value = 0;
             let cap = 0;
@@ -115,15 +165,17 @@
             }, 100);
             render();
             return {
-                phase(label, nextCap) { status.textContent = label; cap = nextCap; },
+                phase(text, nextCap) { setLabel(text); cap = nextCap; },
                 reach(target) { value = Math.max(value, target); render(); },
                 finish() {
                     clearInterval(creep);
-                    status.textContent = 'Siap';
+                    clearInterval(tipTimer);
+                    setLabel(LOAD_TEXT.ready);
+                    el.classList.add('done');
                     value = 100;
                     render();
                 },
-                dispose() { clearInterval(creep); }
+                dispose() { clearInterval(creep); clearInterval(tipTimer); }
             };
         },
 
@@ -256,12 +308,12 @@
 
             let ok = false;
             try {
-                loading.phase('Memuat karakter', 38);
+                loading.phase(LOAD_TEXT.character, 38);
                 await this.loadCharacterAssets(this.demoCharacterId());
                 if (token !== this.token) return;
                 loading.reach(40);
 
-                loading.phase('Membangun dunia', 58);
+                loading.phase(LOAD_TEXT.world, 58);
                 // Studio: stage awal = map yang sedang dibuka. Pickup & energi penuh di awal sesi,
                 // setelah itu aturan build berlaku (yang sudah diambil tidak kembali saat bangkit).
                 if (window.itemBoxManagerInstance && itemBoxManagerInstance.collectedKeys) itemBoxManagerInstance.collectedKeys.clear();
@@ -270,7 +322,7 @@
                 this.isDemo = true;
                 loading.reach(60);
 
-                loading.phase('Membangkitkan petarung', 98);
+                loading.phase(LOAD_TEXT.spawn, 98);
                 await PandoraStageFlow.prepareStage(progress => loading.reach(60 + progress * 38));
                 if (token !== this.token) return;
                 ok = true;
@@ -337,7 +389,11 @@
         apply(el, project) {
             if (!el || !project || !project.titleBackground) return false;
             const dim = (project.titleBackgroundDim === undefined ? 45 : project.titleBackgroundDim) / 100;
-            el.style.backgroundImage = `${this.shade(dim)}, url("${project.titleBackground}")`;
+            // gaya kayu: logo & menu di tengah, jadi bayangannya merata (bukan gelap di kiri)
+            const shade = el.classList.contains('title-wood')
+                ? `radial-gradient(75% 70% at 50% 45%, rgba(4,4,6,${(dim * 0.35).toFixed(2)}), rgba(4,4,6,${dim.toFixed(2)}))`
+                : this.shade(dim);
+            el.style.backgroundImage = `${shade}, url("${project.titleBackground}")`;
             el.style.backgroundSize = 'cover, cover';
             el.style.backgroundPosition = `center, ${project.titleBackgroundPos || 'center'}`;
             el.style.backgroundRepeat = 'no-repeat';

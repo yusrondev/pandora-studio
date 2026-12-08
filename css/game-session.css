@@ -14,7 +14,9 @@
 }
 #game-cover.hide { opacity: 0; pointer-events: none; }
 
-/* Layar pemuatan: kata-kata, bar, status dan persen */
+@font-face { font-family: 'Hookland'; src: url('../runtime/fonts/lilita-one.ttf') format('truetype'); font-weight: 400; font-display: block; }
+
+/* Layar pemuatan: judul tahap besar, bar berpelampung, tips bergiliran dan persen */
 .game-loading {
     position: relative;
     z-index: 1;
@@ -22,23 +24,82 @@
     flex-direction: column;
     align-items: center;
     width: 100%;
-    padding: 0 7vw 7vh;
+    padding: 0 7vw 4vh;
     box-sizing: border-box;
     text-align: center;
     animation: death-quote-in 0.4s ease-out both;
 }
+.game-loading-status {
+    display: flex;
+    align-items: baseline;
+    justify-content: center;
+    gap: 2px;
+    color: #fff1d2;
+    font: 400 clamp(24px, min(4.4vh, 6.4vw), 44px)/1.1 'Hookland', 'Pandora Title', sans-serif;
+    letter-spacing: 0.03em;
+    text-shadow:
+        -2px -2px 0 #3a1c0b, 2px -2px 0 #3a1c0b, -2px 2px 0 #3a1c0b, 2px 2px 0 #3a1c0b,
+        0 4px 0 rgba(42, 19, 6, 0.85), 0 0 26px rgba(255, 190, 90, 0.25);
+}
+.game-loading-status span, .game-loading-status em { font: inherit; letter-spacing: inherit; color: inherit; }
+.game-loading-status.swap span { animation: loading-label-in 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.25) both; }
+@keyframes loading-label-in { from { opacity: 0; transform: translateY(12px) scale(0.94); } to { opacity: 1; transform: none; } }
+.game-loading-dots { display: inline-flex; gap: 0.12em; margin-left: 0.1em; font-style: normal; }
+.game-loading-dots i {
+    font: inherit;
+    width: 0.16em;
+    height: 0.16em;
+    border-radius: 50%;
+    background: #fff1d2;
+    box-shadow: 0 0 0 2px #3a1c0b;
+    animation: loading-dot 1.2s ease-in-out infinite;
+}
+.game-loading-dots i:nth-child(2) { animation-delay: 0.15s; }
+.game-loading-dots i:nth-child(3) { animation-delay: 0.3s; }
+@keyframes loading-dot { 0%, 60%, 100% { transform: translateY(0); opacity: 0.55; } 30% { transform: translateY(-0.28em); opacity: 1; } }
+.game-loading.done .game-loading-dots { display: none; }
+.game-loading.done .game-loading-status span { color: #ffe08a; }
+
 .game-loading-bar {
     position: relative;
     width: min(780px, 74vw);
-    height: 3px;
-    margin-top: 24px;
-    background: rgba(226, 226, 222, 0.16);
+    height: 6px;
+    margin-top: 26px;
+    border-radius: 3px;
+    background: rgba(226, 226, 222, 0.14);
+    box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.6);
 }
-.game-loading-bar i { display: block; width: 0; height: 100%; background: #e6e2d6; transition: width 0.25s linear; }
+.game-loading-bar i {
+    position: relative;
+    display: block;
+    width: 0;
+    height: 100%;
+    border-radius: 3px;
+    background: linear-gradient(90deg, #4fb3b0, #9fe0c8);
+    box-shadow: 0 0 12px rgba(120, 220, 200, 0.45);
+    transition: width 0.25s linear;
+}
+/* pelampung pancing yang ikut di ujung bar, terangguk pelan seperti di air */
+.game-loading-bobber {
+    position: absolute;
+    right: -8px;
+    top: 50%;
+    width: 16px;
+    height: 16px;
+    margin-top: -12px;
+    border-radius: 50%;
+    border: 2px solid #3a1c0b;
+    background: linear-gradient(180deg, #e8453c 0 50%, #fff6e6 50% 100%);
+    box-shadow: 0 2px 0 rgba(0, 0, 0, 0.35);
+    animation: loading-bob 1.6s ease-in-out infinite;
+}
+.game-loading-bobber::before { content: ''; position: absolute; left: 50%; top: -7px; width: 2px; height: 6px; margin-left: -1px; background: #3a1c0b; }
+@keyframes loading-bob { 0%, 100% { transform: translateY(0) rotate(-8deg); } 50% { transform: translateY(4px) rotate(8deg); } }
 .game-loading-bar b {
     position: absolute;
     inset: 0;
     overflow: hidden;
+    border-radius: 3px;
 }
 .game-loading-bar b::before {
     content: '';
@@ -47,21 +108,28 @@
     bottom: 0;
     left: 0;
     width: 22%;
-    background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.85), transparent);
+    background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.55), transparent);
     will-change: transform;
     animation: game-loading-shine 1.5s ease-in-out infinite;
 }
 @keyframes game-loading-shine { from { transform: translateX(-100%); } to { transform: translateX(460%); } }
 .game-loading-meta {
     display: flex;
+    align-items: baseline;
     justify-content: space-between;
+    gap: 24px;
     width: min(780px, 74vw);
-    margin-top: 12px;
+    margin-top: 14px;
     color: #c9c5b8;
-    font: 500 clamp(10px, 0.9vw, 15px) 'Gill Sans', 'Gill Sans MT', Calibri, 'Segoe UI', sans-serif;
-    letter-spacing: 0.14em;
-    text-transform: uppercase;
+    font: 500 clamp(11px, 0.95vw, 15px)/1.4 'Gill Sans', 'Gill Sans MT', Calibri, 'Segoe UI', sans-serif;
+    letter-spacing: 0.04em;
+    text-align: left;
 }
+.game-loading-tip { min-height: 1.4em; }
+.game-loading-tip::before { content: 'TIPS'; margin-right: 10px; padding: 1px 7px; border-radius: 3px; background: rgba(255, 214, 140, 0.16); color: #ffd98c; font-weight: 700; letter-spacing: 0.18em; font-size: 0.85em; }
+.game-loading-tip.in { animation: loading-tip-in 0.6s ease-out both; }
+@keyframes loading-tip-in { from { opacity: 0; transform: translateX(-8px); } to { opacity: 1; transform: none; } }
+.game-loading-pct { flex: none; color: #fff1d2; font: 400 clamp(16px, 1.6vw, 22px) 'Hookland', sans-serif; letter-spacing: 0.04em; }
 
 /* Dedaunan loader */
 .leaf-layer { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }

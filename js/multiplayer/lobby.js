@@ -264,7 +264,6 @@
                 if (e.key === 'Escape' && this.view === 'menu' && !(Net.room)) this.back();
             });
             root.addEventListener('keyup', e => e.stopPropagation());
-            if (window.PandoraGameSession && PandoraGameSession.addFallingLeaves) PandoraGameSession.addFallingLeaves(root);
             const panel = el('div', 'mp-panel');
             root.appendChild(panel);
             document.body.appendChild(root);
@@ -734,12 +733,12 @@
             window.PandoraRenderHold = true;
             let ok = false;
             try {
-                loading.phase('Memuat karakter', 40);
+                loading.phase(Session.LOAD_TEXT.character, 40);
                 const ids = Array.from(new Set((info.players || []).map(p => p.char).concat([Net.myCharacter])));
                 await this.loadCharacters(ids);
                 loading.reach(40);
 
-                loading.phase('Membangun dunia', 60);
+                loading.phase(Session.LOAD_TEXT.world, 60);
                 if (window.PANDORA_RUNTIME) {
                     // Stage awal sudah disiapkan di balik menu judul; pemain dibangkitkan ulang dengan karakter pilihan
                     const rt = window.PandoraRuntime;
@@ -771,7 +770,7 @@
                 }
                 loading.reach(60);
 
-                loading.phase('Membangkitkan petarung', 98);
+                loading.phase(Session.LOAD_TEXT.spawn, 98);
                 await PandoraStageFlow.prepareStage(progress => loading.reach(60 + progress * 38));
                 ok = true;
             } catch (err) {

@@ -24,9 +24,10 @@
     }
 
     // stages = pilihan map (lebih dari satu: "Mulai" membuka daftar map dulu); onStart(stageId)
-    function showTitleScreen(gameName, stages, onStart) {
+    function showTitleScreen(gameName, stages, onStart, project) {
         const screen = document.createElement('div');
         screen.id = 'game-title-screen';
+        if (window.PandoraTitleBackdrop) PandoraTitleBackdrop.apply(screen, project);
         const title = document.createElement('h1');
         title.textContent = gameName;
         const menu = document.createElement('div');
@@ -244,7 +245,7 @@
             await new Promise(resolve => setTimeout(resolve, 200));
             Session.revealCover(cover);
             Session.beginRuntime();
-        });
+        }, project);
         stageAssetsReady.then(() => StageLoader.laterStages(startStage));
     }
 

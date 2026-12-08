@@ -326,4 +326,23 @@
     };
 
     window.PandoraGameSession = PandoraGameSession;
+
+    // Background layar judul (gambar dari panel Project): sisi kiri digelapkan supaya judul & menu tetap terbaca.
+    // Dipakai layar judul build (js/runtime/game-runtime.js) dan pratinjau di panel Project.
+    window.PandoraTitleBackdrop = {
+        shade(dim) {
+            const d = Math.max(0, Math.min(0.9, dim));
+            return `linear-gradient(90deg, rgba(4,4,6,${d.toFixed(2)}) 0%, rgba(4,4,6,${(d * 0.55).toFixed(2)}) 45%, rgba(4,4,6,${(d * 0.12).toFixed(2)}) 100%)`;
+        },
+        apply(el, project) {
+            if (!el || !project || !project.titleBackground) return false;
+            const dim = (project.titleBackgroundDim === undefined ? 45 : project.titleBackgroundDim) / 100;
+            el.style.backgroundImage = `${this.shade(dim)}, url("${project.titleBackground}")`;
+            el.style.backgroundSize = 'cover, cover';
+            el.style.backgroundPosition = `center, ${project.titleBackgroundPos || 'center'}`;
+            el.style.backgroundRepeat = 'no-repeat';
+            el.classList.add('has-backdrop');
+            return true;
+        }
+    };
 })();

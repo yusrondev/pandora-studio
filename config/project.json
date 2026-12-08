@@ -8,5 +8,8 @@
     "playableStages": [
         "river"
     ],
-    "allowedDomains": ""
+    "allowedDomains": "",
+    "titleBackground": "assets\/ui\/title-background.jpg",
+    "titleBackgroundDim": 45,
+    "titleBackgroundPos": "center"
 }

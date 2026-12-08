@@ -442,6 +442,7 @@
         }
 
         buildModel() {
+            if (window.PandoraFishShow && this.instance) PandoraFishShow.drop(this.instance);
             if (this.instance && this.instance.root) scene.remove(this.instance.root);
             const instance = createWolfCharacterModel(this.char);
             instance.isRemotePlayer = true;
@@ -480,7 +481,10 @@
             this.dead = !!msg.d;
             if (msg.st !== undefined) this.stage = msg.st;
             if (msg.c && msg.c !== this.char) this.setChar(msg.c);
-            if (msg.a !== undefined || msg.p !== undefined) this.fishing.push(msg.fi);
+            if (msg.a !== undefined || msg.p !== undefined) {
+                this.fishing.push(msg.fi);
+                this.showFish = Array.isArray(msg.sf) ? msg.sf : null; // ikan yang dipamerkan di pinggang
+            }
         }
 
         sampleTransform(now) {
@@ -572,6 +576,7 @@
             inst.root.rotation.y = pose.r;
             this.applyAnimation(dt);
             this.fishing.update(dt, inst, visible && !this.dead);
+            if (window.PandoraFishShow) PandoraFishShow.sync(inst, this.dead ? null : this.showFish);
             const info = window.PandoraNet ? PandoraNet.player(this.id) : null;
             const isHost = !!(PandoraNet.room && PandoraNet.room.hostId === this.id);
             drawNameTag(this.tag, (info && info.name) || this.name || 'Pemain', this.hp, isHost, this.dead, stale);
@@ -586,6 +591,7 @@
 
         dispose() {
             this.fishing.dispose();
+            if (window.PandoraFishShow && this.instance) PandoraFishShow.drop(this.instance);
             if (this.instance && this.instance.root) scene.remove(this.instance.root);
             if (this.instance && this.instance.mixer) this.instance.mixer.stopAllAction();
             this.tag.root.remove();
@@ -923,6 +929,7 @@
             if (!this.active || !msg || msg.id === PandoraNet.myId) return;
             if (msg.ev === 'fish') PandoraFishNet.onFish(msg);
             else if (msg.ev === 'fc' || msg.ev === 'ft' || msg.ev === 'fr' || msg.ev === 'fl') PandoraFishNet.onHostEvent(msg.ev, msg.id, msg);
+            else if (msg.ev === 'bdive' && window.PandoraBirds && PandoraBirds.onNetDive) PandoraBirds.onNetDive(msg); // burung menukik ke sungai (dari host)
         },
 
         remove(id) {
@@ -960,7 +967,8 @@
                 c: window.currentFoxSpeciesKey || ch.speciesKey,
                 st: window.currentStageId || null,
                 fi: (window.PandoraFishing && PandoraFishing.netSnapshot) ? (PandoraFishing.netSnapshot() || undefined) : undefined,
-                wf: PandoraFishNet.ownedSnapshot()
+                wf: PandoraFishNet.ownedSnapshot(),
+                sf: (window.PandoraFishing && PandoraFishing.showSnapshot) ? PandoraFishing.showSnapshot() : undefined
             });
         },
 

@@ -255,7 +255,12 @@ const PandoraGearWheel = {
         const F = window.PandoraFishing;
         if (F) {
             if (slot.kind === 'hand') F.unequip(false);
-            else if (slot.kind === 'rod') F.equip(slot.id);
+            else if (slot.kind === 'rod' && !F.ownsRod(slot.id)) {
+                // joran belum dibeli: buka Toko langsung pada joran itu
+                this.close();
+                if (window.PandoraFishBag) PandoraFishBag.open('shop', slot.id);
+                return;
+            } else if (slot.kind === 'rod') F.equip(slot.id);
         }
         this.close();
         if (slot.kind === 'bag' && window.PandoraFishBag) PandoraFishBag.open();
@@ -272,9 +277,12 @@ const PandoraGearWheel = {
     // ---------- Gambar isi ----------
     render() {
         if (!this.el) return;
+        const F0 = window.PandoraFishing;
         this.wedgeEls.forEach((w, i) => {
+            const sl = this.slots[i];
             w.classList.toggle('hover', i === this.hover);
-            w.classList.toggle('equipped', this.isEquipped(this.slots[i]));
+            w.classList.toggle('equipped', this.isEquipped(sl));
+            w.classList.toggle('locked', !!(F0 && sl.kind === 'rod' && !F0.ownsRod(sl.id)));
         });
         const slot = this.slots[this.hover];
         const ui = this.ui;
@@ -286,7 +294,10 @@ const PandoraGearWheel = {
             desc = t.desc;
             stats = fishingRodStats(t);
             const bait = FISHING_TACKLE_TYPES[t.tackle];
-            kicker = (on ? 'Dipegang · ' : '') + 'Umpan ' + (bait ? bait.short.toLowerCase() : '-');
+            const owned = !window.PandoraFishing || PandoraFishing.ownsRod(slot.id);
+            kicker = owned ? (on ? 'Dipegang · ' : '') + 'Umpan ' + (bait ? bait.short.toLowerCase() : '-')
+                : 'Terkunci · ' + (t.price || 0) + ' koin';
+            if (!owned) desc = t.desc + ' Beli di Toko (tas) dengan koin hasil menjual ikan.';
         } else if (slot.kind === 'bag') {
             const n = window.PandoraFishing ? (PandoraFishing.creel.items || []).length : 0;
             kicker = n + ' / ' + FISH_BAG_CAPACITY + ' ekor';
@@ -313,6 +324,7 @@ const PandoraGearWheel = {
             });
         }
         ui.use.style.display = this.lastPointerType !== 'mouse' ? '' : 'none';
+        ui.use.textContent = slot.kind === 'rod' && window.PandoraFishing && !PandoraFishing.ownsRod(slot.id) ? 'Ke Toko' : 'Pakai';
     },
 
     // ---------- Keyboard ----------

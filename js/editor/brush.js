@@ -35,6 +35,7 @@ function updateToolControlsState() {
         (typeof selectFernBrush !== 'undefined' && selectFernBrush.value !== 'none') ||
         (typeof selectBushBrush !== 'undefined' && selectBushBrush.value !== 'none') ||
         (typeof selectButterflyBrush !== 'undefined' && selectButterflyBrush.value !== 'none') ||
+        (typeof selectWaterPlantBrush !== 'undefined' && selectWaterPlantBrush && selectWaterPlantBrush.value !== 'none') ||
         (typeof selectFogBrush !== 'undefined' && selectFogBrush.value !== 'none') ||
         (typeof selectTreeMode !== 'undefined' && selectTreeMode.value !== 'none') ||
         (window.TerraPaint && TerraPaint.isActive())
@@ -63,6 +64,7 @@ function isSpawnerToolActive() {
         (typeof selectFernBrush !== 'undefined') ? selectFernBrush : null,
         (typeof selectBushBrush !== 'undefined') ? selectBushBrush : null,
         (typeof selectButterflyBrush !== 'undefined') ? selectButterflyBrush : null,
+        (typeof selectWaterPlantBrush !== 'undefined') ? selectWaterPlantBrush : null,
         (typeof selectFogBrush !== 'undefined') ? selectFogBrush : null
     ];
     return brushSelects.some(sel => sel && sel.value !== 'none') ||
@@ -330,6 +332,17 @@ function handleBrushAction(event) {
                 removeButterfliesInRadius(hitPoint, radius);
             } else {
                 placeButterfliesAt(hitPoint, butterflyBrush);
+            }
+            return;
+        }
+
+        const waterPlantBrush = (typeof selectWaterPlantBrush !== 'undefined' && selectWaterPlantBrush) ? selectWaterPlantBrush.value : 'none';
+        if (waterPlantBrush !== 'none') {
+            const radius = (typeof sliderWaterPlantRadius !== 'undefined' && sliderWaterPlantRadius) ? (parseFloat(sliderWaterPlantRadius.value) || 3.0) : 3.0;
+            if (waterPlantBrush === 'remove') {
+                removeWaterPlantsInRadius(hitPoint, radius);
+            } else {
+                placeWaterPlantsAt(hitPoint, waterPlantBrush);
             }
             return;
         }
@@ -672,6 +685,19 @@ function handleCanvasPointerDown(e) {
             return;
         }
 
+        // 7. Mode Tanaman Air: Klik kanan = hapus teratai / lemna dalam radius kursor
+        if ((typeof selectWaterPlantBrush !== 'undefined' && selectWaterPlantBrush && selectWaterPlantBrush.value !== 'none')) {
+            const groundHits = raycaster.intersectObject(ground);
+            if (groundHits.length > 0) {
+                saveState();
+                isRightMouseDown = true;
+                const radius = (typeof sliderWaterPlantRadius !== 'undefined' && sliderWaterPlantRadius) ? (parseFloat(sliderWaterPlantRadius.value) || 3.0) : 3.0;
+                removeWaterPlantsInRadius(groundHits[0].point, radius);
+            }
+            if (e.stopPropagation) e.stopPropagation();
+            return;
+        }
+
         return;
     }
 
@@ -695,7 +721,7 @@ function handleCanvasPointerDown(e) {
         if (intersects.length > 0) {
             const hitPoint = intersects[0].point;
 
-            if (selectTerrainMode.value !== 'none' || selectRoadBrush.value !== 'none' || (typeof selectWaterBrush !== 'undefined' && selectWaterBrush.value !== 'none') || (typeof selectFogBrush !== 'undefined' && selectFogBrush.value !== 'none') || selectGrassBrush.value !== 'none' || (typeof selectRockBrush !== 'undefined' && selectRockBrush.value !== 'none') || (typeof selectFlowerBrush !== 'undefined' && selectFlowerBrush.value !== 'none') || (typeof selectFernBrush !== 'undefined' && selectFernBrush.value !== 'none') || (typeof selectBushBrush !== 'undefined' && selectBushBrush.value !== 'none') || (typeof selectButterflyBrush !== 'undefined' && selectButterflyBrush.value !== 'none')) {
+            if (selectTerrainMode.value !== 'none' || selectRoadBrush.value !== 'none' || (typeof selectWaterBrush !== 'undefined' && selectWaterBrush.value !== 'none') || (typeof selectFogBrush !== 'undefined' && selectFogBrush.value !== 'none') || selectGrassBrush.value !== 'none' || (typeof selectRockBrush !== 'undefined' && selectRockBrush.value !== 'none') || (typeof selectFlowerBrush !== 'undefined' && selectFlowerBrush.value !== 'none') || (typeof selectFernBrush !== 'undefined' && selectFernBrush.value !== 'none') || (typeof selectBushBrush !== 'undefined' && selectBushBrush.value !== 'none') || (typeof selectButterflyBrush !== 'undefined' && selectButterflyBrush.value !== 'none') || (typeof selectWaterPlantBrush !== 'undefined' && selectWaterPlantBrush && selectWaterPlantBrush.value !== 'none')) {
                 saveState();
                 isMouseDown = true;
                 if (typeof selectFernBrush !== 'undefined' && selectFernBrush.value === 'spawn_fern_single') {
@@ -827,10 +853,11 @@ function updateBrushReticle(hitPoint, normal) {
     const flowerBrush = (typeof selectFlowerBrush !== 'undefined') ? selectFlowerBrush.value : 'none';
     const fernBrush = (typeof selectFernBrush !== 'undefined') ? selectFernBrush.value : 'none';
     const butterflyBrush = (typeof selectButterflyBrush !== 'undefined') ? selectButterflyBrush.value : 'none';
+    const waterPlantBrush = (typeof selectWaterPlantBrush !== 'undefined' && selectWaterPlantBrush) ? selectWaterPlantBrush.value : 'none';
     const fogBrush = (typeof selectFogBrush !== 'undefined') ? selectFogBrush.value : 'none';
     const treeMode = selectTreeMode.value;
 
-    const isActive = (sculptMode !== 'none' || roadBrush !== 'none' || waterBrush !== 'none' || grassBrush !== 'none' || rockBrush !== 'none' || flowerBrush !== 'none' || fernBrush !== 'none' || butterflyBrush !== 'none' || fogBrush !== 'none' || treeMode !== 'none');
+    const isActive = (sculptMode !== 'none' || roadBrush !== 'none' || waterBrush !== 'none' || grassBrush !== 'none' || rockBrush !== 'none' || flowerBrush !== 'none' || fernBrush !== 'none' || butterflyBrush !== 'none' || waterPlantBrush !== 'none' || fogBrush !== 'none' || treeMode !== 'none');
     if (!isActive || !hitPoint) {
         brushReticleGroup.visible = false;
         return;
@@ -917,6 +944,12 @@ function updateBrushReticle(hitPoint, normal) {
         if (butterflyBrush === 'remove') colorHex = 0xef4444;
         else if (butterflyBrush === 'spawn_butterfly_cyan') colorHex = 0x06b6d4;
         else colorHex = 0xa855f7;
+    } else if (waterPlantBrush !== 'none') {
+        radius = (typeof sliderWaterPlantRadius !== 'undefined' && sliderWaterPlantRadius) ? (parseFloat(sliderWaterPlantRadius.value) || 3.0) : 3.0;
+        colorHex = waterPlantBrush === 'remove' ? 0xef4444 : waterPlantBrush === 'spawn_lemna' ? 0x84cc16 : waterPlantBrush === 'spawn_lily_pink' ? 0xf472b6 : 0x4ade80;
+        // Lingkaran kuas di permukaan air, bukan di dasar
+        const wInfo = window.PandoraWaterPlants ? PandoraWaterPlants.waterAt(hitPoint.x, hitPoint.z) : null;
+        if (wInfo && wInfo.y > hitPoint.y) { brushReticleGroup.position.y = wInfo.y + 0.03; brushReticleGroup.quaternion.identity(); }
     } else if (fogBrush !== 'none') {
         radius = (typeof sliderFogRadius !== 'undefined') ? (parseFloat(sliderFogRadius.value) || 5.0) : 5.0;
         if (fogBrush === 'remove') colorHex = 0xef4444;
@@ -975,7 +1008,7 @@ function handleCanvasPointerMove(e) {
     }
 
     // Left mouse drag (Sculpt, Road paint, Water paint, Grass paint, Rock paint, Flower paint, Fern paint, Bush paint, Butterfly paint, Fog paint)
-    if (isMouseDown && (selectTerrainMode.value !== 'none' || selectRoadBrush.value !== 'none' || (typeof selectWaterBrush !== 'undefined' && selectWaterBrush.value !== 'none') || (typeof selectFogBrush !== 'undefined' && selectFogBrush.value !== 'none') || selectGrassBrush.value !== 'none' || (typeof selectRockBrush !== 'undefined' && selectRockBrush.value !== 'none') || (typeof selectFlowerBrush !== 'undefined' && selectFlowerBrush.value !== 'none') || (typeof selectFernBrush !== 'undefined' && selectFernBrush.value !== 'none') || (typeof selectBushBrush !== 'undefined' && selectBushBrush.value !== 'none') || (typeof selectButterflyBrush !== 'undefined' && selectButterflyBrush.value !== 'none'))) {
+    if (isMouseDown && (selectTerrainMode.value !== 'none' || selectRoadBrush.value !== 'none' || (typeof selectWaterBrush !== 'undefined' && selectWaterBrush.value !== 'none') || (typeof selectFogBrush !== 'undefined' && selectFogBrush.value !== 'none') || selectGrassBrush.value !== 'none' || (typeof selectRockBrush !== 'undefined' && selectRockBrush.value !== 'none') || (typeof selectFlowerBrush !== 'undefined' && selectFlowerBrush.value !== 'none') || (typeof selectFernBrush !== 'undefined' && selectFernBrush.value !== 'none') || (typeof selectBushBrush !== 'undefined' && selectBushBrush.value !== 'none') || (typeof selectButterflyBrush !== 'undefined' && selectButterflyBrush.value !== 'none') || (typeof selectWaterPlantBrush !== 'undefined' && selectWaterPlantBrush && selectWaterPlantBrush.value !== 'none'))) {
         if (typeof selectRockBrush !== 'undefined' && selectRockBrush.value !== 'none') {
             if (selectRockBrush.value === 'remove' || Math.random() > 0.65) {
                 handleBrushAction(e);
@@ -1006,6 +1039,10 @@ function handleCanvasPointerMove(e) {
             }
         } else if (typeof selectButterflyBrush !== 'undefined' && selectButterflyBrush.value !== 'none') {
             if (selectButterflyBrush.value === 'remove' || Math.random() > 0.78) {
+                handleBrushAction(e);
+            }
+        } else if ((typeof selectWaterPlantBrush !== 'undefined' && selectWaterPlantBrush && selectWaterPlantBrush.value !== 'none')) {
+            if (selectWaterPlantBrush.value === 'remove' || Math.random() > 0.7) {
                 handleBrushAction(e);
             }
         } else if (typeof isReedType === 'function' && isReedType(selectGrassBrush.value)) {
@@ -1050,6 +1087,9 @@ function handleCanvasPointerMove(e) {
         } else if (typeof selectButterflyBrush !== 'undefined' && selectButterflyBrush.value !== 'none') {
             const radius = (typeof sliderButterflyRadius !== 'undefined') ? (parseFloat(sliderButterflyRadius.value) || 4.0) : 4.0;
             removeButterfliesInRadius(hitPoint, radius);
+        } else if ((typeof selectWaterPlantBrush !== 'undefined' && selectWaterPlantBrush && selectWaterPlantBrush.value !== 'none')) {
+            const radius = (typeof sliderWaterPlantRadius !== 'undefined' && sliderWaterPlantRadius) ? (parseFloat(sliderWaterPlantRadius.value) || 3.0) : 3.0;
+            removeWaterPlantsInRadius(hitPoint, radius);
         } else if (typeof selectFogBrush !== 'undefined' && selectFogBrush.value !== 'none') {
             const radius = (typeof sliderFogRadius !== 'undefined') ? (parseFloat(sliderFogRadius.value) || 5.0) : 5.0;
             if (typeof paintFogAt === 'function') {
@@ -1162,6 +1202,16 @@ if (typeof sliderButterflyRadius !== 'undefined') {
     sliderButterflyRadius.addEventListener('input', () => {
         if (typeof selectButterflyBrush !== 'undefined' && selectButterflyBrush.value !== 'none') {
             const r = parseFloat(sliderButterflyRadius.value) || 4.0;
+            reticleOuterMesh.scale.set(r, 1, r);
+            reticleFillMesh.scale.set(r, 1, r);
+        }
+    });
+}
+
+if (typeof sliderWaterPlantRadius !== 'undefined' && sliderWaterPlantRadius) {
+    sliderWaterPlantRadius.addEventListener('input', () => {
+        if (typeof selectWaterPlantBrush !== 'undefined' && selectWaterPlantBrush && selectWaterPlantBrush.value !== 'none') {
+            const r = parseFloat(sliderWaterPlantRadius.value) || 3.0;
             reticleOuterMesh.scale.set(r, 1, r);
             reticleFillMesh.scale.set(r, 1, r);
         }

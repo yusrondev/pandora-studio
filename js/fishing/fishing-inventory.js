@@ -4,7 +4,7 @@
    - Tab "Tas": grid slot + panel detail (lepas ikan kembali ke air).
    - Tab "Koleksi": 14 jenis ikan, yang belum pernah didapat tampil sebagai siluet.
    - Gambar ikan di slot di-render dari mesh ikan 3D yang sama dengan di danau (sekali per jenis, lalu disimpan).
-   Buka: tombol I, irisan "Tas" di roda L1, atau ketuk lencana ikan di pojok kanan atas.
+   Buka: tombol I atau irisan "Tas" di roda L1. Tab "Toko": jual ikan & beli joran.
    ========================================================= */
 const FISH_BAG_CAPACITY = 30;
 const FISH_RARITY_ORDER = ['Umum', 'Sedang', 'Jarang', 'Langka', 'Epik', 'Legendaris'];
@@ -107,7 +107,7 @@ const PandoraFishBag = {
     tab: 'bag',
     sort: 'new',
     sel: 0,
-    armed: false,      // tombol lepas sudah ditekan sekali (minta konfirmasi)
+    armed: '',         // aksi yang sudah ditekan sekali dan menunggu konfirmasi ('release' / 'sell')
     ui: null,
 
     get creel() { return window.PandoraFishing ? PandoraFishing.creel : { items: [], best: {}, count: 0 }; },
@@ -137,19 +137,21 @@ const PandoraFishBag = {
                     <div class="fb-tabs">
                         <button type="button" class="fb-tab" data-tab="bag">Tas</button>
                         <button type="button" class="fb-tab" data-tab="dex">Koleksi</button>
+                        <button type="button" class="fb-tab" data-tab="shop">Toko</button>
                     </div>
                     <div class="fb-meta"><span class="fb-cap"></span><span class="fb-sum"></span></div>
+                    <div class="fb-coins" title="Koin"><i class="fb-coin"></i><b>0</b><em class="fb-gain"></em></div>
                     <button type="button" class="fb-sort"></button>
                     <button type="button" class="fb-x" aria-label="Tutup"><kbd>Esc</kbd></button>
                 </div>
                 <div class="fb-body">
                     <div class="fb-grid-wrap"><div class="fb-grid"></div><div class="fb-empty">Tas masih kosong.<br>Lempar kail dan tangkap ikan pertamamu.</div></div>
                     <div class="fb-detail">
-                        <div class="fb-pic"><img alt=""></div>
+                        <div class="fb-pic"><img alt=""><svg class="fb-rodpic" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"></svg></div>
                         <div class="fb-rar"></div>
                         <div class="fb-name"></div>
                         <div class="fb-rows"></div>
-                        <button type="button" class="fb-act"></button>
+                        <div class="fb-acts"></div>
                     </div>
                 </div>
                 <div class="fb-foot"></div>
@@ -160,7 +162,8 @@ const PandoraFishBag = {
         this.ui = {
             tabs: Array.from(el.querySelectorAll('.fb-tab')), cap: q('.fb-cap'), sum: q('.fb-sum'), sortBtn: q('.fb-sort'),
             grid: q('.fb-grid'), empty: q('.fb-empty'), detail: q('.fb-detail'), pic: q('.fb-pic img'), rar: q('.fb-rar'),
-            name: q('.fb-name'), rows: q('.fb-rows'), act: q('.fb-act'), foot: q('.fb-foot')
+            name: q('.fb-name'), rows: q('.fb-rows'), acts: q('.fb-acts'), foot: q('.fb-foot'),
+            rodPic: q('.fb-rodpic'), coins: q('.fb-coins b'), gain: q('.fb-gain'), coinsBox: q('.fb-coins')
         };
         el.addEventListener('pointerdown', (e) => {
             e.stopPropagation();
@@ -169,7 +172,8 @@ const PandoraFishBag = {
             const tab = t.closest('.fb-tab');
             if (tab) { this.setTab(tab.dataset.tab); return; }
             if (t.closest('.fb-sort')) { this.cycleSort(); return; }
-            if (t.closest('.fb-act')) { this.action(); return; }
+            const act = t.closest('.fb-act');
+            if (act) { if (!act.disabled) this.action(act.dataset.act); return; }
             const slot = t.closest('.fb-slot');
             if (slot && slot.dataset.i != null) { this.select(+slot.dataset.i); }
         });
@@ -192,15 +196,16 @@ const PandoraFishBag = {
         return true;
     },
 
-    open(tab) {
+    open(tab, focusId) {
         if (this.isOpen || !this.canOpen()) return;
         if (window.PandoraGearWheel && PandoraGearWheel.isOpen) PandoraGearWheel.close();
         if (window.PandoraFishing) PandoraFishing.buildHud(); // memuat data tas dari penyimpanan
         this.build();
         this.isOpen = true;
-        this.armed = false;
+        this.armed = '';
         this.tab = tab || 'bag';
         this.sel = 0;
+        if (this.tab === 'shop' && focusId) this.sel = Math.max(0, this.rodIds().indexOf(focusId));
         this.newIds = 0;
         window.PandoraUltimateCasting = true;
         document.body.classList.add('fish-bag-open');
@@ -220,6 +225,9 @@ const PandoraFishBag = {
 
     toggle(tab) { if (this.isOpen) this.close(); else this.open(tab); },
 
+    rodIds() { return typeof FISHING_ROD_TYPES !== 'undefined' ? Object.keys(FISHING_ROD_TYPES) : []; },
+    coins() { return (this.creel.coins || 0); },
+
     // dipanggil roda L1 tiap frame: selama tas terbuka waktu game melambat seperti roda
     holdsTime() {
         if (!this.isOpen) return false;
@@ -231,7 +239,7 @@ const PandoraFishBag = {
         if (tab === this.tab) return;
         this.tab = tab;
         this.sel = 0;
-        this.armed = false;
+        this.armed = '';
         this.render();
         if (window.PandoraFishing) PandoraFishing.sound('tick', 0.5);
     },
@@ -240,14 +248,14 @@ const PandoraFishBag = {
         const order = ['new', 'heavy', 'rare'];
         this.sort = order[(order.indexOf(this.sort) + 1) % order.length];
         this.sel = 0;
-        this.armed = false;
+        this.armed = '';
         this.render();
     },
 
     select(i) {
         if (i === this.sel) return;
         this.sel = i;
-        this.armed = false;
+        this.armed = '';
         this.renderSelection();
         if (window.PandoraFishing) PandoraFishing.sound('tick', 0.4);
     },
@@ -269,6 +277,7 @@ const PandoraFishBag = {
 
     entries() {
         if (this.tab === 'bag') return this.sortedItems().map(it => ({ kind: 'item', sp: it.sp, it }));
+        if (this.tab === 'shop') return this.rodIds().map(id => ({ kind: 'rod', id, t: FISHING_ROD_TYPES[id] }));
         const seen = this.creel.seen || {};
         return this.speciesList().map(sp => ({ kind: 'dex', sp, known: !!(seen[sp] || this.creel.best[sp]) }));
     },
@@ -287,20 +296,36 @@ const PandoraFishBag = {
             ui.sum.textContent = fishBagKg(total);
             ui.sortBtn.style.display = '';
             ui.sortBtn.innerHTML = `<i>Urut</i>${{ new: 'Terbaru', heavy: 'Terberat', rare: 'Kelangkaan' }[this.sort]}`;
+        } else if (this.tab === 'shop') {
+            const F = window.PandoraFishing;
+            const ids = this.rodIds();
+            ui.cap.innerHTML = `<b>${ids.filter(id => !F || F.ownsRod(id)).length}</b>/${ids.length}`;
+            ui.cap.classList.remove('full');
+            ui.sum.textContent = 'joran dimiliki';
+            ui.sortBtn.style.display = 'none';
         } else {
             ui.cap.innerHTML = `<b>${known}</b>/${Object.keys(FISH_SPECIES_INFO).length}`;
             ui.cap.classList.remove('full');
             ui.sum.textContent = 'jenis ditemukan';
             ui.sortBtn.style.display = 'none';
         }
+        ui.coins.textContent = this.coins().toLocaleString('id-ID');
         const list = this.entries();
         this.list = list;
         let html = '';
+        const F = window.PandoraFishing;
+        const shownId = this.creel.show;
         list.forEach((e, i) => {
+            if (e.kind === 'rod') {
+                const owned = !F || F.ownsRod(e.id);
+                const using = F && F.equipped && F.rodId === e.id;
+                html += `<div class="fb-slot rod${owned ? ' owned' : ' locked'}${using ? ' using' : ''}" data-i="${i}" style="--rc:${e.t.look.icon}"><svg class="fb-rodico" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">${typeof gearWheelRodIcon === 'function' ? gearWheelRodIcon(e.t) : ''}</svg><span class="fb-w">${owned ? (using ? 'Dipakai' : 'Dimiliki') : fishCoinTxt(e.t.price || 0)}</span></div>`;
+                return;
+            }
             const info = FISH_SPECIES_INFO[e.sp];
             const r = info.rarity.toLowerCase();
             if (e.kind === 'item') {
-                html += `<div class="fb-slot r-${r}" data-i="${i}"><img src="${PandoraFishThumbs.get(e.sp)}" alt=""><span class="fb-w">${fishBagKg(e.it.kg)}</span></div>`;
+                html += `<div class="fb-slot r-${r}${e.it.id === shownId ? ' shown' : ''}" data-i="${i}"><img src="${PandoraFishThumbs.get(e.sp)}" alt=""><span class="fb-w">${fishBagKg(e.it.kg)}</span></div>`;
             } else {
                 html += `<div class="fb-slot r-${r}${e.known ? '' : ' unknown'}" data-i="${i}"><img src="${PandoraFishThumbs.get(e.sp)}" alt=""><span class="fb-w">${e.known ? info.name.replace(/^Ikan /, '') : '???'}</span></div>`;
             }
@@ -316,8 +341,9 @@ const PandoraFishBag = {
         const touch = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
         ui.foot.innerHTML = touch
             ? '<span>Ketuk ikan untuk melihat</span><span>Ketuk luar untuk menutup</span>'
-            : `<span><kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd> Pilih</span><span><kbd>Tab</kbd> ${this.tab === 'bag' ? 'Koleksi' : 'Tas'}</span>` +
-              (this.tab === 'bag' ? '<span><kbd>R</kbd> Urutkan</span><span><kbd>X</kbd> Lepas</span>' : '') + '<span><kbd>I</kbd> Tutup</span>';
+            : `<span><kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd> Pilih</span><span><kbd>Tab</kbd> ${{ bag: 'Koleksi', dex: 'Toko', shop: 'Tas' }[this.tab]}</span>` +
+              (this.tab === 'bag' ? '<span><kbd>R</kbd> Urutkan</span><span><kbd>P</kbd> Pamerkan</span><span><kbd>J</kbd> Jual</span><span><kbd>X</kbd> Lepas</span>' : '') +
+              (this.tab === 'shop' ? '<span><kbd>Enter</kbd> Beli / Pakai</span>' : '') + '<span><kbd>I</kbd> Tutup</span>';
         this.sel = Math.min(this.sel, Math.max(0, list.length - 1));
         this.renderSelection();
     },
@@ -327,7 +353,9 @@ const PandoraFishBag = {
         this.slotEls.forEach((s, i) => s.classList.toggle('sel', i === this.sel));
         const e = this.list[this.sel];
         ui.detail.classList.toggle('none', !e);
-        if (!e) return;
+        if (!e) { ui.acts.innerHTML = ''; return; }
+        if (e.kind === 'rod') { this.renderRod(e); return; }
+        ui.detail.style.removeProperty('--rc');
         const info = FISH_SPECIES_INFO[e.sp];
         const best = this.creel.best[e.sp] || 0;
         ui.pic.src = PandoraFishThumbs.get(e.sp);
@@ -337,39 +365,113 @@ const PandoraFishBag = {
         if (e.kind === 'item') {
             ui.name.textContent = info.name;
             const rec = Math.abs(e.it.kg - best) < 1e-6;
-            rows = [['Panjang', e.it.cm + ' cm'], ['Berat', fishBagKg(e.it.kg) + (rec ? ' <s>Rekor</s>' : '')], ['Ditangkap', fishBagAgo(e.it.t)]];
-            ui.act.style.display = '';
-            ui.act.classList.toggle('armed', this.armed);
-            ui.act.innerHTML = this.armed ? 'Yakin lepas?' : '<kbd>X</kbd> Lepas ke air';
+            const F = window.PandoraFishing;
+            const price = F ? F.fishPrice(e.it) : 0;
+            const shown = this.creel.show === e.it.id;
+            rows = [['Panjang', e.it.cm + ' cm'], ['Berat', fishBagKg(e.it.kg) + (rec ? ' <s>Rekor</s>' : '')], ['Harga jual', fishCoinTxt(price)], ['Ditangkap', fishBagAgo(e.it.t)]];
+            this.setActs([
+                { act: 'show', key: 'P', label: shown ? 'Sembunyikan' : 'Pamerkan', cls: shown ? 'on' : '' },
+                { act: 'sell', key: 'J', label: this.armed === 'sell' ? 'Yakin jual?' : 'Jual · ' + fishCoinTxt(price), cls: 'gold' + (this.armed === 'sell' ? ' armed' : '') },
+                { act: 'release', key: 'X', label: this.armed === 'release' ? 'Yakin lepas?' : 'Lepas ke air', cls: this.armed === 'release' ? 'armed' : '' }
+            ]);
         } else {
             ui.name.textContent = e.known ? info.name : '???';
             const n = (this.creel.seen || {})[e.sp] || 0;
             rows = e.known
                 ? [['Rekor', best ? fishBagKg(best) : '-'], ['Ditangkap', n + ' kali'], ['Ukuran', Math.round(info.size[0] * 100) + '–' + Math.round(info.size[1] * 100) + ' cm']]
                 : [['Status', 'Belum ditemukan'], ['Petunjuk', fishBagHint(info.rarity)]];
-            ui.act.style.display = 'none';
+            this.setActs([]);
         }
         ui.rows.innerHTML = rows.map(([k, v]) => `<div><em>${k}</em><b>${v}</b></div>`).join('');
         const sl = this.slotEls[this.sel];
         if (sl && sl.scrollIntoView) sl.scrollIntoView({ block: 'nearest' });
     },
 
-    // tombol aksi: lepas ikan (dua kali tekan untuk Epik ke atas supaya tidak salah buang)
-    action() {
+    setActs(list) {
+        this.ui.acts.innerHTML = list.map(a => `<button type="button" class="fb-act ${a.cls || ''}" data-act="${a.act}"${a.off ? ' disabled' : ''}>${a.key ? `<kbd>${a.key}</kbd> ` : ''}${a.label}</button>`).join('');
+    },
+
+    // detail joran di tab Toko
+    renderRod(e) {
+        const ui = this.ui, t = e.t, F = window.PandoraFishing;
+        const owned = !F || F.ownsRod(e.id);
+        const using = F && F.equipped && F.rodId === e.id;
+        ui.detail.className = 'fb-detail rod';
+        ui.detail.style.setProperty('--rc', t.look.icon);
+        ui.rodPic.innerHTML = typeof gearWheelRodIcon === 'function' ? gearWheelRodIcon(t) : '';
+        ui.rar.textContent = owned ? 'Dimiliki' : 'Toko';
+        ui.name.textContent = t.name;
+        const bait = typeof FISHING_TACKLE_TYPES !== 'undefined' ? FISHING_TACKLE_TYPES[t.tackle] : null;
+        const bar = (v) => { const n = Math.max(1, Math.round(v * 10)); let h = ''; for (let j = 0; j < 10; j++) h += `<i${j < n ? ' class="on"' : ''}></i>`; return `<span class="fb-bar">${h}</span>`; };
+        const st = typeof fishingRodStats === 'function' ? fishingRodStats(t) : [];
+        const rows = [['Umpan', bait ? bait.short : '-']].concat(st.slice(0, 3).map(([k, v]) => [k, bar(v)]));
+        if (!owned) rows.push(['Harga', fishCoinTxt(t.price || 0)]);
+        ui.rows.innerHTML = rows.map(([k, v]) => `<div><em>${k}</em><b>${v}</b></div>`).join('');
+        if (owned) this.setActs([{ act: 'use', key: 'Enter', label: using ? 'Sedang dipakai' : 'Pakai joran', off: using }]);
+        else {
+            const enough = this.coins() >= (t.price || 0);
+            this.setActs([{ act: 'buy', key: 'Enter', label: enough ? 'Beli · ' + fishCoinTxt(t.price || 0) : 'Koin kurang · ' + fishCoinTxt(t.price || 0), cls: 'gold', off: !enough }]);
+        }
+        const sl = this.slotEls[this.sel];
+        if (sl && sl.scrollIntoView) sl.scrollIntoView({ block: 'nearest' });
+    },
+
+    // tombol aksi. Lepas / jual ikan Epik ke atas perlu ditekan dua kali supaya tidak salah buang
+    action(act) {
         const e = this.list && this.list[this.sel];
-        if (!e || e.kind !== 'item') return;
+        const F = window.PandoraFishing;
+        if (!e) return;
+        if (e.kind === 'rod') {
+            if (!F) return;
+            if (act === 'buy' || (act === 'enter' && !F.ownsRod(e.id))) {
+                if (!F.buyRod(e.id)) { F.sound('thud', 0.8); return; }
+                this.flashCoins(-(e.t.price || 0));
+                this.render();
+            } else if (act === 'use' || act === 'enter') {
+                if (F.equipped && F.rodId === e.id) return;
+                this.close();
+                F.equip(e.id);
+            }
+            return;
+        }
+        if (e.kind !== 'item') return;
         const info = FISH_SPECIES_INFO[e.sp];
+        if (act === 'show') {
+            if (F) F.setShown(this.creel.show === e.it.id ? null : e.it.id);
+            this.armed = '';
+            if (F) F.sound('tick', 0.7);
+            this.render();
+            return;
+        }
+        if (act !== 'sell' && act !== 'release') return;
         const precious = FISH_RARITY_ORDER.indexOf(info.rarity) >= 3;
-        if (precious && !this.armed) { this.armed = true; this.renderSelection(); return; }
-        const items = this.items();
-        const idx = items.indexOf(e.it);
-        if (idx >= 0) items.splice(idx, 1);
-        this.armed = false;
-        if (window.PandoraFishing) {
-            PandoraFishing.saveCreel();
-            PandoraFishing.sound('plop', 0.7);
+        if (precious && this.armed !== act) { this.armed = act; this.renderSelection(); return; }
+        this.armed = '';
+        if (act === 'sell') {
+            const got = F ? F.sellItem(e.it) : 0;
+            if (got) this.flashCoins(got);
+        } else {
+            const items = this.items();
+            const idx = items.indexOf(e.it);
+            if (idx >= 0) items.splice(idx, 1);
+            if (this.creel.show === e.it.id) this.creel.show = null;
+            if (F) {
+                F.saveCreel();
+                F.sound('plop', 0.7);
+            }
         }
         this.render();
+    },
+
+    // angka koin berdenyut, "+45" melayang sebentar
+    flashCoins(delta) {
+        const ui = this.ui;
+        if (!ui) return;
+        ui.gain.textContent = (delta > 0 ? '+' : '') + delta.toLocaleString('id-ID');
+        ui.gain.classList.toggle('neg', delta < 0);
+        ui.coinsBox.classList.remove('bump');
+        void ui.coinsBox.offsetWidth;
+        ui.coinsBox.classList.add('bump');
     },
 
     // ---------- Keyboard ----------
@@ -392,9 +494,12 @@ const PandoraFishBag = {
         const n = this.list ? this.list.length : 0;
         const cols = this.columns();
         if (k === 'Escape' || k === 'KeyI') this.close();
-        else if (k === 'Tab') this.setTab(this.tab === 'bag' ? 'dex' : 'bag');
+        else if (k === 'Tab') this.setTab({ bag: 'dex', dex: 'shop', shop: 'bag' }[this.tab]);
         else if (k === 'KeyR' && this.tab === 'bag') this.cycleSort();
-        else if (k === 'KeyX' || k === 'Delete' || k === 'Backspace') this.action();
+        else if (k === 'KeyX' || k === 'Delete' || k === 'Backspace') this.action('release');
+        else if (k === 'KeyJ') this.action('sell');
+        else if (k === 'KeyP') this.action('show');
+        else if (k === 'Enter' || k === 'KeyB') this.action(this.tab === 'shop' ? 'enter' : '');
         else if (!n) return;
         else if (k === 'ArrowRight' || k === 'KeyD') this.select(Math.min(n - 1, this.sel + 1));
         else if (k === 'ArrowLeft' || k === 'KeyA') this.select(Math.max(0, this.sel - 1));
@@ -410,6 +515,7 @@ const PandoraFishBag = {
     }
 };
 
+function fishCoinTxt(n) { return Math.round(n).toLocaleString('id-ID') + ' koin'; }
 function fishBagKg(kg) { return kg >= 1 ? kg.toFixed(2) + ' kg' : Math.round(kg * 1000) + ' g'; }
 function fishBagAgo(t) {
     const s = Math.max(0, (Date.now() - t) / 1000);

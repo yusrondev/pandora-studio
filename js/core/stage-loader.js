@@ -314,6 +314,9 @@ function applyMapDataToScene(mapData) {
         mapData.butterflies.forEach(bData => recreateButterfly(bData));
     }
 
+    // 7a. Tanaman air mengapung (teratai & lemna)
+    if (window.PandoraWaterPlants) PandoraWaterPlants.load(mapData.waterPlants || []);
+
     // 7b. Terapkan Rubah Terspawn (Foxes)
     if (typeof spawnedFoxesList !== 'undefined') {
         while (spawnedFoxesList.length > 0) {

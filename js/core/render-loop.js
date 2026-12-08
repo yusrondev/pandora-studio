@@ -397,6 +397,8 @@ function animate(rafTs) {
     if (typeof updateButterflies === 'function') {
         updateButterflies(delta, elapsedTime);
     }
+    if (window.PandoraWaterPlants) PandoraWaterPlants.update(delta);
+    if (window.PandoraBirds) PandoraBirds.update(delta);
     if (typeof updateWater === 'function') {
         updateWater(delta, elapsedTime);
     }
@@ -480,6 +482,8 @@ function animate(rafTs) {
     // lalu joran, senar, pelampung, dan ikan. Roda L1 memulihkan waktu lambat dengan detik nyata.
     if (window.PandoraGearWheel) PandoraGearWheel.update(realDelta);
     if (window.PandoraFishing) PandoraFishing.update(delta, realDelta);
+    // ikan yang dipamerkan (digantung di pinggang kanan) mengikuti tulang paha yang sudah final
+    if (window.PandoraFishShow) PandoraFishShow.update(delta);
 
     // Api Rage Mode mengikuti tulang tangan yang sudah final untuk frame ini
     if (typeof PandoraUltimate !== 'undefined') {

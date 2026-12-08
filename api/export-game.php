@@ -481,13 +481,13 @@ $gameScripts = [
     'js/environment/sky.js', 'js/terrain/terrain.js', 'js/terrain/terra-paint.js', 'js/water/water-manager.js', 'js/environment/fog-manager.js', 'js/environment/weather.js',
     'js/trees/foliage-materials.js', 'js/trees/falling-leaves.js', 'js/trees/tree-generators.js', 'js/trees/reference-conifer.js', 'js/grass/grass.js',
     'js/rocks/rock-manager.js', 'js/terrain/terrain-shapes.js', 'js/roads/road-network.js', 'js/flowers/flower-manager.js', 'js/ferns/fern-manager.js', 'js/bushes/bush-manager.js',
-    'js/butterflies/butterfly-manager.js', 'js/trees/tree-manager.js', 'js/character/play-state.js', 'js/environment/sun.js',
+    'js/butterflies/butterfly-manager.js', 'js/waterplants/water-plant-manager.js', 'js/birds/bird-manager.js', 'js/trees/tree-manager.js', 'js/character/play-state.js', 'js/environment/sun.js',
     'js/character/fox-sound.js', 'js/character/fox-species.js', 'js/character/fox-materials.js',
     'js/character/cloth-fabric.js', 'js/character/cloth-cape.js', 'js/character/attachment-system.js', 'js/character/hitbox-system.js', 'js/character/fox-model.js',
     'js/character/fox-stats.js', 'js/character/fox-physics.js', 'js/character/fox-spawner.js',
     'js/items/plasma-weapon.js', 'js/items/item-box-manager.js', 'js/items/item-system.js', 'js/character/fox-ai.js',
     'js/character/combat-hud.js', 'js/character/hit-feedback.js', 'js/character/soul-absorb.js', 'js/character/mobile-controls.js', 'js/character/player-spawn.js',
-    'js/character/play-mode.js', 'js/character/backflip.js', 'js/character/dodge.js', 'js/character/pad-moves.js', 'js/character/barrier.js', 'js/character/ultimate-system.js', 'js/fishing/fishing-gear.js', 'js/fishing/fishing-rig.js', 'js/fishing/fishing-system.js', 'js/fishing/fishing-wheel.js', 'js/fishing/fishing-inventory.js', 'js/core/shader-warmup.js', 'js/core/render-loop.js', 'js/environment/portal-manager.js', 'js/environment/trigger-manager.js',
+    'js/character/play-mode.js', 'js/character/backflip.js', 'js/character/dodge.js', 'js/character/pad-moves.js', 'js/character/barrier.js', 'js/character/ultimate-system.js', 'js/fishing/fishing-gear.js', 'js/fishing/fishing-rig.js', 'js/fishing/fishing-system.js', 'js/fishing/fishing-wheel.js', 'js/fishing/fishing-inventory.js', 'js/fishing/fishing-showoff.js', 'js/core/shader-warmup.js', 'js/core/render-loop.js', 'js/environment/portal-manager.js', 'js/environment/trigger-manager.js',
     'js/core/stage-loader.js', 'js/core/game-session.js', 'js/multiplayer/net-client.js', 'js/multiplayer/remote-players.js', 'js/multiplayer/map-preview.js', 'js/multiplayer/lobby.js', 'js/runtime/game-runtime.js'
 ];
 $gameStyles = ['css/base.css', 'css/icons.css', 'css/play-hud.css', 'css/items.css', 'css/cinematic-fx.css', 'css/settings-panel.css', 'css/mobile-controls.css', 'css/fishing.css', 'css/game-session.css', 'css/multiplayer.css', 'css/game-runtime.css'];
@@ -542,8 +542,23 @@ foreach ($stages as $id => $stage) {
     file_put_contents($dest . '/data/maps/' . $id . '.json', json_encode($data, JSON_UNESCAPED_UNICODE));
     unset($data);
 }
+// Background layar judul: ditanam sebagai data URL di data/project.json (ikut terenkripsi, tanpa file gambar terbuka)
+$titleBackground = '';
+$titleBgFile = (string) ($project['titleBackground'] ?? '');
+if ($titleBgFile !== '') {
+    $titleBgPath = $root . '/' . $titleBgFile;
+    $titleBgInfo = preg_match('#^assets/ui/title-background\.(jpg|png|webp)$#', $titleBgFile) && is_file($titleBgPath) ? @getimagesize($titleBgPath) : false;
+    if ($titleBgInfo && in_array($titleBgInfo['mime'] ?? '', ['image/jpeg', 'image/png', 'image/webp'], true)) {
+        $titleBackground = 'data:' . $titleBgInfo['mime'] . ';base64,' . base64_encode((string) file_get_contents($titleBgPath));
+    } else {
+        $warnings[] = 'Background layar judul tidak ditemukan. Import ulang gambarnya di panel Project.';
+    }
+}
 file_put_contents($dest . '/data/project.json', json_encode([
     'name' => $gameName,
+    'titleBackground' => $titleBackground,
+    'titleBackgroundDim' => max(0, min(90, (int) ($project['titleBackgroundDim'] ?? 45))),
+    'titleBackgroundPos' => (string) ($project['titleBackgroundPos'] ?? 'center'),
     'startStageId' => $startStageId,
     'playableStages' => $playable,
     'animationDonor' => in_array('red', $bundled, true) ? 'red' : null,

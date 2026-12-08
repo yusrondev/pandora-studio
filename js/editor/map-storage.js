@@ -366,6 +366,7 @@ rockTheme: typeof rockParams !== 'undefined' ? rockParams.currentTheme : undefin
             variantIndex: f.userData ? f.userData.variantIndex : 0
         })) : [],
         bushes: typeof exportBushesData === 'function' ? exportBushesData() : [],
+        waterPlants: window.PandoraWaterPlants ? PandoraWaterPlants.serialize() : [],
         butterflies: typeof butterfliesList !== 'undefined' ? butterfliesList.map(b => ({
             centerX: b.centerX,
             centerZ: b.centerZ,
@@ -428,6 +429,7 @@ rockTheme: typeof rockParams !== 'undefined' ? rockParams.currentTheme : undefin
             fernCount: typeof fernsList !== 'undefined' ? fernsList.length : 0,
             bushCount: typeof bushesList !== 'undefined' ? bushesList.length : 0,
             butterflyCount: typeof butterfliesList !== 'undefined' ? butterfliesList.length : 0,
+            waterPlantCount: window.PandoraWaterPlants ? PandoraWaterPlants.count() : 0,
             foxCount: typeof spawnedFoxesList !== 'undefined' ? spawnedFoxesList.length : 0,
             grassCount: activeGrass.length,
             version: '1.0'

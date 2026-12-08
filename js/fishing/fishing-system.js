@@ -8,6 +8,8 @@
    Animasi tubuh prosedural (fishing-rig.js), senar disimulasikan verlet, ikan memakai bentuk
    dan material yang sama dengan ikan di air supaya yang ditarik adalah ikan yang tadi terlihat.
    ========================================================= */
+// harga jual dasar per kelangkaan (koin), lihat PandoraFishing.fishPrice
+const FISH_PRICE_BASE = { Umum: 6, Sedang: 14, Jarang: 32, Langka: 75, Epik: 180, Legendaris: 480 };
 const FISH_SPECIES_INFO = {
     Wader: { name: 'Ikan Wader', a: 0.0105, b: 3.0, power: 0.35, rarity: 'Umum', size: [0.1, 0.17], color: 0x8a948a },
     Trout: { name: 'Ikan Trout', a: 0.0105, b: 3.0, power: 0.85, rarity: 'Jarang', size: [0.28, 0.55], color: 0x6d7457 },
@@ -108,8 +110,8 @@ function fishLerpPose(a, b, t, out) {
 const PandoraFishing = {
     state: 'none',
     stateT: 0,
-    rodId: 'karbon',
-    tackleId: 'pelet',   // selalu mengikuti umpan bawaan joran (FISHING_ROD_TYPES[rodId].tackle)
+    rodId: 'bambu',      // awal game hanya punya joran bambu; joran lain dibeli di Toko (tab tas)
+    tackleId: 'cacing',   // selalu mengikuti umpan bawaan joran (FISHING_ROD_TYPES[rodId].tackle)
     rod: null,
     bobber: null,
     hook: null,
@@ -168,7 +170,7 @@ const PandoraFishing = {
     virtualAt: 0,
     overload: 0,
     snapped: false,
-    creel: { count: 0, best: {}, items: [], seen: {} },
+    creel: { count: 0, best: {}, items: [], seen: {}, coins: 0, rods: ['bambu'], show: null },
     hud: null,
     hintKey: '',
 
@@ -177,6 +179,11 @@ const PandoraFishing = {
     get busy() { return !['none', 'held', 'equip', 'unequip'].includes(this.state); },
 
     equip(rodId) {
+        if (rodId && FISHING_ROD_TYPES[rodId] && !this.ownsRod(rodId)) {
+            this.toast('Joran belum dimiliki', 'Beli ' + FISHING_ROD_TYPES[rodId].name + ' di Toko · tas [I]', 'warn');
+            return;
+        }
+        if (!this.ownsRod(this.rodId)) this.rodId = 'bambu';
         if (rodId && FISHING_ROD_TYPES[rodId]) {
             if (this.rodId !== rodId) {
                 this.rodId = rodId;
@@ -522,7 +529,7 @@ const PandoraFishing = {
         if (this.bagWarnAt && now - this.bagWarnAt < 900) return; // tombol ditahan / ditekan beruntun: sekali saja
         this.bagWarnAt = now;
         const cap = typeof FISH_BAG_CAPACITY !== 'undefined' ? FISH_BAG_CAPACITY : 30;
-        this.toast('Tas ikan penuh', cap + '/' + cap + ' ikan · buang beberapa ikan di tas [I] dulu', 'warn');
+        this.toast('Tas ikan penuh', cap + '/' + cap + ' ikan · jual atau lepas ikan di tas [I] dulu', 'warn');
         const hud = this.buildHud();
         hud.creel.classList.remove('bump');
         void hud.creel.offsetWidth;
@@ -1130,6 +1137,21 @@ const PandoraFishing = {
         this.fish = null;
         this.pinned[FISH_HOOK] = 0;
         this.setState('held');
+    },
+
+    // Burung menukik ke air di dekat pelampung: ikan yang sedang mendekat / mematuk umpan kabur
+    birdStartle(x, z, r) {
+        if (!this.onWater || this.state !== 'wait') return;
+        if (Math.hypot(this.bob.x - x, this.bob.z - z) > r) return;
+        if (this.nibbleFish) {
+            this.biteWindow = 0;
+            this.releaseNibbleFish(true);
+            this.toast('Burung menyambar!', 'Ikan di umpan kabur ketakutan', 'bad');
+        } else if (this.candidate) {
+            this.toast('Burung menyambar!', 'Ikan yang mendekat berpencar', 'warn');
+        } else return;
+        this.candidate = null;
+        this.nextCheck = 4;
     },
 
     // ---------- Gulung pulang ----------
@@ -2462,7 +2484,7 @@ const PandoraFishing = {
             if (part === '[O]' || part === '[I]') {
                 const k = document.createElement('kbd');
                 if (part === '[O]') { k.className = touch ? 'ft-o' : ''; k.textContent = touch ? '' : 'Q'; }
-                else k.textContent = touch ? 'ikon tas' : 'I';
+                else k.textContent = touch ? 'Tas di roda' : 'I';
                 sub.appendChild(k);
             } else if (part) sub.appendChild(document.createTextNode(part));
         });
@@ -2533,8 +2555,14 @@ const PandoraFishing = {
     // Tiap mulai game (Mulai di menu judul, Play di Studio, atau match online) koleksi & tas dikosongkan:
     // progres memancing tidak dibawa dari sesi sebelumnya
     resetProgress() {
-        this.creel = { count: 0, best: {}, items: [], seen: {} };
+        this.creel = this.normCreel(null);
         this.creelLoaded = true;
+        // joran kembali ke bambu (satu-satunya yang dimiliki di awal)
+        if (this.rodId !== 'bambu') {
+            this.rodId = 'bambu';
+            this.tackleId = FISHING_ROD_TYPES.bambu.tackle;
+            if (this.built) { this.rebuildRod(); this.rebuildHook(); }
+        }
         this.saveCreel();
         if (window.PandoraFishBag && PandoraFishBag.isOpen && PandoraFishBag.close) PandoraFishBag.close();
         if (this.hud) this.updateCreelBadge();
@@ -2547,9 +2575,87 @@ const PandoraFishing = {
             const raw = localStorage.getItem('pandora.fishing.creel');
             if (raw) {
                 const d = JSON.parse(raw);
-                if (d && typeof d.count === 'number') this.creel = { count: d.count, best: d.best || {}, items: Array.isArray(d.items) ? d.items.filter(it => it && FISH_SPECIES_INFO[it.sp]) : [], seen: d.seen || {} };
+                if (d && typeof d.count === 'number') this.creel = this.normCreel(d);
             }
         } catch (e) { /* penyimpanan tidak tersedia */ }
+        if (!this.ownsRod(this.rodId)) {
+            this.rodId = 'bambu';
+            this.tackleId = FISHING_ROD_TYPES.bambu.tackle;
+            if (this.built) { this.rebuildRod(); this.rebuildHook(); }
+        }
+    },
+
+    // data tas lengkap: ikan, rekor, koleksi, koin, joran yang dimiliki, ikan yang dipamerkan
+    normCreel(d) {
+        d = d || {};
+        const items = Array.isArray(d.items) ? d.items.filter(it => it && FISH_SPECIES_INFO[it.sp]) : [];
+        const rods = (Array.isArray(d.rods) ? d.rods : []).filter(id => FISHING_ROD_TYPES[id]);
+        if (!rods.includes('bambu')) rods.unshift('bambu');
+        const show = d.show && items.some(it => it.id === d.show) ? d.show : null;
+        return {
+            count: typeof d.count === 'number' ? d.count : 0, best: d.best || {}, items, seen: d.seen || {},
+            coins: Math.max(0, Math.floor(+d.coins || 0)), rods, show
+        };
+    },
+
+    // ---------- Toko: koin, jual ikan, beli joran ----------
+    ownsRod(id) {
+        if (id === 'bambu') return true;
+        const r = this.creel && this.creel.rods;
+        return !!(r && r.includes(id));
+    },
+
+    // harga jual: dasar menurut kelangkaan, naik menurut berat dibanding ikan terbesar jenisnya
+    fishPrice(it) {
+        const info = FISH_SPECIES_INFO[it && it.sp];
+        if (!info) return 0;
+        const base = FISH_PRICE_BASE[info.rarity] || 5;
+        const kgMax = info.a * Math.pow(info.size[1] * 100, info.b) / 1000;
+        const rel = THREE.MathUtils.clamp(it.kg / Math.max(0.01, kgMax), 0, 1.3);
+        return Math.max(1, Math.round(base * (0.55 + rel * 1.35) + it.kg * 2));
+    },
+
+    sellItem(it) {
+        const items = this.creel.items || [];
+        const idx = items.indexOf(it);
+        if (idx < 0) return 0;
+        const price = this.fishPrice(it);
+        items.splice(idx, 1);
+        if (this.creel.show === it.id) this.creel.show = null;
+        this.creel.coins = (this.creel.coins || 0) + price;
+        this.saveCreel();
+        this.sound('coin', 1);
+        return price;
+    },
+
+    buyRod(id) {
+        const t = FISHING_ROD_TYPES[id];
+        if (!t || this.ownsRod(id)) return false;
+        const price = t.price || 0;
+        if ((this.creel.coins || 0) < price) return false;
+        this.creel.coins -= price;
+        this.creel.rods = (this.creel.rods || ['bambu']).concat(id);
+        this.saveCreel();
+        this.sound('coin', 1);
+        return true;
+    },
+
+    // ---------- Pamer ikan: satu ikan digantung di pinggang kanan ----------
+    shownItem() {
+        const id = this.creel && this.creel.show;
+        if (!id) return null;
+        return (this.creel.items || []).find(it => it.id === id) || null;
+    },
+
+    setShown(id) {
+        this.creel.show = id && (this.creel.items || []).some(it => it.id === id) ? id : null;
+        this.saveCreel();
+    },
+
+    // dikirim ke pemain lain bersama paket state: [jenis, panjang cm]
+    showSnapshot() {
+        const it = this.shownItem();
+        return it ? [it.sp, it.cm] : undefined;
     },
 
     saveCreel() {
@@ -2647,6 +2753,20 @@ const PandoraFishing = {
                 g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.4);
                 o.connect(g); g.connect(ctx.destination);
                 o.start(t0); o.stop(t0 + 0.42);
+            });
+        } else if (kind === 'coin') {
+            // dentingan koin: dua nada logam tinggi
+            [1568, 2093].forEach((hz, i) => {
+                const o = ctx.createOscillator();
+                const g = ctx.createGain();
+                o.type = 'square';
+                o.frequency.value = hz;
+                const t0 = now + i * 0.07;
+                g.gain.setValueAtTime(0.0001, t0);
+                g.gain.exponentialRampToValueAtTime(0.05 * vol, t0 + 0.005);
+                g.gain.exponentialRampToValueAtTime(0.0001, t0 + (i ? 0.32 : 0.09));
+                o.connect(g); g.connect(ctx.destination);
+                o.start(t0); o.stop(t0 + 0.34);
             });
         }
     },

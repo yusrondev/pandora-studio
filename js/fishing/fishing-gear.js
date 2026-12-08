@@ -42,6 +42,7 @@ const FISHING_COLORS = {
 const FISHING_ROD_TYPES = {
     bambu: {
         id: 'bambu',
+        price: 0,           // joran awal
         name: 'Joran Bambu',
         short: 'Bambu',
         desc: 'Bambu berpernis, lentur sekali: hentakan ikan teredam. Lemparan pendek, umpan cacing untuk ikan kecil yang rajin menyambar.',
@@ -57,6 +58,7 @@ const FISHING_ROD_TYPES = {
     },
     karbon: {
         id: 'karbon',
+        price: 180,
         name: 'Joran Karbon',
         short: 'Karbon',
         desc: 'Karbon hijau zaitun yang seimbang di semua hal. Umpan pelet disukai mas, koi, dan nila.',
@@ -72,6 +74,7 @@ const FISHING_ROD_TYPES = {
     },
     fiber: {
         id: 'fiber',
+        price: 900,
         name: 'Joran Fiber Merah',
         short: 'Fiber',
         desc: 'Fiber tebal merah bata dengan reel besi. Senar paling kuat untuk lele & ikan besar berumpan udang, tapi kaku dan gulungannya berat.',
@@ -87,6 +90,7 @@ const FISHING_ROD_TYPES = {
     },
     ultralight: {
         id: 'ultralight',
+        price: 450,
         name: 'Joran Ultralight',
         short: 'Ultralight',
         desc: 'Ramping biru petang dengan reel cepat. Lemparan terjauh dan gulungan kilat, tapi senar tipis mudah putus saat ikan melawan.',

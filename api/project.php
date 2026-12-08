@@ -29,7 +29,11 @@ if ($method === 'POST') {
         'stageOrder' => array_values(array_map('strval', (array) ($payload['stageOrder'] ?? []))),
         // stage yang muncul sebagai pilihan map di game (menu Mulai & lobby online), walau tanpa portal
         'playableStages' => array_values(array_unique(array_map('strval', (array) ($payload['playableStages'] ?? [])))),
-        'allowedDomains' => trim((string) ($payload['allowedDomains'] ?? ''))
+        'allowedDomains' => trim((string) ($payload['allowedDomains'] ?? '')),
+        // background layar judul build (diunggah lewat api/title-background.php)
+        'titleBackground' => preg_match('#^assets/ui/title-background\.(jpg|png|webp)$#', (string) ($payload['titleBackground'] ?? '')) ? (string) $payload['titleBackground'] : '',
+        'titleBackgroundDim' => max(0, min(90, (int) ($payload['titleBackgroundDim'] ?? 45))),
+        'titleBackgroundPos' => in_array($payload['titleBackgroundPos'] ?? '', ['center', 'left', 'right', 'top', 'bottom'], true) ? $payload['titleBackgroundPos'] : 'center'
     ];
     $saved = file_put_contents($projectFile, json_encode($project, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
     echo json_encode(['success' => $saved !== false, 'project' => $project], JSON_UNESCAPED_UNICODE);

@@ -983,6 +983,10 @@ body.resizing-cinematic-bottom .cinematic-bottom-panel {
     grid-template-columns: repeat(2, 1fr);
 }
 
+.spawner-card-grid.waterplant-grid {
+    grid-template-columns: repeat(3, 1fr);
+}
+
 .spawner-card-grid.fox-grid {
     grid-template-columns: repeat(3, 1fr);
 }

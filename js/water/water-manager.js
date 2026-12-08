@@ -130,7 +130,10 @@ function renderWaterDepthPass(renderer, scene, camera) {
         (typeof grassChunksGroup !== 'undefined') ? grassChunksGroup : null,
         // Daun jauh dari permukaan air, dan tanpa alpha test bentuknya hanya kotak
         (typeof treeLeafGroup !== 'undefined') ? treeLeafGroup : null,
-        (typeof fallingLeavesMesh !== 'undefined') ? fallingLeavesMesh : null
+        (typeof fallingLeavesMesh !== 'undefined') ? fallingLeavesMesh : null,
+        // Teratai & lemna mengapung di permukaan: tanpa ini tepi tiap daun dianggap garis pantai (buih)
+        window.PandoraWaterPlants ? PandoraWaterPlants.group : null,
+        window.PandoraBirds ? PandoraBirds.group : null
     ].filter(Boolean);
     const wasVisible = hidden.map(obj => obj.visible);
     hidden.forEach(obj => { obj.visible = false; });

@@ -90,6 +90,13 @@ const valButterflyRadius = document.getElementById('val-butterfly-radius');
 const valButterflyDensity = document.getElementById('val-butterfly-density');
 const btnClearAllButterflies = document.getElementById('btn-clear-all-butterflies');
 
+// Water Plant Brush Controls (teratai & lemna mengapung)
+const selectWaterPlantBrush = document.getElementById('select-waterplant-brush');
+const sliderWaterPlantRadius = document.getElementById('slider-waterplant-radius');
+const sliderWaterPlantDensity = document.getElementById('slider-waterplant-density');
+const sliderWaterPlantFlower = document.getElementById('slider-waterplant-flower');
+const btnClearAllWaterPlants = document.getElementById('btn-clear-all-waterplants');
+
 // Water Brush Controls
 const selectWaterBrush = document.getElementById('select-water-brush');
 const sliderWaterRadius = document.getElementById('slider-water-radius');
@@ -409,6 +416,20 @@ if (btnClearAllBushes) {
         if (typeof clearAllBushes === 'function') {
             clearAllBushes();
         }
+    });
+}
+
+// Water plant brush slider listeners
+[[sliderWaterPlantRadius, 'val-waterplant-radius', v => parseFloat(v).toFixed(1)],
+ [sliderWaterPlantDensity, 'val-waterplant-density', v => v],
+ [sliderWaterPlantFlower, 'val-waterplant-flower', v => v + '%']].forEach(([slider, valId, fmt]) => {
+    const val = document.getElementById(valId);
+    if (slider && val) slider.addEventListener('input', () => { val.innerText = fmt(slider.value); });
+});
+if (btnClearAllWaterPlants) {
+    btnClearAllWaterPlants.addEventListener('click', () => {
+        if (typeof saveState === 'function') saveState();
+        if (typeof clearAllWaterPlants === 'function') clearAllWaterPlants();
     });
 }
 

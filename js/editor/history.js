@@ -101,6 +101,7 @@ function captureStateSnapshot() {
             variantIndex: f.userData ? f.userData.variantIndex : 0
         })) : [],
         bushes: (typeof exportBushesData === 'function') ? exportBushesData() : [],
+        waterPlants: window.PandoraWaterPlants ? PandoraWaterPlants.serialize() : null,
         butterflies: (typeof butterfliesList !== 'undefined') ? butterfliesList.map(b => ({
             centerX: b.centerX,
             centerZ: b.centerZ,
@@ -312,6 +313,9 @@ function applyState(state) {
         clearAllBushes();
         state.bushes.forEach(bData => recreateBush(bData));
     }
+
+    // 3d2. Restore Tanaman Air (teratai & lemna)
+    if (Array.isArray(state.waterPlants) && window.PandoraWaterPlants) PandoraWaterPlants.load(state.waterPlants);
 
     // 3e. Restore Kupu-kupu (Butterflies)
     if (state.butterflies && typeof butterfliesList !== 'undefined' && typeof recreateButterfly === 'function') {

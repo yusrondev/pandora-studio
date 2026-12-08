@@ -5130,6 +5130,41 @@ float wetK(){ float sub = smoothstep(uWetW + .05, uWetW - .01, vWetY); // terend
     TP.placeGrass = placeGrass; TP.rebuildAllPlants = rebuildAllPlants;
     TP.paintAt = paintAt; TP.sculptAt = sculptAt; TP.foliageAt = foliageAt; TP.tireAt = tireAt;
     TP.W = W; TP.FL = FL; TP.OM = OM; TP.RM = RM;
+    // Pohon untuk burung (js/birds): posisi, tinggi tanah, tinggi puncak tajuk & jari-jari tajuk (dari bounding box geometri)
+    const _treeBox = {};
+    TP.treeSpots = function (out) {
+        out = out || []; out.length = 0;
+        for (const k of TREE_K) {
+            if (!FL[k].length) continue;
+            const P = PLANTS[k], ms = fMeshes[k];
+            for (const it of FL[k]) {
+                const v = (it.v || 0) % P.variants, key = k + ':' + v;
+                let bb = _treeBox[key];
+                if (!bb && ms && ms[v]) { const g = (ms[v].userData.full || ms[v]).geometry; if (!g.boundingBox) g.computeBoundingBox(); bb = _treeBox[key] = g.boundingBox; }
+                const sy = Math.min(1.1, Math.max(0.95, it.sy));
+                const top = bb ? bb.max.y * it.s * sy : 7 * it.s, rad = bb ? Math.max(bb.max.x, -bb.min.x, bb.max.z, -bb.min.z) * it.s : 2.5 * it.s;
+                out.push({ x: it.x, z: it.z, y: heightAt(it.x, it.z), h: top, r: rad, kind: P.id });
+            }
+        }
+        return out;
+    };
+    TP.treeCount = () => TREE_K.reduce((n, k) => n + FL[k].length, 0);
+    // Semak & tanaman rendah rimbun di sekitar (cx, cz) untuk burung yang turun mencari makan (js/birds)
+    const BUSH_IDS = { bush: 1.1, fern: 0.8, broadleaf: 0.6, reed: 1.3 };
+    TP.bushSpots = function (cx, cz, R, out, max) {
+        out = out || []; out.length = 0; max = max || 80;
+        PLANTS.forEach((P, k) => {
+            const hh = BUSH_IDS[P.id]; if (!hh) return;
+            const L = FL[k], step = Math.max(1, Math.floor(L.length / 600)); // peta besar: cukup sampel merata
+            for (let i = (Math.random() * step) | 0; i < L.length && out.length < max * 4; i += step) {
+                const it = L[i]; if (Math.hypot(it.x - cx, it.z - cz) > R) continue;
+                out.push({ x: it.x, z: it.z, y: heightAt(it.x, it.z), h: hh * it.s * it.sy, r: 0.5 * it.s, kind: P.id });
+            }
+        });
+        for (let i = out.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); const t = out[i]; out[i] = out[j]; out[j] = t; }
+        if (out.length > max) out.length = max;
+        return out;
+    };
     /* ---------- impor tekstur PBR asli ---------- */
     function kindOf(name) {
         const n = name.toLowerCase();

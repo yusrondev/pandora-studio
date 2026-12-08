@@ -4,7 +4,7 @@
    Setiap stage adalah satu file di maps/; urutannya ada di config/project.json
    ========================================================= */
 const ProjectPanel = {
-    project: { name: 'Pandora Game', startStageId: '', stageOrder: [], playableStages: [], allowedDomains: '' },
+    project: { name: 'Pandora Game', startStageId: '', stageOrder: [], playableStages: [], allowedDomains: '', titleBackground: '', titleBackgroundDim: 45, titleBackgroundPos: 'center' },
     stages: [],
 
     async init() {
@@ -15,7 +15,9 @@ const ProjectPanel = {
         this.nameEl.addEventListener('change', () => {
             this.project.name = this.nameEl.value.trim() || 'Pandora Game';
             this.saveProject();
+            this.renderTitleBackground();
         });
+        this.initTitleBackground();
         this.domainsEl = document.getElementById('project-allowed-domains');
         this.domainsEl.addEventListener('change', () => {
             this.project.allowedDomains = this.domainsEl.value.trim();
@@ -48,6 +50,103 @@ const ProjectPanel = {
         }
         this.nameEl.value = this.project.name;
         this.domainsEl.value = this.project.allowedDomains || '';
+        this.renderTitleBackground();
+    },
+
+    // ---------- Background layar judul (build) ----------
+    initTitleBackground() {
+        const fileEl = document.getElementById('input-title-bg');
+        if (!fileEl) return;
+        this.titleBgStatus = document.getElementById('title-bg-status');
+        document.getElementById('btn-title-bg-import').addEventListener('click', () => fileEl.click());
+        fileEl.addEventListener('change', () => {
+            const file = fileEl.files && fileEl.files[0];
+            fileEl.value = '';
+            if (file) this.importTitleBackground(file);
+        });
+        document.getElementById('btn-title-bg-remove').addEventListener('click', async () => {
+            if (!this.project.titleBackground) return;
+            try { await fetch('api/title-background.php', { method: 'DELETE' }); } catch (err) { /* file tetap tidak dipakai */ }
+            this.project.titleBackground = '';
+            this.saveProject();
+            this.renderTitleBackground();
+            this.setTitleBgStatus('Background dihapus: layar judul memakai gradasi bawaan.');
+        });
+        const pos = document.getElementById('select-title-bg-pos');
+        pos.addEventListener('change', () => {
+            this.project.titleBackgroundPos = pos.value;
+            this.saveProject();
+            this.renderTitleBackground();
+        });
+        const dim = document.getElementById('slider-title-bg-dim');
+        dim.addEventListener('input', () => {
+            this.project.titleBackgroundDim = parseInt(dim.value, 10) || 0;
+            this.renderTitleBackground();
+        });
+        dim.addEventListener('change', () => this.saveProject());
+    },
+
+    setTitleBgStatus(text, kind) {
+        if (!this.titleBgStatus) return;
+        this.titleBgStatus.textContent = text || '';
+        this.titleBgStatus.className = 'generate-status' + (kind ? ' ' + kind : '');
+    },
+
+    // Diperkecil di browser (maks 1920x1080, JPEG) supaya build tetap ringan; PNG transparan diberi latar hitam
+    async importTitleBackground(file) {
+        if (!/^image\/(jpeg|png|webp)$/.test(file.type)) { this.setTitleBgStatus('Pilih gambar JPG, PNG, atau WEBP.', 'error'); return; }
+        this.setTitleBgStatus('Memproses gambar...');
+        try {
+            const url = URL.createObjectURL(file);
+            const img = await new Promise((resolve, reject) => {
+                const im = new Image();
+                im.onload = () => resolve(im);
+                im.onerror = () => reject(new Error('Gambar tidak bisa dibaca'));
+                im.src = url;
+            });
+            URL.revokeObjectURL(url);
+            const k = Math.min(1, 1920 / img.naturalWidth, 1080 / img.naturalHeight);
+            const W = Math.max(1, Math.round(img.naturalWidth * k)), H = Math.max(1, Math.round(img.naturalHeight * k));
+            const c = document.createElement('canvas');
+            c.width = W; c.height = H;
+            const g = c.getContext('2d');
+            g.fillStyle = '#000';
+            g.fillRect(0, 0, W, H);
+            g.imageSmoothingQuality = 'high';
+            g.drawImage(img, 0, 0, W, H);
+            const data = c.toDataURL('image/jpeg', 0.86);
+            const res = await fetch('api/title-background.php', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ image: data })
+            });
+            const json = await res.json();
+            if (!json.success) throw new Error(json.error || 'Gagal mengunggah');
+            this.project.titleBackground = json.path;
+            this.titleBgVersion = Date.now();
+            await this.saveProject();
+            this.renderTitleBackground();
+            this.setTitleBgStatus(`Background terpasang (${json.width}x${json.height}, ${Math.round(json.bytes / 1024)} KB). Berlaku pada Generate Game / APK berikutnya.`, 'ok');
+        } catch (err) {
+            this.setTitleBgStatus('Gagal: ' + err.message, 'error');
+        }
+    },
+
+    renderTitleBackground() {
+        const box = document.getElementById('title-bg-preview');
+        if (!box) return;
+        const p = this.project, has = !!p.titleBackground;
+        const dim = Math.max(0, Math.min(90, p.titleBackgroundDim === undefined ? 45 : p.titleBackgroundDim)) / 100;
+        const pos = p.titleBackgroundPos || 'center';
+        box.style.backgroundImage = has ? `url("${p.titleBackground}?v=${this.titleBgVersion || 1}")` : '';
+        box.style.backgroundPosition = pos;
+        box.querySelector('.title-bg-preview-shade').style.background = has ? PandoraTitleBackdrop.shade(dim) : '';
+        document.getElementById('title-bg-preview-empty').hidden = has;
+        document.getElementById('title-bg-preview-name').textContent = p.name || 'Pandora Game';
+        document.getElementById('select-title-bg-pos').value = pos;
+        document.getElementById('slider-title-bg-dim').value = Math.round(dim * 100);
+        document.getElementById('val-title-bg-dim').textContent = Math.round(dim * 100) + '%';
+        document.getElementById('btn-title-bg-remove').disabled = !has;
     },
 
     async saveProject() {
@@ -184,7 +283,7 @@ const ProjectPanel = {
             name,
             environment: { canvasSize: 80, planeColor: '#cbb6b8', showGrid: true, skyPreset: 'day', sunAzimuth: 300, sunElevation: 45, windSpeed: 1.0, leafFall: 1.0 },
             terrain: { heights: null, colors: null },
-            trees: [], rocks: [], flowers: [], ferns: [], bushes: [], butterflies: [], foxes: [], itemBoxes: [],
+            trees: [], rocks: [], flowers: [], ferns: [], bushes: [], butterflies: [], waterPlants: [], foxes: [], itemBoxes: [],
             portals: [],
             playerSpawn: { x: 0, z: 0, rotY: 0 },
             importedObjects: [],

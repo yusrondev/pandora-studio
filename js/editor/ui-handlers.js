@@ -266,6 +266,10 @@ function updateActiveModeHUD() {
         const text = selectButterflyBrush.options[selectButterflyBrush.selectedIndex] ? selectButterflyBrush.options[selectButterflyBrush.selectedIndex].text : selectButterflyBrush.value;
         modeLabel = `Kuas Kupu-kupu: ${text}`;
         modeIcon = '🦋';
+    } else if (typeof selectWaterPlantBrush !== 'undefined' && selectWaterPlantBrush && selectWaterPlantBrush.value !== 'none') {
+        const text = selectWaterPlantBrush.options[selectWaterPlantBrush.selectedIndex] ? selectWaterPlantBrush.options[selectWaterPlantBrush.selectedIndex].text : selectWaterPlantBrush.value;
+        modeLabel = `Kuas Tanaman Air: ${text}`;
+        modeIcon = '🪷';
     } else if (typeof selectWaterBrush !== 'undefined' && selectWaterBrush && selectWaterBrush.value !== 'none') {
         const text = selectWaterBrush.options[selectWaterBrush.selectedIndex] ? selectWaterBrush.options[selectWaterBrush.selectedIndex].text : selectWaterBrush.value;
         modeLabel = `Kuas Air: ${text}`;
@@ -312,6 +316,8 @@ function updateActiveModeHUD() {
                 actionHint = `Klik Kiri: Tanam Pakis &bull; Klik Kanan: Hapus &bull; Scroll: Zoom &bull; <span class="esc-kbd">Esc</span> selesai`;
             } else if (typeof selectButterflyBrush !== 'undefined' && selectButterflyBrush && selectButterflyBrush.value !== 'none') {
                 actionHint = `Klik Kiri: Gambar Area Berputar &bull; Klik Kanan: Hapus &bull; Scroll: Zoom &bull; <span class="esc-kbd">Esc</span> selesai`;
+            } else if (typeof selectWaterPlantBrush !== 'undefined' && selectWaterPlantBrush && selectWaterPlantBrush.value !== 'none') {
+                actionHint = `Klik Kiri: Tanam di Permukaan Air &bull; Klik Kanan: Hapus &bull; Scroll: Zoom &bull; <span class="esc-kbd">Esc</span> selesai`;
             } else if (typeof selectWaterBrush !== 'undefined' && selectWaterBrush && selectWaterBrush.value !== 'none') {
                 actionHint = `Klik Kiri: Lukis Air &bull; Klik Kanan: Keringkan &bull; Scroll: Zoom &bull; <span class="esc-kbd">Esc</span> selesai`;
             } else if (typeof selectFogBrush !== 'undefined' && selectFogBrush && selectFogBrush.value !== 'none') {
@@ -392,6 +398,13 @@ function updateActiveModeHUD() {
             c.classList.toggle('active', c.getAttribute('data-value') === val);
         });
     }
+    const waterPlantGrid = document.getElementById('waterplant-picker-grid');
+    if (waterPlantGrid && typeof selectWaterPlantBrush !== 'undefined' && selectWaterPlantBrush) {
+        const val = selectWaterPlantBrush.value;
+        waterPlantGrid.querySelectorAll('.spawner-card').forEach(c => {
+            c.classList.toggle('active', c.getAttribute('data-value') === val);
+        });
+    }
     const fogGrid = document.getElementById('fog-picker-grid');
     if (fogGrid && typeof selectFogBrush !== 'undefined' && selectFogBrush) {
         const val = selectFogBrush.value;
@@ -422,6 +435,7 @@ function cancelAllSelections() {
     if (typeof selectFernBrush !== 'undefined' && selectFernBrush) selectFernBrush.value = 'none';
     if (typeof selectBushBrush !== 'undefined' && selectBushBrush) selectBushBrush.value = 'none';
     if (typeof selectButterflyBrush !== 'undefined' && selectButterflyBrush) selectButterflyBrush.value = 'none';
+    if (typeof selectWaterPlantBrush !== 'undefined' && selectWaterPlantBrush) selectWaterPlantBrush.value = 'none';
     if (typeof selectWaterBrush !== 'undefined' && selectWaterBrush) selectWaterBrush.value = 'none';
     if (typeof selectFogBrush !== 'undefined' && selectFogBrush) selectFogBrush.value = 'none';
     if (selectTerrainMode) {
@@ -613,6 +627,7 @@ setupSpawnerCardGrid('fern-picker-grid', 'select-fern-brush');
 setupSpawnerCardGrid('bush-picker-grid', 'select-bush-brush');
 setupSpawnerCardGrid('butterfly-picker-grid', 'select-butterfly-brush');
 setupSpawnerCardGrid('fog-picker-grid', 'select-fog-brush');
+setupSpawnerCardGrid('waterplant-picker-grid', 'select-waterplant-brush');
 setupSpawnerCardGrid('road-picker-grid', 'select-road-brush');
 
 // Tab switcher between Rumput, Jalan, Air, Bebatuan, Bunga, Pakis, Semak, Kupu-kupu, dan Kabut in Brush accordion
@@ -636,6 +651,8 @@ const subpanelBrushFlower = document.getElementById('subpanel-brush-flower');
 const subpanelBrushFern = document.getElementById('subpanel-brush-fern');
 const subpanelBrushBush = document.getElementById('subpanel-brush-bush');
 const subpanelBrushButterfly = document.getElementById('subpanel-brush-butterfly');
+const tabBrushWaterPlant = document.getElementById('btn-tab-brush-waterplant');
+const subpanelBrushWaterPlant = document.getElementById('subpanel-brush-waterplant');
 const subpanelBrushFog = document.getElementById('subpanel-brush-fog');
 
 const allBrushTabs = [
@@ -648,6 +665,7 @@ const allBrushTabs = [
     { btn: tabBrushFern, panel: subpanelBrushFern },
     { btn: tabBrushBush, panel: subpanelBrushBush },
     { btn: tabBrushButterfly, panel: subpanelBrushButterfly },
+    { btn: tabBrushWaterPlant, panel: subpanelBrushWaterPlant },
     { btn: tabBrushFog, panel: subpanelBrushFog }
 ];
 
@@ -688,6 +706,10 @@ function unsetOtherTools(activeToolName) {
     if (activeToolName !== 'butterfly' && typeof selectButterflyBrush !== 'undefined' && selectButterflyBrush && selectButterflyBrush.value !== 'none') {
         selectButterflyBrush.value = 'none';
         selectButterflyBrush.dispatchEvent(new Event('change'));
+    }
+    if (activeToolName !== 'waterplant' && typeof selectWaterPlantBrush !== 'undefined' && selectWaterPlantBrush && selectWaterPlantBrush.value !== 'none') {
+        selectWaterPlantBrush.value = 'none';
+        selectWaterPlantBrush.dispatchEvent(new Event('change'));
     }
     if (activeToolName !== 'tree' && typeof selectTreeMode !== 'undefined' && selectTreeMode && selectTreeMode.value !== 'none') {
         selectTreeMode.value = 'none';
@@ -802,6 +824,16 @@ if (typeof selectBushBrush !== 'undefined' && selectBushBrush) {
 if (typeof selectButterflyBrush !== 'undefined' && selectButterflyBrush) {
     selectButterflyBrush.addEventListener('change', () => {
         if (selectButterflyBrush.value !== 'none') unsetOtherTools('butterfly');
+        else {
+            if (typeof updateToolControlsState === 'function') updateToolControlsState();
+            if (typeof updateActiveModeHUD === 'function') updateActiveModeHUD();
+        }
+    });
+}
+
+if (typeof selectWaterPlantBrush !== 'undefined' && selectWaterPlantBrush) {
+    selectWaterPlantBrush.addEventListener('change', () => {
+        if (selectWaterPlantBrush.value !== 'none') unsetOtherTools('waterplant');
         else {
             if (typeof updateToolControlsState === 'function') updateToolControlsState();
             if (typeof updateActiveModeHUD === 'function') updateActiveModeHUD();

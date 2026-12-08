@@ -693,27 +693,34 @@ body.play-mode-active .item-slot-hud.visible {
 }
 #player-mana-orbs span.full i { opacity: 1; }
 
-#btn-ultimate {
+/* tombol HUD layar sentuh di kiri atas: perkakas (roda L1) lalu Tas di kanannya */
+#btn-ultimate, #btn-hud-bag {
     position: fixed;
     top: max(10px, env(safe-area-inset-top));
     left: max(12px, env(safe-area-inset-left));
     z-index: 9999;
     display: none;
     width: 46px;
-    height: 34px;
+    height: 38px;
     padding: 0;
+    align-items: center;
+    justify-content: center;
     background: rgba(255, 255, 255, 0.06);
     border: 1.5px solid rgba(255, 255, 255, 0.5);
     border-radius: 9px 9px 14px 14px;
     color: #fff;
-    font: 700 13px/1 'Inter', 'Segoe UI', sans-serif;
-    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7);
     -webkit-tap-highlight-color: transparent;
+    filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.6));
 }
-body.play-mode-active:not(.cinematic-playing):not(.boss-kill-cam) #btn-ultimate { display: block; }
-/* desktop (mouse + keyboard): roda dibuka dengan E, tombol L1 hanya untuk layar sentuh */
+#btn-hud-bag { left: calc(max(12px, env(safe-area-inset-left)) + 54px); }
+#btn-ultimate svg, #btn-hud-bag svg { width: 22px; height: 22px; pointer-events: none; }
+#btn-ultimate:active, #btn-hud-bag:active { transform: scale(0.92); background: rgba(255, 255, 255, 0.16); }
+body.fish-bag-open #btn-hud-bag { border-color: var(--fish-amber, #ffb561); color: var(--fish-amber, #ffb561); }
+body.play-mode-active:not(.cinematic-playing):not(.boss-kill-cam) #btn-ultimate,
+body.play-mode-active:not(.cinematic-playing):not(.boss-kill-cam) #btn-hud-bag { display: flex; }
+/* desktop (mouse + keyboard): roda dibuka dengan E dan tas dengan I, tombol ini hanya untuk layar sentuh */
 @media (hover: hover) and (pointer: fine) {
-    body.play-mode-active #btn-ultimate { display: none !important; }
+    body.play-mode-active #btn-ultimate, body.play-mode-active #btn-hud-bag { display: none !important; }
     .mp-party { top: max(14px, env(safe-area-inset-top)); }
 }
 

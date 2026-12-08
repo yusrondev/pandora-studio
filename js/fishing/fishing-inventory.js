@@ -217,6 +217,8 @@ const PandoraFishBag = {
     close() {
         if (!this.isOpen) return;
         this.isOpen = false;
+        // ditutup saat jari menyentuh: klik susulan dari jari yang sama tidak boleh mengenai tombol di bawahnya (jeda)
+        window.PandoraOverlayClosedAt = performance.now();
         this.el.classList.remove('open');
         document.body.classList.remove('fish-bag-open');
         window.PandoraUltimateCasting = false;

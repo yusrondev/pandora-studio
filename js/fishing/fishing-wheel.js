@@ -131,8 +131,7 @@ const PandoraGearWheel = {
         { id: 'bambu', kind: 'rod', label: 'Bambu' },
         { id: 'karbon', kind: 'rod', label: 'Karbon' },
         { id: 'fiber', kind: 'rod', label: 'Fiber' },
-        { id: 'ultralight', kind: 'rod', label: 'Ultralight' },
-        { id: 'bag', kind: 'bag', label: 'Tas', title: 'Tas Ikan', desc: 'Lihat ikan hasil tangkapan, rekor, dan koleksi jenis ikan.' }
+        { id: 'ultralight', kind: 'rod', label: 'Ultralight' }
     ],
 
     // ---------- Bangun ----------
@@ -154,7 +153,6 @@ const PandoraGearWheel = {
             const [r0x, r0y] = toXY(RR, a0), [r1x, r1y] = toXY(RR, a1);
             const rim = `M${x0.toFixed(1)} ${y0.toFixed(1)}A${R1} ${R1} 0 0 1 ${x1.toFixed(1)} ${y1.toFixed(1)}L${r1x.toFixed(1)} ${r1y.toFixed(1)}A${RR} ${RR} 0 0 0 ${r0x.toFixed(1)} ${r0y.toFixed(1)}Z`;
             const [ix, iy] = toXY((R0 + R1) / 2 + 4, mid);
-            const [ex, ey] = toXY(R0 + 12, mid);
             // joran: gambar model 3D (zoom ke gagang & reel); ikon garis hanya cadangan bila render gagal
             const rodImg = slot.kind === 'rod' ? PandoraRodThumbs.get(slot.id) : null;
             const ico = rodImg
@@ -165,7 +163,6 @@ const PandoraGearWheel = {
                 <path class="gw-rim" d="${rim}" />
                 ${ico}
                 <text class="gw-lab" x="${ix.toFixed(1)}" y="${(iy + 28).toFixed(1)}">${slot.label}</text>
-                <path class="gw-eq" d="M${ex.toFixed(1)} ${(ey - 5).toFixed(1)}l5 5-5 5-5-5z" />
             </g>`;
         });
         const el = document.createElement('div');
@@ -193,7 +190,7 @@ const PandoraGearWheel = {
             </div>
             <div class="gw-detail">
                 <div class="gw-dpic"><img alt=""></div>
-                <div class="gw-dhead"><span class="gw-dname"></span><span class="gw-dtag"></span></div>
+                <div class="gw-dhead"><span class="gw-dname"></span></div>
                 <div class="gw-desc"></div>
                 <div class="gw-stats"></div>
             </div>
@@ -204,7 +201,7 @@ const PandoraGearWheel = {
         this.svg = el.querySelector('.gw-svg');
         this.wedgeEls = Array.from(el.querySelectorAll('.gw-wedge'));
         const q = (s) => el.querySelector(s);
-        this.ui = { kicker: q('.gw-kicker'), name: q('.gw-name'), desc: q('.gw-desc'), stats: q('.gw-stats'), use: q('.gw-use'), help: q('.gw-help'), dname: q('.gw-dname'), dtag: q('.gw-dtag'), dpic: q('.gw-dpic'), dimg: q('.gw-dpic img') };
+        this.ui = { kicker: q('.gw-kicker'), name: q('.gw-name'), desc: q('.gw-desc'), stats: q('.gw-stats'), use: q('.gw-use'), help: q('.gw-help'), dname: q('.gw-dname'), dpic: q('.gw-dpic'), dimg: q('.gw-dpic img') };
         this.bindEvents();
         this.resize();
         window.addEventListener('resize', () => this.resize());
@@ -308,7 +305,7 @@ const PandoraGearWheel = {
         this.el.classList.add('open');
         const touch = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
         this.ui.help.innerHTML = touch
-            ? '<span>Ketuk untuk melihat</span><span>Ketuk lagi untuk memakai</span><span>Ketuk luar untuk batal</span>'
+            ? '<span>Geser + lepas untuk ganti</span><span>Ketuk 2x untuk memakai</span><span>Ketuk luar untuk batal</span>'
             : '<span><kbd>←</kbd><kbd>→</kbd> Pilih</span><span><kbd>Klik</kbd> Pakai</span><span><kbd>I</kbd> Tas</span><span><kbd>Esc</kbd> Batal</span>';
         this.render();
         if (navigator.vibrate) navigator.vibrate(10);
@@ -318,7 +315,8 @@ const PandoraGearWheel = {
         if (!this.isOpen) return;
         this.isOpen = false;
         this.keyHeld = false;
-        this.el.classList.remove('open');
+        window.PandoraOverlayClosedAt = performance.now();
+        this.el.classList.remove('open', 'gw-quick');
         document.body.classList.remove('gear-wheel-open');
         window.PandoraUltimateCasting = false;
         // waktu kembali normal secara halus
@@ -387,7 +385,6 @@ const PandoraGearWheel = {
         const slot = this.slots[this.hover];
         const ui = this.ui;
         let title = slot.title || slot.label, kicker = '', desc = slot.desc || '', stats = null;
-        const on = this.isEquipped(slot);
         if (slot.kind === 'rod') {
             const t = FISHING_ROD_TYPES[slot.id];
             title = t.name;
@@ -395,14 +392,14 @@ const PandoraGearWheel = {
             stats = fishingRodStats(t);
             const bait = FISHING_TACKLE_TYPES[t.tackle];
             const owned = !window.PandoraFishing || PandoraFishing.ownsRod(slot.id);
-            kicker = owned ? (on ? 'Dipegang · ' : '') + 'Umpan ' + (bait ? bait.short.toLowerCase() : '-')
+            kicker = owned ? 'Umpan ' + (bait ? bait.short.toLowerCase() : '-')
                 : 'Terkunci · ' + (t.price || 0) + ' koin';
             if (!owned) desc = t.desc + ' Beli di Toko (tas) dengan koin hasil menjual ikan.';
         } else if (slot.kind === 'bag') {
             const n = window.PandoraFishing ? (PandoraFishing.creel.items || []).length : 0;
             kicker = n + ' / ' + FISH_BAG_CAPACITY + ' ekor';
         } else {
-            kicker = on ? 'Sedang dipakai' : 'Simpan joran';
+            kicker = 'Simpan joran';
         }
         // pratinjau joran 3D di panel keterangan
         const rodPic = slot.kind === 'rod' ? PandoraRodThumbs.get(slot.id) : null;
@@ -412,7 +409,6 @@ const PandoraGearWheel = {
         ui.kicker.textContent = kicker;
         ui.name.textContent = slot.label;
         ui.dname.textContent = title;
-        ui.dtag.textContent = on ? 'Dipakai' : '';
         ui.desc.textContent = desc;
         ui.stats.innerHTML = '';
         if (stats) {
@@ -475,6 +471,103 @@ const PandoraGearWheel = {
         if (this.isOpen && this.movedByPointer && performance.now() - this.openedAt > 260) this.confirm();
     }
 };
+
+// ---------- Mobile: tahan tengah layar = roda cepat ----------
+// Tahan jari di tengah layar -> roda terbuka, geser ke irisan, lepas = langsung ganti.
+// Lepas tanpa menggeser ke irisan: roda tetap terbuka untuk dipilih dengan ketukan.
+const GEAR_HOLD_MS = 380;      // lama tahan sebelum roda muncul
+const GEAR_HOLD_SLOP = 14;     // jari bergeser lebih jauh dari ini = geser kamera, bukan tahan
+const GEAR_HOLD_ARM = 22;      // jarak geser minimal setelah roda muncul sebelum irisan dipilih
+const PandoraGearHold = {
+    pending: null, // { id, x, y, timer }
+    active: null,  // { id, x, y, armed, picked }
+
+    inCenter(x, y) {
+        const w = window.innerWidth, h = window.innerHeight;
+        return x > w * 0.28 && x < w * 0.72 && y > h * 0.22 && y < h * 0.78;
+    },
+
+    cancelPending() {
+        if (this.pending) clearTimeout(this.pending.timer);
+        this.pending = null;
+    },
+
+    onStart(e) {
+        if (typeof isPlayMode === 'undefined' || !isPlayMode) return;
+        if (PandoraGearWheel.isOpen || this.active) return;
+        // hanya satu jari baru di tengah layar (bukan joystick / tombol HUD)
+        if (this.pending || e.touches.length > 2) { this.cancelPending(); return; }
+        const t = e.changedTouches[0];
+        if (!t || !this.inCenter(t.clientX, t.clientY)) return;
+        if (!e.target || e.target.tagName !== 'CANVAS') return;
+        if (window.activeJoystickTouchId === t.identifier) return;
+        if (document.body.classList.contains('fish-bag-open')) return;
+        const p = { id: t.identifier, x: t.clientX, y: t.clientY };
+        p.timer = setTimeout(() => this.fire(p), GEAR_HOLD_MS);
+        this.pending = p;
+    },
+
+    fire(p) {
+        if (this.pending !== p) return;
+        this.pending = null;
+        PandoraGearWheel.open();
+        if (!PandoraGearWheel.isOpen) return;
+        // jari ini sekarang milik roda: jangan ikut memutar kamera
+        try { activeCameraTouches.delete(p.id); if (activeCameraTouches.size === 0) isInteractingWithCamera = false; } catch (_) {}
+        this.active = { id: p.id, x: p.x, y: p.y, armed: false, picked: false };
+        // roda cepat: hanya lingkaran, tanpa panel keterangan & stats
+        PandoraGearWheel.el.classList.add('gw-holding', 'gw-quick');
+    },
+
+    find(e, id) {
+        for (let i = 0; i < e.changedTouches.length; i++) if (e.changedTouches[i].identifier === id) return e.changedTouches[i];
+        return null;
+    },
+
+    onMove(e) {
+        if (this.pending) {
+            const t = this.find(e, this.pending.id);
+            if (t && Math.hypot(t.clientX - this.pending.x, t.clientY - this.pending.y) > GEAR_HOLD_SLOP) this.cancelPending();
+        }
+        const a = this.active;
+        if (!a) return;
+        const t = this.find(e, a.id);
+        if (!t) return;
+        if (e.cancelable) e.preventDefault();
+        if (!PandoraGearWheel.isOpen) { this.active = null; return; }
+        if (!a.armed && Math.hypot(t.clientX - a.x, t.clientY - a.y) > GEAR_HOLD_ARM) a.armed = true;
+        if (!a.armed) return;
+        const W = PandoraGearWheel;
+        const i = W.slotAt(t.clientX, t.clientY);
+        a.picked = i >= 0;
+        if (i >= 0 && i !== W.hover) {
+            W.hover = i;
+            W.lastPointerType = 'touch';
+            W.render();
+            if (window.PandoraFishing) PandoraFishing.sound('tick', 0.6);
+            if (navigator.vibrate) navigator.vibrate(6);
+        }
+    },
+
+    onEnd(e) {
+        if (this.pending && this.find(e, this.pending.id)) this.cancelPending();
+        const a = this.active;
+        if (!a || !this.find(e, a.id)) return;
+        this.active = null;
+        const W = PandoraGearWheel;
+        if (W.el) W.el.classList.remove('gw-holding');
+        if (e.cancelable) e.preventDefault();
+        if (!W.isOpen) return;
+        if (a.picked) W.confirm();
+        else if (a.armed) W.close(); // digeser ke tengah lagi = batal
+        // tidak digeser sama sekali: roda tetap terbuka untuk mode ketuk
+    }
+};
+window.addEventListener('touchstart', (e) => PandoraGearHold.onStart(e), { capture: true, passive: true });
+window.addEventListener('touchmove', (e) => PandoraGearHold.onMove(e), { capture: true, passive: false });
+window.addEventListener('touchend', (e) => PandoraGearHold.onEnd(e), { capture: true, passive: false });
+window.addEventListener('touchcancel', (e) => PandoraGearHold.onEnd(e), { capture: true, passive: false });
+window.PandoraGearHold = PandoraGearHold;
 
 window.PandoraGearWheel = PandoraGearWheel;
 window.addEventListener('keydown', (e) => PandoraGearWheel.onKeyDown(e), true);

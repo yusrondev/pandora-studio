@@ -608,7 +608,11 @@ const PandoraUltimate = {
         const button = document.createElement('button');
         button.type = 'button';
         button.id = 'btn-ultimate';
-        button.textContent = 'L1';
+        button.className = 'hud-tool-btn';
+        button.setAttribute('aria-label', 'Perlengkapan (L1)');
+        // ikon perkakas (kunci pas) menggantikan tulisan L1
+        button.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+            '<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>';
         const press = (event) => {
             event.preventDefault();
             event.stopPropagation();
@@ -619,6 +623,26 @@ const PandoraUltimate = {
         button.addEventListener('touchstart', press, { passive: false });
         button.addEventListener('click', press);
         document.body.appendChild(button);
+
+        // tombol Tas di kanan tombol perkakas: langsung membuka tas ikan (sama dengan tombol I)
+        const bag = document.createElement('button');
+        bag.type = 'button';
+        bag.id = 'btn-hud-bag';
+        bag.className = 'hud-tool-btn';
+        bag.setAttribute('aria-label', 'Tas');
+        bag.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+            '<path d="M5 9h14l-1.4 11H6.4z"/><path d="M8.5 9c0-3.2 1.6-5.2 3.5-5.2s3.5 2 3.5 5.2"/>' +
+            '<path d="M9 14.6c1.8-1.4 4.2-1.4 6 0l1.6-1.2-.4 1.8.4 1.8-1.6-1.2c-1.8 1.4-4.2 1.4-6 0z" fill="currentColor" stroke="none"/></svg>';
+        const pressBag = (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            if (!window.PandoraFishBag) return;
+            if (window.PandoraGearWheel && PandoraGearWheel.isOpen) PandoraGearWheel.close();
+            PandoraFishBag.toggle();
+        };
+        bag.addEventListener('touchstart', pressBag, { passive: false });
+        bag.addEventListener('click', pressBag);
+        document.body.appendChild(bag);
 
         const menu = document.createElement('div');
         menu.id = 'ultimate-menu';

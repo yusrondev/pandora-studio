@@ -174,3 +174,7 @@ body.play-mode-active:not(.cinematic-playing) #btn-game-pause.touch { display: f
 @media (orientation: portrait) and (pointer: coarse) {
     body.play-mode-active #rotate-device-hint { display: flex; }
 }
+
+/* tas / roda alat terbuka: tombol jeda disembunyikan agar tidak bertumpuk dengan tombol tutup (×) */
+body.fish-bag-open #btn-game-pause,
+body.gear-wheel-open #btn-game-pause { visibility: hidden; pointer-events: none; }

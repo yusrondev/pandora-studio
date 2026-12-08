@@ -709,3 +709,93 @@ body.theme-wood .fh-card.rar-legendaris { background: var(--wd-plank-hi); box-sh
 body.theme-wood .fh-card.rar-legendaris .fh-card-kicker { color: #ffe9a0; }
 body.theme-wood .fb-detail.rod.rod-3d .fb-pic img { max-height: none; width: 100%; height: 100%; object-fit: cover; object-position: 40% 88%; animation: gw-rod-in 0.35s cubic-bezier(0.2, 0.9, 0.3, 1.2); }
 body.theme-wood .fb-detail.rod.rod-3d .fb-pic::after { display: none; }
+
+/* =========================================================
+   HP MENDATAR (layar pendek): Tas / Koleksi / Toko & Pengaturan lebih ringkas
+   ========================================================= */
+@media (max-height: 500px) {
+    /* --- Tas, Koleksi, Toko --- */
+    body.theme-wood #fish-bag { padding: max(6px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) max(6px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left)); }
+    body.theme-wood .fb-panel { width: min(880px, 100%); height: 100%; border-width: 3px; border-radius: 16px 13px 15px 12px / 14px 16px 13px 15px; }
+    body.theme-wood .fb-head { gap: 6px; padding: 5px 8px 0; border-bottom-width: 3px; }
+    body.theme-wood .fb-tabs { gap: 3px; }
+    body.theme-wood .fb-tab { margin-bottom: -3px; padding: 6px 11px 6px; border-width: 2px; border-radius: 9px 9px 0 0; font-size: 14px; }
+    body.theme-wood .fb-tab.on { padding-bottom: 8px; }
+    body.theme-wood .fb-meta { gap: 6px; padding-bottom: 4px; font-size: 12px; }
+    body.theme-wood .fb-cap b { font-size: 15px; }
+    body.theme-wood .fb-sum { padding-left: 6px; }
+    body.theme-wood .fb-coins { margin: 0 0 4px 2px; padding: 3px 9px 2px 4px; border-width: 2px; }
+    body.theme-wood .fb-coins b { font-size: 14px; }
+    body.theme-wood .fb-coin { width: 14px; height: 14px; }
+    body.theme-wood .fb-sort { margin-bottom: 4px; padding: 5px 8px 4px; border-width: 2px; border-radius: 8px; font-size: 12px; box-shadow: 0 2px 0 var(--wd-drop); }
+    body.theme-wood .fb-x { width: 30px; height: 30px; margin-bottom: 4px; border-width: 2px; }
+    body.theme-wood .fb-x::before { font-size: 20px; line-height: 26px; }
+
+    body.theme-wood .fb-body { gap: 8px; padding: 7px; }
+    body.theme-wood .fb-grid-wrap { padding: 6px; border-radius: 11px; }
+    body.theme-wood .fb-grid { grid-template-columns: repeat(auto-fill, minmax(58px, 1fr)); gap: 5px; }
+    body.theme-wood .fb-slot { border-radius: 9px; }
+    body.theme-wood .fb-slot[data-i]::before { left: 7px; right: 7px; bottom: 3px; height: 2px; }
+    body.theme-wood .fb-slot .fb-w { bottom: 7px; font-size: 11px; }
+    body.theme-wood .fb-slot.shown .fb-w::before { font-size: 8px; }
+    body.theme-wood .fb-empty { padding: 0 12px; font-size: 14px; }
+
+    body.theme-wood .fb-detail { width: clamp(176px, 30vw, 220px); gap: 5px; }
+    body.theme-wood .fb-pic { height: 60px; border-width: 2px; border-radius: 10px; }
+    body.theme-wood .fb-pic img { max-height: 50px; }
+    body.theme-wood .fb-rodpic { width: 64px; height: 64px; }
+    body.theme-wood .fb-rar { padding: 3px 8px 2px; border-width: 2px; font-size: 11px; }
+    body.theme-wood .fb-name { font-size: 17px; }
+    body.theme-wood .fb-rows { padding: 2px 9px; border-radius: 9px; }
+    body.theme-wood .fb-rows div { gap: 6px; padding: 4px 0 3px; }
+    body.theme-wood .fb-rows em { font-size: 11.5px; white-space: nowrap; }
+    body.theme-wood .fb-rows b { font-size: 12.5px; }
+    body.theme-wood .fb-bar { gap: 1px; }
+    body.theme-wood .fb-bar i { width: 6px; height: 8px; }
+    /* tombol aksi: Jual selebar panel, sisanya berdampingan agar tidak perlu menggulir */
+    body.theme-wood .fb-acts { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding-top: 2px; }
+    body.theme-wood .fb-acts .fb-act { justify-content: center; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-left: 4px; padding-right: 4px; }
+    body.theme-wood .fb-acts .fb-act.gold, body.theme-wood .fb-acts .fb-act:only-child { grid-column: 1 / -1; order: -1; }
+    body.theme-wood .fb-act { padding: 7px 10px 6px; border-width: 2px; font-size: 13.5px; box-shadow: inset 0 2px 0 rgba(255, 216, 160, 0.3), 0 3px 0 var(--wd-drop); }
+    body.theme-wood .fb-foot { display: none; }
+
+    /* --- Pengaturan --- */
+    body.theme-wood #pset-overlay { padding: max(6px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) max(6px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left)); }
+    body.theme-wood .pset-panel { width: min(600px, 100%); max-width: 100%; max-height: 100%; border-width: 3px; border-radius: 16px 13px 15px 12px / 14px 16px 13px 15px; }
+    body.theme-wood .pset-head { height: 40px; border-bottom-width: 3px; }
+    body.theme-wood .pset-head span { font-size: 20px; }
+    body.theme-wood .pset-close { right: 8px; width: 28px; height: 28px; margin-top: -14px; border-width: 2px; font-size: 18px; line-height: 24px; }
+    body.theme-wood .pset-body { padding: 4px 16px 8px; }
+    body.theme-wood .pset-section { margin: 6px 0; font-size: 14px; gap: 8px; }
+    body.theme-wood .pset-row { grid-template-columns: 116px 1fr; column-gap: 10px; min-height: 30px; margin-bottom: 4px; }
+    body.theme-wood .pset-label { font-size: 13px; }
+    body.theme-wood .pset-seg { gap: 2px; padding: 3px; border-radius: 9px; }
+    body.theme-wood .pset-seg button { height: 24px; padding: 0 4px; border-radius: 6px !important; font-size: 12.5px; }
+    body.theme-wood .pset-check { width: 24px; height: 24px; border-width: 2px; border-radius: 6px; }
+    body.theme-wood .pset-check.on::after { left: 6px; top: 1px; width: 5px; height: 11px; border-width: 0 3px 3px 0; }
+    body.theme-wood .pset-hint { margin: 0 0 4px 126px; font-size: 11px; line-height: 1.35; }
+    body.theme-wood .pset-foot { flex-shrink: 0; gap: 8px; padding: 7px 16px 9px; border-top-width: 2px; }
+    body.theme-wood .pset-action { min-width: 100px; height: 34px; padding: 0 16px; border-width: 2px; font-size: 15px; }
+}
+/* HP mendatar yang sangat kecil (≤ 680px lebar) */
+@media (max-height: 500px) and (max-width: 680px) {
+    body.theme-wood .fb-meta .fb-sum { display: none; }
+    body.theme-wood .fb-tab { padding: 6px 8px 6px; font-size: 13px; }
+    body.theme-wood .fb-detail { width: 200px; }
+    body.theme-wood .fb-grid { grid-template-columns: repeat(auto-fill, minmax(54px, 1fr)); }
+    body.theme-wood .pset-row { grid-template-columns: 96px 1fr; }
+    body.theme-wood .pset-hint { margin-left: 106px; }
+    body.theme-wood .pset-seg button { font-size: 11.5px; }
+}
+/* HP mendatar yang sangat pendek (≤ 340px tinggi) */
+@media (max-height: 340px) {
+    body.theme-wood .fb-pic { height: 48px; }
+    body.theme-wood .fb-pic img { max-height: 40px; }
+    body.theme-wood .fb-name { font-size: 15px; }
+    body.theme-wood .fb-rows div { padding: 3px 0 2px; }
+    body.theme-wood .fb-act { padding-top: 6px; padding-bottom: 5px; font-size: 12.5px; }
+    body.theme-wood .pset-head { height: 36px; }
+    body.theme-wood .pset-head span { font-size: 18px; }
+    body.theme-wood .pset-row { min-height: 28px; margin-bottom: 3px; }
+    body.theme-wood .pset-action { height: 30px; font-size: 14px; }
+}

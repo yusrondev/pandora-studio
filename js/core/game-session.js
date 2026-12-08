@@ -266,7 +266,12 @@
             pauseBtn.id = 'btn-game-pause';
             pauseBtn.innerHTML = '<i></i><i></i>';
             pauseBtn.classList.toggle('touch', typeof isTouchDevice === 'function' && isTouchDevice());
-            pauseBtn.addEventListener('click', () => this.openPause());
+            pauseBtn.addEventListener('click', () => {
+                // klik hantu: tas / roda baru saja ditutup oleh sentuhan yang sama di posisi tombol ini
+                if (document.body.classList.contains('fish-bag-open') || document.body.classList.contains('gear-wheel-open')) return;
+                if (performance.now() - (window.PandoraOverlayClosedAt || 0) < 500) return;
+                this.openPause();
+            });
             document.body.appendChild(pauseBtn);
         },
 

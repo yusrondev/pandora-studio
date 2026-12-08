@@ -265,6 +265,7 @@
                 // Studio: stage awal = map yang sedang dibuka. Pickup & energi penuh di awal sesi,
                 // setelah itu aturan build berlaku (yang sudah diambil tidak kembali saat bangkit).
                 if (window.itemBoxManagerInstance && itemBoxManagerInstance.collectedKeys) itemBoxManagerInstance.collectedKeys.clear();
+                if (window.PandoraFishing && PandoraFishing.resetProgress) PandoraFishing.resetProgress(); // koleksi & tas ikan kosong tiap mulai game
                 startPlayMode();
                 this.isDemo = true;
                 loading.reach(60);

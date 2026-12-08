@@ -4,7 +4,7 @@
    Setiap stage adalah satu file di maps/; urutannya ada di config/project.json
    ========================================================= */
 const ProjectPanel = {
-    project: { name: 'Pandora Game', startStageId: '', stageOrder: [], allowedDomains: '' },
+    project: { name: 'Pandora Game', startStageId: '', stageOrder: [], playableStages: [], allowedDomains: '' },
     stages: [],
 
     async init() {
@@ -77,6 +77,9 @@ const ProjectPanel = {
         if (!ids.includes(this.project.startStageId)) {
             this.project.startStageId = ids[0] || '';
         }
+        // pilihan map: buang stage yang sudah dihapus
+        const playable = (this.project.playableStages || []).filter(id => ids.includes(id));
+        if (playable.length !== (this.project.playableStages || []).length) { this.project.playableStages = playable; if (!changed) this.saveProject(); }
         if (changed) this.saveProject();
 
         this.renderList();
@@ -102,6 +105,23 @@ const ProjectPanel = {
             start.addEventListener('change', () => {
                 this.project.startStageId = stage.id;
                 this.saveProject();
+                this.renderList();
+            });
+
+            // centang = stage ikut ke game sebagai pilihan map (menu Mulai & lobby online) walau tanpa portal
+            const pick = document.createElement('input');
+            pick.type = 'checkbox';
+            pick.className = 'stage-pick';
+            const isStart = stage.id === this.project.startStageId;
+            pick.checked = isStart || (this.project.playableStages || []).includes(stage.id);
+            pick.disabled = isStart;
+            pick.title = isStart ? 'Stage awal selalu jadi pilihan map' : 'Jadikan pilihan map di game (menu Mulai & lobby online), walau tidak terhubung portal';
+            pick.addEventListener('click', (e) => e.stopPropagation());
+            pick.addEventListener('change', () => {
+                const set = new Set(this.project.playableStages || []);
+                if (pick.checked) set.add(stage.id); else set.delete(stage.id);
+                this.project.playableStages = this.stages.map(s => s.id).filter(id => set.has(id));
+                this.saveProject();
             });
 
             const name = document.createElement('span');
@@ -115,7 +135,7 @@ const ProjectPanel = {
             const up = this.moveButton('▲', 'Naikkan urutan', idx, -1);
             const down = this.moveButton('▼', 'Turunkan urutan', idx, 1);
 
-            row.append(start, name, meta, up, down);
+            row.append(start, pick, name, meta, up, down);
             row.addEventListener('click', () => this.openStage(stage.id));
             this.listEl.appendChild(row);
         });

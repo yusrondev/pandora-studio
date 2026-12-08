@@ -604,6 +604,8 @@ body.play-mode-active #viewport-container { border-radius: 0; }
 .stage-row-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--bl-text); font-size: 11px; }
 .stage-row-meta { flex-shrink: 0; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--bl-text-dim); font-size: 10px; }
 .stage-start-radio { margin: 0; width: 12px; height: 12px; accent-color: var(--bl-orange); flex-shrink: 0; }
+.stage-pick { margin: 0; width: 12px; height: 12px; accent-color: var(--bl-orange); flex-shrink: 0; }
+.stage-pick:disabled { opacity: 0.55; }
 .stage-move { width: 16px; height: 16px; padding: 0; background: transparent; border: none; border-radius: 2px; color: var(--bl-text-dim); font-size: 8px; line-height: 16px; flex-shrink: 0; }
 .stage-move:hover:not(:disabled) { background: #555; color: #fff; }
 .stage-move:disabled { opacity: 0.25; }

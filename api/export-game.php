@@ -363,8 +363,21 @@ if (!isset($stages[$startStageId])) {
     $startStageId = $listed[0] ?? array_key_first($stages);
 }
 
-// Hanya stage yang bisa dicapai dari stage awal lewat portal yang ikut ke game
-$order = [$startStageId];
+// Stage yang ikut ke game: stage awal + stage yang dicentang sebagai pilihan map di panel Project,
+// ditambah semua stage yang bisa dicapai dari keduanya lewat portal
+$playable = [$startStageId];
+foreach ((array) ($project['playableStages'] ?? []) as $pid) {
+    $pid = (string) $pid;
+    if (isset($stages[$pid]) && !in_array($pid, $playable, true)) $playable[] = $pid;
+}
+// urutan pilihan mengikuti urutan stage di panel Project
+$rankOf = array_flip(array_values(array_map('strval', (array) ($project['stageOrder'] ?? []))));
+usort($playable, function ($a, $b) use ($rankOf, $startStageId) {
+    if ($a === $startStageId) return -1;
+    if ($b === $startStageId) return 1;
+    return ($rankOf[$a] ?? 999) <=> ($rankOf[$b] ?? 999);
+});
+$order = $playable;
 for ($i = 0; $i < count($order); $i++) {
     foreach ((array) ($stages[$order[$i]]['data']['portals'] ?? []) as $portal) {
         $target = $portal['targetStageId'] ?? '';
@@ -378,7 +391,7 @@ $stages = array_intersect_key($stages, array_flip($order));
 $warnings = [];
 $importedModelFiles = [];
 foreach ($skippedStages as $id) {
-    $warnings[] = "Stage {$allStages[$id]['name']} tidak ikut karena tidak terhubung portal dari stage awal.";
+    $warnings[] = "Stage {$allStages[$id]['name']} tidak ikut karena tidak terhubung portal dari stage awal. Centang stage ini di panel Project agar muncul sebagai pilihan map.";
 }
 foreach ($stages as $stage) {
     foreach ((array) ($stage['data']['portals'] ?? []) as $portal) {
@@ -474,7 +487,7 @@ $gameScripts = [
     'js/character/fox-stats.js', 'js/character/fox-physics.js', 'js/character/fox-spawner.js',
     'js/items/plasma-weapon.js', 'js/items/item-box-manager.js', 'js/items/item-system.js', 'js/character/fox-ai.js',
     'js/character/combat-hud.js', 'js/character/hit-feedback.js', 'js/character/soul-absorb.js', 'js/character/mobile-controls.js', 'js/character/player-spawn.js',
-    'js/character/play-mode.js', 'js/character/backflip.js', 'js/character/dodge.js', 'js/character/pad-moves.js', 'js/character/barrier.js', 'js/character/ultimate-system.js', 'js/fishing/fishing-gear.js', 'js/fishing/fishing-rig.js', 'js/fishing/fishing-system.js', 'js/fishing/fishing-wheel.js', 'js/core/shader-warmup.js', 'js/core/render-loop.js', 'js/environment/portal-manager.js', 'js/environment/trigger-manager.js',
+    'js/character/play-mode.js', 'js/character/backflip.js', 'js/character/dodge.js', 'js/character/pad-moves.js', 'js/character/barrier.js', 'js/character/ultimate-system.js', 'js/fishing/fishing-gear.js', 'js/fishing/fishing-rig.js', 'js/fishing/fishing-system.js', 'js/fishing/fishing-wheel.js', 'js/fishing/fishing-inventory.js', 'js/core/shader-warmup.js', 'js/core/render-loop.js', 'js/environment/portal-manager.js', 'js/environment/trigger-manager.js',
     'js/core/stage-loader.js', 'js/core/game-session.js', 'js/multiplayer/net-client.js', 'js/multiplayer/remote-players.js', 'js/multiplayer/map-preview.js', 'js/multiplayer/lobby.js', 'js/runtime/game-runtime.js'
 ];
 $gameStyles = ['css/base.css', 'css/icons.css', 'css/play-hud.css', 'css/items.css', 'css/cinematic-fx.css', 'css/settings-panel.css', 'css/mobile-controls.css', 'css/fishing.css', 'css/game-session.css', 'css/multiplayer.css', 'css/game-runtime.css'];
@@ -532,6 +545,7 @@ foreach ($stages as $id => $stage) {
 file_put_contents($dest . '/data/project.json', json_encode([
     'name' => $gameName,
     'startStageId' => $startStageId,
+    'playableStages' => $playable,
     'animationDonor' => in_array('red', $bundled, true) ? 'red' : null,
     'stages' => array_map(function ($id) use ($stages) {
         $data = $stages[$id]['data'];

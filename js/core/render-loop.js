@@ -491,6 +491,7 @@ function animate(rafTs) {
     if (typeof CombatHUD !== 'undefined' && CombatHUD.update) {
         CombatHUD.update(delta, elapsedTime);
     }
+    if (window.PandoraRemotePlayers) PandoraRemotePlayers.updateTags();
 
     } catch (frameError) {
         if (!window._pandoraFrameErrorLogged) {

@@ -23,19 +23,39 @@
         return btn;
     }
 
-    function showTitleScreen(gameName, onStart) {
+    // stages = pilihan map (lebih dari satu: "Mulai" membuka daftar map dulu); onStart(stageId)
+    function showTitleScreen(gameName, stages, onStart) {
         const screen = document.createElement('div');
         screen.id = 'game-title-screen';
         const title = document.createElement('h1');
         title.textContent = gameName;
         const menu = document.createElement('div');
         menu.className = 'game-menu';
-        menu.append(
-            menuButton('Mulai', () => {
-                if (typeof enterMobileGameView === 'function') enterMobileGameView();
-                screen.remove();
-                onStart();
-            }),
+        const sub = document.createElement('div');
+        sub.className = 'game-menu-sub';
+        const start = (stageId) => {
+            if (typeof enterMobileGameView === 'function') enterMobileGameView();
+            screen.remove();
+            if (window.PandoraFishing && PandoraFishing.resetProgress) PandoraFishing.resetProgress(); // koleksi & tas ikan kosong tiap mulai game
+            onStart(stageId);
+        };
+        let items = [], index = 0, onBack = null;
+        const select = (i) => {
+            if (!items.length) return;
+            index = (i + items.length) % items.length;
+            items.forEach((b, j) => b.classList.toggle('active', j === index));
+        };
+        const setMenu = (buttons, label, back) => {
+            menu.replaceChildren(...buttons);
+            sub.textContent = label || '';
+            sub.hidden = !label;
+            onBack = back || null;
+            items = buttons;
+            items.forEach((b, i) => b.addEventListener('pointerenter', () => select(i)));
+            select(0);
+        };
+        const mainMenu = () => setMenu([
+            menuButton('Mulai', () => (stages.length > 1 ? mapMenu() : start(stages[0] && stages[0].id))),
             menuButton('Main Online', () => {
                 if (typeof enterMobileGameView === 'function') enterMobileGameView();
                 if (window.PandoraLobby) PandoraLobby.open();
@@ -45,8 +65,33 @@
                 SettingsPanel.onClose = null;
                 SettingsPanel.open();
             })
-        );
-        screen.append(title, menu);
+        ]);
+        // daftar map: stage awal + stage yang dicentang sebagai pilihan map di panel Project
+        const mapMenu = () => {
+            const back = menuButton('Kembali', () => mainMenu());
+            back.classList.add('game-menu-back');
+            setMenu(stages.map(st => menuButton(st.name || st.id, () => start(st.id))).concat(back), 'Pilih map', mainMenu);
+        };
+        mainMenu();
+        // Navigasi menu seperti game: panah/W-S memilih, Enter/Spasi menjalankan, Esc kembali, kursor ikut memilih
+        const onKey = (e) => {
+            if (!screen.isConnected) { window.removeEventListener('keydown', onKey, true); return; }
+            // panel lain (lobby, pengaturan) di atas menu: biarkan mereka yang menerima tombol
+            if ((window.PandoraLobby && PandoraLobby.isOpen()) || (typeof SettingsPanel !== 'undefined' && SettingsPanel.isOpen)) return;
+            const k = e.key;
+            if (k === 'ArrowDown' || k === 's' || k === 'S') select(index + 1);
+            else if (k === 'ArrowUp' || k === 'w' || k === 'W') select(index - 1);
+            else if (k === 'Enter' || k === ' ') items[index].click();
+            else if ((k === 'Escape' || k === 'Backspace') && onBack) onBack();
+            else return;
+            e.preventDefault();
+            e.stopImmediatePropagation();
+        };
+        window.addEventListener('keydown', onKey, true);
+        const hints = document.createElement('div');
+        hints.className = 'game-menu-hints';
+        hints.innerHTML = '<span><kbd>↑</kbd><kbd>↓</kbd>Pilih</span><span><kbd>Enter</kbd>Konfirmasi</span>';
+        screen.append(title, sub, menu, hints);
         Session.addFallingLeaves(screen);
         document.body.appendChild(screen);
     }
@@ -129,6 +174,9 @@
         if (splash) splash.addEventListener('animationend', () => splash.remove());
         const cover = document.getElementById('game-cover');
         const startStage = project.stages.find(s => s.id === project.startStageId) || project.stages[0];
+        // pilihan map di menu Mulai & lobby online (build lama tanpa daftar ini: hanya stage awal)
+        const playable = (Array.isArray(project.playableStages) && project.playableStages.length ? project.playableStages : [startStage.id])
+            .map(id => project.stages.find(s => s.id === id)).filter(Boolean);
 
         // Menu judul langsung tampil dan seluruh stage disiapkan di belakangnya, jadi "Mulai" hanya
         // menunggu sisa yang belum selesai; pemain yang berlama-lama di menu langsung masuk.
@@ -164,13 +212,28 @@
         });
 
         // Multiplayer (js/multiplayer/lobby.js) memulai permainan sendiri setelah stage awal siap
-        window.PandoraRuntime = { project, stagePrepared };
+        window.PandoraRuntime = { project, stagePrepared, playable };
 
-        showTitleScreen(project.name, async () => {
+        showTitleScreen(project.name, playable, async (stageId) => {
             loadingView = Session.showLoadingView(cover);
             loadingView.reach(loadState.value);
             loadingView.phase(loadState.label, loadState.cap);
-            const ok = await stagePrepared;
+            let ok = await stagePrepared;
+            // map lain dipilih: stage awal sudah disiapkan di balik menu, lalu pindah ke map pilihan
+            const chosen = project.stages.find(s => s.id === stageId);
+            if (ok && chosen && chosen.id !== project.startStageId) {
+                loadingView.phase('Memuat karakter', 40);
+                await StageLoader.loadCharacter(chosen.player);
+                await StageLoader.stageAssets(chosen);
+                loadingView.reach(60);
+                loadingView.phase('Membangun dunia', 80);
+                ok = await PandoraStageFlow.enterStage(chosen.id);
+                if (ok) {
+                    loadingView.reach(80);
+                    loadingView.phase('Membangkitkan petarung', 98);
+                    await PandoraStageFlow.prepareStage(progress => loadingView.reach(80 + progress * 18));
+                }
+            }
             window.PandoraGamePaused = false;
             window.PandoraRenderHold = false;
             if (!ok) {

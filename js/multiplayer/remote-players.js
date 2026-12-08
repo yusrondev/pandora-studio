@@ -51,46 +51,374 @@
         return out;
     }
 
-    // ---------- Papan nama ----------
-    function createNameTag() {
-        const canvas = document.createElement('canvas');
-        canvas.width = 256;
-        canvas.height = 72;
-        const texture = new THREE.CanvasTexture(canvas);
-        texture.encoding = THREE.sRGBEncoding;
-        const material = new THREE.SpriteMaterial({ map: texture, transparent: true, depthTest: false, depthWrite: false });
-        const sprite = new THREE.Sprite(material);
-        sprite.scale.set(1.6, 0.45, 1);
-        sprite.renderOrder = 999;
-        sprite.userData.isRemoteNameTag = true;
-        return { sprite, canvas, texture, key: '' };
+    // ---------- Papan nama (HTML di atas kepala) ----------
+    // Bukan sprite 3D: air digambar di pass kedua dan menimpa sprite, jadi nama tampak tenggelam saat
+    // pemain berdiri di depan air. Elemen HTML diproyeksikan dari posisi kepala setiap frame.
+    let tagLayer = null;
+    function nameTagLayer() {
+        if (tagLayer && tagLayer.isConnected) return tagLayer;
+        tagLayer = document.createElement('div');
+        tagLayer.id = 'mp-nametags';
+        document.body.appendChild(tagLayer);
+        return tagLayer;
     }
 
-    function drawNameTag(tag, name, hpPct, isHost, dead) {
-        const key = name + '|' + Math.round(hpPct * 40) + '|' + isHost + '|' + dead;
+    function createNameTag() {
+        const root = document.createElement('div');
+        root.className = 'mp-nt';
+        const name = document.createElement('b');
+        const bar = document.createElement('i');
+        const fill = document.createElement('span');
+        bar.appendChild(fill);
+        root.append(name, bar);
+        nameTagLayer().appendChild(root);
+        return { root, name, fill, key: '', shown: false };
+    }
+
+    function drawNameTag(tag, name, hpPct, isHost, dead, stale) {
+        const pct = Math.max(0, Math.min(1, hpPct));
+        const key = name + '|' + Math.round(pct * 100) + '|' + isHost + '|' + dead + '|' + stale;
         if (tag.key === key) return;
         tag.key = key;
-        const ctx = tag.canvas.getContext('2d');
-        ctx.clearRect(0, 0, 256, 72);
-        ctx.font = '600 26px "Pandora Serif", Georgia, serif';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        const label = (isHost ? '♛ ' : '') + name;
-        ctx.lineWidth = 5;
-        ctx.strokeStyle = 'rgba(0,0,0,0.75)';
-        ctx.strokeText(label, 128, 24);
-        ctx.fillStyle = dead ? '#9a958c' : (isHost ? '#f0c879' : '#f2eee6');
-        ctx.fillText(label, 128, 24);
-        // Bar HP
-        const w = 150, h = 9, x = 128 - w / 2, y = 48;
-        ctx.fillStyle = 'rgba(0,0,0,0.6)';
-        ctx.fillRect(x - 2, y - 2, w + 4, h + 4);
-        ctx.fillStyle = '#3a1a16';
-        ctx.fillRect(x, y, w, h);
-        const pct = Math.max(0, Math.min(1, hpPct));
-        ctx.fillStyle = pct > 0.5 ? '#7fd46b' : (pct > 0.25 ? '#e6b84a' : '#e05a45');
-        ctx.fillRect(x, y, w * pct, h);
-        tag.texture.needsUpdate = true;
+        if (tag.name.textContent !== name) tag.name.textContent = name;
+        tag.fill.style.width = (pct * 100).toFixed(0) + '%';
+        tag.root.classList.toggle('host', isHost);
+        tag.root.classList.toggle('dead', dead);
+        tag.root.classList.toggle('stale', stale);
+        tag.root.classList.toggle('low', pct <= 0.3);
+    }
+
+    const _tagV = new THREE.Vector3();
+    function placeNameTag(tag, x, y, z) {
+        const cam = typeof camera !== 'undefined' ? camera : null;
+        if (!cam) return setTagShown(tag, false);
+        _tagV.set(x, y, z);
+        const dist = cam.position.distanceTo(_tagV);
+        _tagV.project(cam);
+        if (_tagV.z > 1 || _tagV.z < -1 || Math.abs(_tagV.x) > 1.2 || Math.abs(_tagV.y) > 1.2 || dist > 60) return setTagShown(tag, false);
+        setTagShown(tag, true);
+        // kanvas di Studio tidak selalu selebar jendela (panel samping): pakai kotak kanvasnya
+        const canvas = typeof renderer !== 'undefined' && renderer.domElement ? renderer.domElement : null;
+        const rect = canvas ? canvas.getBoundingClientRect() : { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight };
+        const sx = rect.left + (_tagV.x * 0.5 + 0.5) * rect.width;
+        const sy = rect.top + (-_tagV.y * 0.5 + 0.5) * rect.height;
+        // makin jauh makin kecil, tidak pernah lebih besar dari ukuran aslinya
+        const scale = Math.max(0.6, Math.min(1, 9 / Math.max(1, dist)));
+        tag.root.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%) scale(${scale.toFixed(3)})`;
+        tag.root.style.opacity = dist > 40 ? String(Math.max(0, (60 - dist) / 20)) : '';
+    }
+
+    function setTagShown(tag, v) {
+        if (tag.shown === v) return;
+        tag.shown = v;
+        tag.root.style.display = v ? '' : 'none';
+    }
+
+    // ---------- Memancing milik pemain lain ----------
+    // Tidak ada mesin keadaan di sini: pose tulang hasil IK, letak joran, titik senar, dan ikan disalin dari
+    // snapshot pengirim (PandoraFishing.netSnapshot) lalu dihaluskan antar paket.
+    const FISH_SMOOTH = 16;
+    const _rv1 = new THREE.Vector3(), _rv2 = new THREE.Vector3(), _rv3 = new THREE.Vector3();
+    const _rq1 = new THREE.Quaternion(), _rq2 = new THREE.Quaternion();
+    const _rUp = new THREE.Vector3(0, 1, 0);
+
+    function fishingAvailable() {
+        return typeof FISH_NET_BONES !== 'undefined' && window.PandoraFishingRig && window.PandoraFishingGear && window.PandoraFishing;
+    }
+
+    // Rig IK sendiri per pemain: PandoraFishingRig adalah objek tunggal milik pemain lokal
+    function makeRig() {
+        return Object.assign(Object.create(PandoraFishingRig), {
+            character: null, bones: null, hands: null, measure: null,
+            base: new Map(), written: new Map(), touched: []
+        });
+    }
+
+    class RemoteFishing {
+        constructor() {
+            this.data = null;
+            this.rig = null;
+            this.rod = null; this.rodId = null;
+            this.hook = null; this.tackleId = null;
+            this.bobber = null; this.sinker = null;
+            this.lineRod = null; this.lineFree = null;
+            this.fishMesh = null; this.fishKey = '';
+            this.quats = null;
+            this.pts = null;
+            this.crank = 0;
+            this.fishPh = 0;
+            this.fresh = false;
+        }
+
+        push(f) {
+            this.data = f || null;
+            this.fresh = !!f;
+        }
+
+        build() {
+            if (this.lineRod) return;
+            this.bobber = PandoraFishingGear.buildBobber();
+            this.sinker = PandoraFishingGear.buildSinker();
+            scene.add(this.bobber, this.sinker);
+            const mat = new THREE.LineBasicMaterial({ color: FISHING_COLORS.line });
+            const mk = (n) => {
+                const geo = new THREE.BufferGeometry();
+                geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3).setUsage(THREE.DynamicDrawUsage));
+                const line = new THREE.Line(geo, mat);
+                line.frustumCulled = false;
+                line.raycast = () => {};
+                scene.add(line);
+                return line;
+            };
+            this.lineFree = mk(FISH_HOOK + 2);
+            this.lineMat = mat;
+            this.mkLine = mk;
+        }
+
+        ensureRod(id) {
+            if (!FISHING_ROD_TYPES[id]) id = Object.keys(FISHING_ROD_TYPES)[0];
+            if (this.rod && this.rodId === id) return;
+            if (this.rod) { scene.remove(this.rod.group); this.rod.dispose(); }
+            if (this.lineRod) { scene.remove(this.lineRod); this.lineRod.geometry.dispose(); }
+            this.rod = PandoraFishingGear.buildRod(id);
+            this.rodId = id;
+            this.rod.group.traverse(o => { o.raycast = () => {}; });
+            scene.add(this.rod.group);
+            this.lineRod = this.mkLine(this.rod.guides.length + 2);
+        }
+
+        ensureHook(id) {
+            if (!FISHING_TACKLE_TYPES[id]) id = FISHING_ROD_TYPES[this.rodId].tackle;
+            if (this.hook && this.tackleId === id) return;
+            if (this.hook) scene.remove(this.hook.group);
+            this.hook = PandoraFishingGear.buildHook(id);
+            this.tackleId = id;
+            scene.add(this.hook.group);
+        }
+
+        ensureFish(k, species) {
+            const key = PandoraFishing.catchMeshKey(k >= 0 ? k : null, species);
+            if (this.fishMesh && this.fishKey === key) return;
+            this.disposeFish();
+            this.fishMesh = PandoraFishing.buildCatchMesh(k >= 0 ? k : null, species);
+            this.fishKey = key;
+            scene.add(this.fishMesh);
+        }
+
+        disposeFish() {
+            if (!this.fishMesh) return;
+            scene.remove(this.fishMesh);
+            if (this.fishMesh.geometry) this.fishMesh.geometry.dispose();
+            this.fishMesh = null;
+            this.fishKey = '';
+        }
+
+        hide() {
+            this.wasAnchored = false;
+            this.fishPrev = null;
+            if (this.rig && this.rig.bones) this.rig.release();
+            if (!this.lineFree) return;
+            if (this.rod) this.rod.group.visible = false;
+            if (this.lineRod) this.lineRod.visible = false;
+            this.lineFree.visible = false;
+            this.bobber.visible = this.sinker.visible = false;
+            if (this.hook) this.hook.group.visible = false;
+            if (this.fishMesh) this.fishMesh.visible = false;
+            this.quats = null;
+            this.pts = null;
+        }
+
+        // Dipanggil setelah mixer pemain itu diperbarui
+        update(dt, inst, visible) {
+            const d = this.data;
+            if (!d || !visible || !fishingAvailable() || !inst || !inst.isLoaded) { this.hide(); return; }
+            if (!this.rig) this.rig = makeRig();
+            const rig = this.rig;
+            if (!rig.bind(inst)) { this.hide(); return; }
+            this.build();
+            this.ensureRod(d.r);
+            this.ensureHook(d.k);
+            const k = this.quats ? 1 - Math.exp(-dt * FISH_SMOOTH) : 1;
+
+            // ----- badan & lengan -----
+            rig.beginFrame();
+            if (!this.quats) this.quats = FISH_NET_BONES.map(() => new THREE.Quaternion());
+            FISH_NET_BONES.forEach((name, i) => {
+                const bn = rig.bones[name];
+                if (!bn || !Array.isArray(d.q)) return;
+                _rq1.set(d.q[i * 4], d.q[i * 4 + 1], d.q[i * 4 + 2], d.q[i * 4 + 3]).normalize();
+                const cur = this.quats[i];
+                if (k >= 1) cur.copy(_rq1); else cur.slerp(_rq1, k);
+                bn.quaternion.copy(cur);
+            });
+            inst.root.updateMatrixWorld(true);
+            if (Array.isArray(d.c)) {
+                rig.curlFingers(true, d.c[0] || 0);
+                rig.curlFingers(false, d.c[1] || 0);
+            }
+            rig.endFrame();
+
+            // ----- joran di genggaman -----
+            const o = d.o || [0, 0, 0, 1, 0, 0, 0];
+            const handBone = rig.bones.rHand;
+            const hq = handBone.getWorldQuaternion(_rq1);
+            const hp = handBone.getWorldPosition(_rv1);
+            const rodQ = _rq2.set(o[0], o[1], o[2], o[3]).normalize().premultiply(hq);
+            const rodP = _rv2.set(o[4], o[5], o[6]).applyQuaternion(hq).add(hp);
+            const sc = 0.2 + 0.8 * THREE.MathUtils.smoothstep(d.e || 0, 0, 1);
+            rodP.addScaledVector(_rv3.set(0, 1, 0).applyQuaternion(rodQ), this.rod.gripY * (1 - sc));
+            const g = this.rod.group;
+            g.position.copy(rodP);
+            g.quaternion.copy(rodQ);
+            g.scale.setScalar(sc);
+            g.visible = (d.e || 0) > 0.01;
+            const b = d.b || [0, 0, 0];
+            this.rod.bend(b[0], b[1]);
+            if (this.fresh && Math.abs(this.crank - b[2]) > 1.5) this.crank = b[2];
+            this.crank += (d.cs || 0) * dt;
+            this.rod.setCrank(this.crank);
+            g.updateMatrixWorld(true);
+
+            // ----- senar -----
+            const n = FISH_HOOK + 1;
+            const root = inst.root.position;
+            const L = d.l;
+            if (!Array.isArray(L) || L.length < n * 3) { this.hide(); return; }
+            if (!this.pts) this.pts = Float32Array.from(L);
+            else for (let i = 0; i < n * 3; i++) this.pts[i] += (L[i] - this.pts[i]) * k;
+            const P = this.pts;
+            const fl = d.fl || 0;
+            const snapped = !!(fl & 1), bobUp = !!(fl & 2), hookHidden = !!(fl & 4), anchored = !!(fl & 8);
+            // ujung senar ditempelkan ke ujung joran di layar ini; koreksi memudar ke arah pelampung bila
+            // pelampung sudah di air (tetap di tempatnya), atau menggeser seluruh senar bila masih menggantung
+            const tip = this.rod.tip.getWorldPosition(_rv1);
+            const dx = tip.x - (root.x + P[0]), dy = tip.y - (root.y + P[1]), dz = tip.z - (root.z + P[2]);
+            const world = this._world || (this._world = new Float32Array(n * 3));
+            for (let i = 0; i < n; i++) {
+                const f = anchored ? Math.max(0, 1 - i / FISH_BOB) : 1;
+                world[i * 3] = root.x + P[i * 3] + dx * f;
+                world[i * 3 + 1] = root.y + P[i * 3 + 1] + dy * f;
+                world[i * 3 + 2] = root.z + P[i * 3 + 2] + dz * f;
+            }
+            const vis = (d.e || 0) > 0.01;
+            const lr = this.lineRod.geometry.attributes.position;
+            const spool = this.rod.reel.spoolFront.getWorldPosition(_rv2);
+            lr.setXYZ(0, spool.x, spool.y, spool.z);
+            this.rod.guides.forEach((gd, i) => {
+                const v = gd.getWorldPosition(_rv2);
+                lr.setXYZ(i + 1, v.x, v.y, v.z);
+            });
+            lr.setXYZ(this.rod.guides.length + 1, tip.x, tip.y, tip.z);
+            lr.needsUpdate = true;
+            this.lineRod.visible = vis;
+            const lf = this.lineFree.geometry.attributes.position;
+            const drawN = snapped ? Math.min(n, 8) : n;
+            for (let i = 0; i <= n; i++) {
+                const j = Math.min(i, drawN - 1);
+                lf.setXYZ(i, world[j * 3], world[j * 3 + 1], world[j * 3 + 2]);
+            }
+            lf.needsUpdate = true;
+            this.lineFree.visible = vis && d.e > 0.6;
+
+            // ----- pelampung, pemberat, kail -----
+            const rigVis = vis && !snapped && d.e > 0.6;
+            this.bobber.visible = this.sinker.visible = rigVis;
+            this.hook.group.visible = rigVis && !hookHidden;
+            if (rigVis) {
+                const at = (i, out) => out.set(world[i * 3], world[i * 3 + 1], world[i * 3 + 2]);
+                const eye = at(FISH_BOB, _rv1);
+                const axis = _rv3;
+                if (bobUp) {
+                    const t = performance.now() * 0.001;
+                    axis.set(Math.sin(t * 1.3) * 0.04, 1, Math.cos(t * 1.1) * 0.04).normalize();
+                } else {
+                    at(FISH_BOB - 1, axis).sub(eye);
+                    if (axis.lengthSq() < 1e-8) axis.set(0, 1, 0);
+                    axis.normalize();
+                }
+                this.bobber.quaternion.setFromUnitVectors(_rUp, axis);
+                this.bobber.position.copy(eye).addScaledVector(axis, FISH_BOBBER_EYE);
+                const hook = at(FISH_HOOK, _rv1);
+                const up = at(FISH_HOOK - 1, _rv2).sub(hook);
+                if (up.lengthSq() < 1e-8) up.set(0, 1, 0);
+                this.hook.group.position.copy(hook);
+                this.hook.group.quaternion.setFromUnitVectors(_rUp, up.normalize());
+                this.sinker.position.copy(at(FISH_SINKER, _rv2));
+            }
+            // pelampung baru mendarat di air: cipratan + riak (dan di layar host ikan sekitar ikut kaget)
+            const TP = window.TerraPaint;
+            if (anchored && !this.wasAnchored && rigVis && TP && TP.waterSplash && TP.waterDepthAt) {
+                const bx = world[FISH_BOB * 3], bz = world[FISH_BOB * 3 + 2];
+                if (TP.waterDepthAt(bx, bz) > 0.12) {
+                    const lvl = TP.waterLevelAt(bx, bz);
+                    TP.waterSplash(bx, lvl, bz, 0.22, 0.05);
+                    TP.waterRing(bx, bz, 0.55);
+                    TP.waterRing(bx, bz, 0.35, 0.3);
+                    if (TP.waterNoise) TP.waterNoise(bx, bz, 0.35);
+                }
+            }
+            this.wasAnchored = anchored && rigVis;
+
+            // ----- ikan yang sedang ditarik / diangkat -----
+            const f = d.f;
+            if (Array.isArray(f) && f.length >= 13) {
+                this.ensureFish(f[0], f[1]);
+                const m = this.fishMesh;
+                const first = !m.visible;
+                m.visible = true;
+                const fk = first ? 1 : k;
+                m.position.lerp(_rv1.set(f[2], f[3], f[4]), fk);
+                m.quaternion.slerp(_rq1.set(f[5], f[6], f[7], f[8]).normalize(), fk);
+                m.scale.setScalar(f[9] || 0.3);
+                // ikan yang sedang dilawan pemain lain: riak V & percikan di permukaan seperti di layar pemancingnya
+                const TPw = window.TerraPaint;
+                if (TPw && TPw.wakeExtra && dt > 0) {
+                    const px = this.fishPrev ? this.fishPrev.x : m.position.x, pz = this.fishPrev ? this.fishPrev.z : m.position.z;
+                    const vx = (m.position.x - px) / dt, vz = (m.position.z - pz) / dt;
+                    this.fishV = this.fishV || { x: 0, z: 0 };
+                    this.fishV.x += (vx - this.fishV.x) * Math.min(1, dt * 6);
+                    this.fishV.z += (vz - this.fishV.z) * Math.min(1, dt * 6);
+                    const lvl = TPw.waterLevelAt ? TPw.waterLevelAt(m.position.x, m.position.z) : NaN;
+                    if (lvl === lvl && m.position.y < lvl + 0.05) {
+                        const L = m.scale.x, near = THREE.MathUtils.clamp(1 - (lvl - m.position.y - L * 0.1) / 0.55, 0, 1);
+                        TPw.wakeExtra(m.position.x, m.position.z, this.fishV.x, this.fishV.z, Math.max(0.06, L * 0.28), 0.35 + 0.65 * near);
+                        const sp = Math.hypot(this.fishV.x, this.fishV.z);
+                        this.fishSplashT = (this.fishSplashT || 0) - dt;
+                        if (sp > 1.2 && this.fishSplashT <= 0 && Math.random() < dt * 2 && TPw.waterSpray) {
+                            this.fishSplashT = 0.8;
+                            TPw.waterSpray(m.position.x, lvl, m.position.z, 10, 0.45, this.fishV.x * 0.1, this.fishV.z * 0.1);
+                            if (TPw.waterRing) TPw.waterRing(m.position.x, m.position.z, 0.5);
+                        }
+                    }
+                    this.fishPrev = this.fishPrev || new THREE.Vector3();
+                    this.fishPrev.copy(m.position);
+                }
+                const ph = m.userData.ph;
+                if (ph) {
+                    this.fishPh += dt * 10;
+                    ph.array[0] = this.fishPh;
+                    ph.array[1] = f[10];
+                    ph.array[2] = f[11];
+                    ph.array[3] += (f[12] - ph.array[3]) * k;
+                    ph.needsUpdate = true;
+                }
+            } else if (this.fishMesh) {
+                this.fishMesh.visible = false;
+                this.fishPrev = null;
+            }
+            this.fresh = false;
+        }
+
+        dispose() {
+            this.hide();
+            if (this.rod) { scene.remove(this.rod.group); this.rod.dispose(); }
+            if (this.hook) scene.remove(this.hook.group);
+            [this.bobber, this.sinker].forEach(o => o && scene.remove(o));
+            [this.lineRod, this.lineFree].forEach(l => { if (l) { scene.remove(l); l.geometry.dispose(); } });
+            if (this.lineMat) this.lineMat.dispose();
+            this.disposeFish();
+            this.rod = this.hook = this.bobber = this.sinker = this.lineRod = this.lineFree = null;
+        }
     }
 
     // ---------- Satu pemain lain ----------
@@ -107,8 +435,9 @@
             this.dead = false;
             this.stage = null;
             this.instance = null;
+            this.fishing = new RemoteFishing();
             this.tag = createNameTag();
-            scene.add(this.tag.sprite);
+            this.tagPos = null;
             this.buildModel();
         }
 
@@ -151,6 +480,7 @@
             this.dead = !!msg.d;
             if (msg.st !== undefined) this.stage = msg.st;
             if (msg.c && msg.c !== this.char) this.setChar(msg.c);
+            if (msg.a !== undefined || msg.p !== undefined) this.fishing.push(msg.fi);
         }
 
         sampleTransform(now) {
@@ -236,27 +566,300 @@
             const pose = this.sampleTransform(now);
             const visible = !!pose && sameStage && inst.isLoaded;
             inst.root.visible = visible;
-            this.tag.sprite.visible = visible;
-            if (!visible) return;
+            this.tagPos = null;
+            if (!visible) { setTagShown(this.tag, false); this.fishing.hide(); return; }
             inst.root.position.set(pose.x, pose.y, pose.z);
             inst.root.rotation.y = pose.r;
             this.applyAnimation(dt);
+            this.fishing.update(dt, inst, visible && !this.dead);
             const info = window.PandoraNet ? PandoraNet.player(this.id) : null;
             const isHost = !!(PandoraNet.room && PandoraNet.room.hostId === this.id);
-            drawNameTag(this.tag, (info && info.name) || this.name || 'Pemain', this.hp, isHost, this.dead || stale);
-            this.tag.sprite.position.set(pose.x, pose.y + TAG_HEIGHT, pose.z);
-            this.tag.sprite.material.opacity = stale ? 0.45 : 1;
+            drawNameTag(this.tag, (info && info.name) || this.name || 'Pemain', this.hp, isHost, this.dead, stale);
+            this.tagPos = [pose.x, pose.y + TAG_HEIGHT, pose.z];
+        }
+
+        // Setelah kamera final untuk frame ini (dipanggil dari render loop), supaya nama tidak bergetar
+        placeTag() {
+            if (!this.tagPos) { setTagShown(this.tag, false); return; }
+            placeNameTag(this.tag, this.tagPos[0], this.tagPos[1], this.tagPos[2]);
         }
 
         dispose() {
+            this.fishing.dispose();
             if (this.instance && this.instance.root) scene.remove(this.instance.root);
             if (this.instance && this.instance.mixer) this.instance.mixer.stopAllAction();
-            scene.remove(this.tag.sprite);
-            this.tag.texture.dispose();
-            this.tag.sprite.material.dispose();
+            this.tag.root.remove();
             this.instance = null;
         }
     }
+
+
+    // ---------- Ikan bersama (multiplayer) ----------
+    // Host menjalankan otak semua ikan Terra Paint dan menyiarkan posisinya 5x per detik; pemain lain hanya
+    // menampilkan ikan dari siaran itu, jadi jenis, ukuran, posisi & gerak ikan sama di semua layar.
+    // Ikan yang sedang didekati umpan pemain lain "dipinjam" pemain itu: otaknya jalan di layar pemancing,
+    // posisinya dikirim lewat paket state ('wf') dan host meneruskannya ke semua. Pesan ke host:
+    // (nomor ikan dikirim sebagai 'fid': field 'id' diisi server dengan id pengirim)
+    //   fc = pinjam ikan, ft = ikan diambil (mulai mematuk), fr = ikan kembali ke air / batal, fl = umpan hidup.
+    const FISH_NET_HZ = 5;
+    const FISH_TOMB_MS = 6000;
+    const FISH_ST = ['cruise', 'rest', 'hide', 'flee', 'dart'];
+    const r100 = v => Math.round(v * 100);
+
+    const PandoraFishNet = {
+        role: null,          // 'host' | 'client' | null (bukan multiplayer)
+        owned: new Map(),    // klien: id -> ikan yang sedang dipinjam layar ini
+        tomb: new Map(),     // klien: id -> waktu ikan diambil (siaran host yang tertinggal diabaikan)
+        sendAcc: 0,
+        lastHost: 0,
+
+        tp() {
+            const TP = window.TerraPaint;
+            return TP && Array.isArray(TP.fish) && TP.fishSpecies ? TP : null;
+        },
+        net() { return window.PandoraNet; },
+        hostId() { const n = this.net(); return n && n.room ? n.room.hostId : null; },
+        isClient() { return this.role === 'client'; },
+        isHost() { return this.role === 'host'; },
+
+        setRole(role) {
+            if (role === this.role) return;
+            const prev = this.role;
+            this.role = role;
+            const TP = this.tp();
+            if (TP) TP.fishNetRole = role;
+            if (!TP) return;
+            if (role === 'client') {
+                // ikan lokal hasil acak layar ini dibuang; daftar diisi siaran host
+                TP.fish.length = 0;
+                this.owned.clear();
+            } else {
+                // jadi host / keluar dari multiplayer: semua ikan kembali punya otak lokal
+                for (const f of TP.fish) { f.net = false; f.owner = null; f.claimed = false; f.own = false; f.scare = 0; f.nt = null; }
+                this.owned.clear();
+                if (prev === 'client' && !role && TP.fishResync) TP.fishResync();
+            }
+        },
+
+        stop() { this.setRole(null); this.tomb.clear(); },
+
+        makeFish(id, k, x, z, y, h, sp, sz) {
+            return {
+                id, k, x, z, y, vy: 0, h, sp, tsp: sp, turn: 0, ph: Math.random() * 6.283, s: sz,
+                dz: Math.random(), t: 1 + Math.random() * 2, st: 'cruise', wan: Math.random() * 6.283, pitch: 0, scare: 0
+            };
+        },
+
+        byId(id) {
+            const TP = this.tp();
+            if (!TP) return null;
+            for (const f of TP.fish) if (f.id === id) return f;
+            return null;
+        },
+
+        // ----- dipanggil tiap frame (render loop lewat PandoraRemotePlayers.update) -----
+        update(dt) {
+            const net = this.net();
+            const TP = this.tp();
+            const mp = !!(net && net.inGame && net.room && PandoraRemotePlayers.active);
+            this.setRole(!mp || !TP ? null : (net.room.hostId === net.myId ? 'host' : 'client'));
+            if (!this.role) return;
+            if (this.role === 'client') this.updateClient(TP);
+            this.sendAcc += dt;
+            if (this.sendAcc < 1 / FISH_NET_HZ) return;
+            this.sendAcc = 0;
+            if (this.role === 'host') this.broadcast(TP);
+        },
+
+        // host: siarkan semua ikan. Per ikan: id, jenis, x, z, y, arah, laju (x100), ukuran (x1000), bendera
+        // (bit 0-2 keadaan, bit 3 sedang takut, bit 4 dipinjam umpan seseorang)
+        broadcast(TP) {
+            const out = [];
+            const busyF = window.PandoraFishing && PandoraFishing.candidate ? PandoraFishing.candidate.f : null;
+            for (const f of TP.fish) {
+                if (!(f.y === f.y)) continue;
+                if (!f.id && TP.fishNewId) f.id = TP.fishNewId();
+                let st = FISH_ST.indexOf(f.st); if (st < 0) st = 4;
+                const h = Math.atan2(Math.sin(f.h), Math.cos(f.h));
+                const flags = st | ((f.scare > 0 || f.esc > 0) ? 8 : 0) | ((f.owner || f === busyF) ? 16 : 0);
+                out.push(f.id, f.k, r100(f.x), r100(f.z), r100(f.y), r100(h), r100(f.sp || 0), Math.round(f.s * 1000), flags);
+            }
+            this.net().sendEvent('fish', { f: out, st: window.currentStageId || null });
+        },
+
+        // klien: terima siaran host
+        onFish(msg) {
+            if (this.role !== 'client' || !Array.isArray(msg.f)) return;
+            if ((msg.st || null) !== (window.currentStageId || null)) return;
+            const TP = this.tp();
+            if (!TP) return;
+            const now = performance.now();
+            this.lastHost = now;
+            const seen = new Set();
+            const index = new Map();
+            for (const f of TP.fish) if (f.id) index.set(f.id, f);
+            const A = msg.f;
+            for (let i = 0; i + 8 < A.length; i += 9) {
+                const id = A[i], k = A[i + 1];
+                if (!TP.fishSpecies[k]) continue;
+                seen.add(id);
+                const t = this.tomb.get(id);
+                if (t && now - t < FISH_TOMB_MS) continue;
+                const x = A[i + 2] / 100, z = A[i + 3] / 100, y = A[i + 4] / 100, h = A[i + 5] / 100, sp = A[i + 6] / 100, sz = A[i + 7] / 1000, fl = A[i + 8];
+                let f = index.get(id);
+                if (!f) {
+                    f = this.makeFish(id, k, x, z, y, h, sp, sz);
+                    f.net = true;
+                    TP.fish.push(f);
+                    index.set(id, f);
+                }
+                if (TP.fishSeqAtLeast) TP.fishSeqAtLeast(id);
+                f.k = k; f.s = sz;
+                f.claimed = !!(fl & 16);
+                if (f.own) continue; // ikan pinjaman layar ini: posisinya dari otak lokal
+                const st = FISH_ST[fl & 7] || 'cruise';
+                f.st = st;
+                f.scare = (fl & 8) ? 1 : 0;
+                f.nt = { x, z, y, h, sp, at: now, rest: st === 'rest' || st === 'hide' || st === 'hold' };
+            }
+            // ikan yang tidak lagi disiarkan sudah diambil / hilang di host
+            for (let i = TP.fish.length - 1; i >= 0; i--) {
+                const f = TP.fish[i];
+                if (f.own || (f.id && seen.has(f.id))) continue;
+                if (f.net || f.id) TP.fish.splice(i, 1);
+            }
+            for (const [id, t] of this.tomb) if (now - t > FISH_TOMB_MS) this.tomb.delete(id);
+        },
+
+        // klien: pinjam ikan yang dipilih umpan sendiri, lepaskan saat batal, laporkan saat diambil / dikembalikan
+        updateClient(TP) {
+            const F = window.PandoraFishing;
+            const cand = F && F.candidate && !F.candidate.nibbling ? F.candidate.f : null;
+            if (cand && cand.id && !cand.own && TP.fish.includes(cand)) {
+                cand.own = true; cand.net = false; cand.scare = 0; cand.nt = null;
+                cand.ownUntil = 0;
+                this.owned.set(cand.id, cand);
+                this.toHost('fc', { fid: cand.id });
+            }
+            const now = performance.now();
+            for (const [id, f] of this.owned) {
+                if (!TP.fish.includes(f)) { // umpan dipatuk: ikan pindah ke engine memancing
+                    this.owned.delete(id);
+                    this.tomb.set(id, now);
+                    this.toHost('ft', { fid: id });
+                    continue;
+                }
+                if (f === cand) continue;
+                if (f.ownUntil > now) continue;
+                // batal / masa kembali ke air selesai: serahkan lagi ke host di posisi sekarang
+                this.owned.delete(id);
+                f.own = false; f.net = true;
+                f.nt = { x: f.x, z: f.z, y: f.y, h: f.h, sp: f.sp || 0, at: now, rest: false };
+                this.toHost('fr', this.fishMsg(f, false));
+            }
+            // ikan yang dikembalikan engine memancing ke air (lepas / dilepas dari tas)
+            for (let i = TP.fish.length - 1; i >= 0; i--) {
+                const f = TP.fish[i];
+                if (f.net || f.own) continue;
+                const msg = this.fishMsg(f, f.scare > 0);
+                const me = window.wolfCharacter && wolfCharacter.root ? wolfCharacter.root.position : null;
+                if (me) { msg.rx = r100(me.x); msg.rz = r100(me.z); }
+                this.toHost('fr', msg);
+                if (f.id) {
+                    // tetap berenang kabur dengan otak lokal sebentar, lalu ikut siaran host lagi
+                    this.tomb.delete(f.id);
+                    f.own = true; f.ownUntil = performance.now() + 2500;
+                    this.owned.set(f.id, f);
+                } else {
+                    TP.fish.splice(i, 1); // ikan baru: host memberi nomor & menyiarkannya
+                }
+            }
+        },
+
+        fishMsg(f, scared) {
+            return { fid: f.id || 0, k: f.k, x: r100(f.x), z: r100(f.z), y: r100(f.y), h: r100(f.h), s: Math.round(f.s * 1000), sc: scared ? 1 : 0 };
+        },
+
+        toHost(ev, data) {
+            const net = this.net(), host = this.hostId();
+            if (net && host) net.sendEvent(ev, data, host);
+        },
+
+        sendLure(bx, bz, pw, rx, rz, cand) {
+            this.toHost('fl', { x: r100(bx), z: r100(bz), pw: Math.round(pw * 100), rx: r100(rx), rz: r100(rz), c: cand && cand.id ? cand.id : 0 });
+        },
+
+        // klien: posisi ikan pinjaman ikut paket state (15x per detik)
+        ownedSnapshot() {
+            if (this.role !== 'client' || !this.owned.size) return undefined;
+            const out = [];
+            for (const f of this.owned.values()) {
+                if (!(f.y === f.y)) continue;
+                out.push(f.id, r100(f.x), r100(f.z), r100(f.y), r100(Math.atan2(Math.sin(f.h), Math.cos(f.h))), r100(f.sp || 0));
+            }
+            return out.length ? out : undefined;
+        },
+
+        // host: posisi ikan pinjaman dari paket state pemiliknya
+        onOwnerState(id, wf) {
+            if (this.role !== 'host' || !Array.isArray(wf)) return;
+            const now = performance.now();
+            for (let i = 0; i + 5 < wf.length; i += 6) {
+                const f = this.byId(wf[i]);
+                if (!f || f.owner !== id) continue;
+                f.nt = { x: wf[i + 1] / 100, z: wf[i + 2] / 100, y: wf[i + 3] / 100, h: wf[i + 4] / 100, sp: wf[i + 5] / 100, at: now, rest: false };
+            }
+        },
+
+        // host: pesan dari pemain lain
+        onHostEvent(ev, from, d) {
+            if (this.role !== 'host') return;
+            const TP = this.tp();
+            if (!TP) return;
+            const F = window.PandoraFishing;
+            if (ev === 'fc') {
+                const f = this.byId(d.fid);
+                if (!f || (f.owner && f.owner !== from)) return;
+                // ikan yang sedang didekati umpan host sendiri tetap milik host
+                if (F && F.candidate && F.candidate.f === f) return;
+                f.owner = from; f.net = true; f.scare = 0;
+                f.nt = { x: f.x, z: f.z, y: f.y, h: f.h, sp: f.sp || 0, at: performance.now(), rest: false };
+            } else if (ev === 'ft') {
+                const f = this.byId(d.fid);
+                if (f && f.owner === from) TP.fish.splice(TP.fish.indexOf(f), 1);
+            } else if (ev === 'fr') {
+                const x = d.x / 100, z = d.z / 100, y = d.y / 100, h = d.h / 100;
+                let f = d.fid ? this.byId(d.fid) : null;
+                if (f && f.owner && f.owner !== from) return;
+                if (!f) {
+                    if (!TP.fishSpecies[d.k]) return;
+                    const id = d.fid && !this.byId(d.fid) ? d.fid : (TP.fishNewId ? TP.fishNewId() : 0);
+                    f = this.makeFish(id, d.k, x, z, y, h, 0.3, (d.s || 300) / 1000);
+                    if (TP.fishSeqAtLeast) TP.fishSeqAtLeast(id);
+                    TP.fish.push(f);
+                }
+                f.owner = null; f.net = false; f.nt = null;
+                f.x = x; f.z = z; f.y = y === y ? y : NaN; f.h = h;
+                if (d.sc) {
+                    const P = TP.fishSpecies[f.k];
+                    const rx = typeof d.rx === 'number' ? d.rx / 100 : x, rz = typeof d.rz === 'number' ? d.rz / 100 : z;
+                    Object.assign(f, { st: 'flee', t: 2.5, scare: 2.5, fx: rx, fz: rz, alert: 2, sp: P.spd[1], tsp: P.spd[1] });
+                }
+            } else if (ev === 'fl') {
+                if (!F || !F.attractFish) return;
+                const cand = d.c ? this.byId(d.c) : null;
+                F.attractFish(d.x / 100, d.z / 100, (d.pw || 0) / 100, d.rx / 100, d.rz / 100, cand);
+            }
+        },
+
+        // pemain keluar: ikan pinjamannya kembali ke otak host
+        releaseOwner(id) {
+            const TP = this.tp();
+            if (this.role !== 'host' || !TP) return;
+            for (const f of TP.fish) if (f.owner === id) { f.owner = null; f.net = false; f.nt = null; }
+        }
+    };
+    window.PandoraFishNet = PandoraFishNet;
 
     // ---------- Pengelola ----------
     const PandoraRemotePlayers = {
@@ -272,7 +875,8 @@
             this._unsubs = [
                 net.on('state', msg => this.onState(msg)),
                 net.on('left', msg => this.remove(msg.id)),
-                net.on('room', room => this.syncRoster(room))
+                net.on('room', room => this.syncRoster(room)),
+                net.on('game-event', msg => this.onGameEvent(msg))
             ];
             if (net.room) this.syncRoster(net.room);
             this._sendTimer = setInterval(() => this.sendLocalState(), 1000 / SEND_HZ);
@@ -284,6 +888,7 @@
             this._sendTimer = null;
             this._unsubs.forEach(off => off());
             this._unsubs = [];
+            PandoraFishNet.stop();
             this.players.forEach(p => p.dispose());
             this.players.clear();
         },
@@ -311,9 +916,17 @@
                 this.players.set(msg.id, remote);
             }
             remote.push(msg);
+            if (msg.wf) PandoraFishNet.onOwnerState(msg.id, msg.wf);
+        },
+
+        onGameEvent(msg) {
+            if (!this.active || !msg || msg.id === PandoraNet.myId) return;
+            if (msg.ev === 'fish') PandoraFishNet.onFish(msg);
+            else if (msg.ev === 'fc' || msg.ev === 'ft' || msg.ev === 'fr' || msg.ev === 'fl') PandoraFishNet.onHostEvent(msg.ev, msg.id, msg);
         },
 
         remove(id) {
+            PandoraFishNet.releaseOwner(id);
             const remote = this.players.get(id);
             if (!remote) return;
             remote.dispose();
@@ -345,16 +958,35 @@
                 hp: r2(hp),
                 d: ch.isDead ? 1 : 0,
                 c: window.currentFoxSpeciesKey || ch.speciesKey,
-                st: window.currentStageId || null
+                st: window.currentStageId || null,
+                fi: (window.PandoraFishing && PandoraFishing.netSnapshot) ? (PandoraFishing.netSnapshot() || undefined) : undefined,
+                wf: PandoraFishNet.ownedSnapshot()
             });
         },
 
         // Dipanggil render loop setiap frame
         update(dt) {
-            if (!this.active || this.players.size === 0) return;
+            if (!this.active) return;
+            PandoraFishNet.update(dt);
+            if (this.players.size === 0) return;
             const now = performance.now();
             const myStage = window.currentStageId || null;
             this.players.forEach(p => p.update(dt, now, myStage));
+        },
+
+        // Akar model pemain lain yang sedang tampil (dipakai efek air, basah & tanaman di Terra Paint)
+        roots() {
+            const out = this._roots || (this._roots = []);
+            out.length = 0;
+            if (!this.active) return out;
+            this.players.forEach(p => { const r = p.instance && p.instance.root; if (r && r.visible && r.parent) out.push(r); });
+            return out;
+        },
+
+        // Papan nama diproyeksikan setelah kamera bergerak (render loop, sesudah semua sistem)
+        updateTags() {
+            if (!this.active || this.players.size === 0) return;
+            this.players.forEach(p => p.placeTag());
         },
 
         // Pemain tidak muncul bertumpuk di satu titik spawn: tiap kursi room mendapat posisi melingkar

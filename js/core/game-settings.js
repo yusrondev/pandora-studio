@@ -96,7 +96,8 @@ const PandoraSettings = {
 // Rekomendasi: mencari kualitas tertinggi yang masih sanggup menahan 60 FPS di perangkat ini.
 // Hasilnya disimpan, jadi pembukaan berikutnya langsung mulai dari tingkat yang tepat.
 const PandoraAutoQuality = {
-    storageKey: window.PANDORA_RUNTIME ? 'pandora.autoquality.game.v1' : 'pandora.autoquality.studio.v1',
+    // v2: hasil lama bisa salah (turun ke dasar + kunci 30 FPS karena layar/browser dibatasi 30 Hz), jadi diukur ulang
+    storageKey: window.PANDORA_RUNTIME ? 'pandora.autoquality.game.v2' : 'pandora.autoquality.studio.v2',
     level: AUTO_START_DESKTOP,
     ceiling: AUTO_QUALITY_LEVELS.length - 1,
     ceilingAt: 0,
@@ -107,6 +108,8 @@ const PandoraAutoQuality = {
     slowWindows: 0,
     stableSince: 0,
     raisedAt: -Infinity,
+    dropFrom: null,     // { level, fps }: tingkat & FPS sebelum turun, untuk menguji apakah turun memang membantu
+    refreshCap: 0,      // >0: browser/layar hanya memberi FPS sebesar ini (Mode Daya Rendah iOS, panas, 30 Hz)
 
     load() {
         this.level = PANDORA_IS_PHONE ? AUTO_START_PHONE : AUTO_START_DESKTOP;
@@ -160,13 +163,33 @@ const PandoraAutoQuality = {
         const fps = this.frames * 1000 / (now - this.windowStart);
         this.windowStart = now;
         this.frames = 0;
-        const target = frameLimit > 0 ? Math.min(frameLimit, AUTO_TARGET_FPS) : AUTO_TARGET_FPS;
+        let target = frameLimit > 0 ? Math.min(frameLimit, AUTO_TARGET_FPS) : AUTO_TARGET_FPS;
+
+        // Uji setelah turun tingkat: bila FPS naik, turun memang membantu (beban grafis) dan uji selesai.
+        // Bila sampai tingkat terendah pun FPS tidak pernah naik, yang membatasi bukan grafis (mis. iPhone
+        // Mode Daya Rendah mengunci browser di 30 FPS): kualitas dikembalikan dan target mengikuti batas itu,
+        // bukan berakhir di gambar paling buram yang dikunci 30 FPS.
+        if (this.dropFrom) {
+            const from = this.dropFrom;
+            if (fps >= from.fps * 1.08) {
+                this.dropFrom = null;
+            } else if (this.level === 0 && fps < target * AUTO_DROP_RATIO) {
+                this.dropFrom = null;
+                this.refreshCap = Math.max(20, Math.round(Math.max(fps, from.fps)));
+                this.setLevel(from.level, now);
+                return;
+            }
+        }
+        // Batas terlewati jauh: Mode Daya Rendah dimatikan / perangkat sudah dingin
+        if (this.refreshCap && fps > this.refreshCap * 1.15) this.refreshCap = 0;
+        if (this.refreshCap) target = Math.min(target, this.refreshCap);
 
         if (fps < target * AUTO_DROP_RATIO) {
             this.stableSince = now;
             this.slowWindows++;
             if (this.slowWindows < AUTO_DROP_WINDOWS) return;
             if (this.level === 0) {
+                if (this.dropFrom) return; // masih diuji di atas
                 if (!this.capped) {
                     this.capped = true;
                     this.ceiling = 0;
@@ -180,6 +203,7 @@ const PandoraAutoQuality = {
                 this.ceiling = this.level - 1;
                 this.ceilingAt = Date.now();
             }
+            if (!this.dropFrom) this.dropFrom = { level: this.level, fps };
             this.setLevel(this.level - 1, now);
             return;
         }
@@ -478,7 +502,10 @@ const FpsCounter = {
             const info = renderer.info.render;
             this.el.textContent = Math.round(this.frames * 1000 / (now - this.since)) + ' FPS' + auto
                 + ' | ' + info.calls + ' dc | ' + Math.round(info.triangles / 1000) + 'k'
-                + ' | JS ' + this.jsMs.toFixed(0) + ' GL ' + this.renderMs.toFixed(0) + ' ms';
+                + ' | JS ' + this.jsMs.toFixed(0) + ' GL ' + this.renderMs.toFixed(0) + ' ms'
+                + ' | ' + renderer.domElement.width + '×' + renderer.domElement.height
+                + (PandoraAutoQuality.refreshCap ? ' | layar ' + PandoraAutoQuality.refreshCap + 'Hz' : '')
+                + (PandoraSettings.values.graphics === 'auto' && PandoraAutoQuality.capped ? ' | kunci 30' : '');
             this.frames = 0;
             this.since = now;
         }

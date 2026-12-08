@@ -3003,7 +3003,7 @@ vec3 impN(vec4 n, float a, float th){ vec3 d = n.rgb / max(a, 1e-3) * 2. - 1.; r
         sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aR; attribute vec2 aF; varying vec3 vRU; varying vec2 vRF; varying vec2 vWP; uniform mat4 uRTM; varying vec4 vRP;')
             .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRU = aR; vRF = aF; vec4 wp4 = modelMatrix*vec4(position,1.); vWP = wp4.xz; vRP = uRTM*wp4;');
         sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-uniform float uTime; uniform sampler2D uWN; uniform vec3 uSkyCol; uniform sampler2D uFoamT; uniform vec4 uFoamB; uniform vec4 uRise[4]; uniform vec4 uWake[16]; uniform vec4 uTrail[32]; uniform vec3 uUWCol; uniform float uCamUW; uniform vec4 uWader[2]; uniform vec4 uWaderV[2]; uniform vec4 uSplash[2]; uniform sampler2D uRefl; uniform float uReflOn; varying vec4 vRP;
+uniform float uTime; uniform sampler2D uWN; uniform vec3 uSkyCol; uniform sampler2D uFoamT; uniform vec4 uFoamB; uniform vec4 uRise[4]; uniform vec4 uWake[16]; uniform vec4 uTrail[64]; uniform vec3 uUWCol; uniform float uCamUW; uniform vec4 uWader[2]; uniform vec4 uWaderV[2]; uniform vec4 uSplash[2]; uniform sampler2D uRefl; uniform float uReflOn; varying vec4 vRP;
 uniform sampler2D uSceneC; uniform float uDS; uniform vec2 uResInv; uniform float uNear; uniform float uFar; uniform float uSceneSRGB; varying vec3 vRU; varying vec2 vRF; varying vec2 vWP;
 vec2 wnt(vec2 uv){ return texture(uWN, uv).xy*2.-1.; }
 vec3 tpDec(vec4 c){ return uSceneSRGB > .5 ? sRGBToLinear(c).rgb : c.rgb; }`)
@@ -3025,18 +3025,20 @@ vec3 tpDec(vec4 c){ return uSceneSRGB > .5 ? sRGBToLinear(c).rgb : c.rgb; }`)
    // .xy = posisi, .z = waktu, .w = kekuatan (0..1) + 2*floor(kecepatan*4)
    // Dua lintasan: (1) jarak terdekat ke jalur, (2) rata-rata berbobot semua segmen yang hampir sama dekat, supaya
    // umur/kekuatan tidak melompat di sambungan segmen (penyebab V tampak putus-putus).
+   // Beberapa lintasan (pemain sendiri + pemain lain) berurutan dalam satu array: dipisah slot .z=-99 (.w=0), diakhiri .w=-1.
    float bx = 1e9;
-   for(int i=0;i<31;i++){ vec4 A = uTrail[i], B = uTrail[i+1]; if(B.z < -50. || A.z < -50.) break; if(A.z - B.z > .9) break;
+   for(int i=0;i<63;i++){ vec4 A = uTrail[i], B = uTrail[i+1]; if(A.w < -.5) break; if(B.z < -50. || A.z < -50. || A.z - B.z > .9) continue;
     vec2 ab = B.xy - A.xy; float L2 = dot(ab, ab); if(L2 < 1e-5) continue;
     float t = clamp(dot(vWP - A.xy, ab)/L2, 0., 1.); bx = min(bx, length(vWP - (A.xy + ab*t))); }
    float bAge = 0., bStr = 0., bSp = 0., bW = 0.; vec2 bDv = vec2(0.);
    if(bx < 7.){
-    for(int i=0;i<31;i++){ vec4 A = uTrail[i], B = uTrail[i+1]; if(B.z < -50. || A.z < -50.) break; if(A.z - B.z > .9) break;
+    float ps = 1.;
+    for(int i=0;i<63;i++){ vec4 A = uTrail[i], B = uTrail[i+1]; if(A.w < -.5) break; float hd = ps; ps = A.z < -50. ? 1. : 0.; if(B.z < -50. || A.z < -50. || A.z - B.z > .9) continue;
      vec2 ab = B.xy - A.xy; float L2 = dot(ab, ab); if(L2 < 1e-5) continue;
      float tr = dot(vWP - A.xy, ab)/L2, t = clamp(tr, 0., 1.); vec2 dv = vWP - (A.xy + ab*t); float x = length(dv);
      float wt = exp(-(x - bx)*9.); if(wt < .01) continue;
      float sA = floor(A.w*.5), sB = floor(B.w*.5), st = mix(A.w - sA*2., B.w - sB*2., t);
-     if(i == 0) st *= smoothstep(-.7, 0., tr*sqrt(L2)); // di depan kepala jalur: memudar, tidak ada cincin di depan badan
+     if(hd > .5) st *= smoothstep(-.7, 0., tr*sqrt(L2)); // di depan kepala jalur: memudar, tidak ada cincin di depan badan
      bW += wt; bAge += (uTime - mix(A.z, B.z, t))*wt; bStr += st*wt; bSp += mix(sA, sB, t)*.25*wt; bDv += dv/max(x, 1e-3)*wt; }
     if(bW > 0.){ bAge /= bW; bStr /= bW; bSp /= bW; bDv = normalize(bDv + vec2(1e-5))*bx; } }
    if(bx < 7. && bStr > .01){
@@ -3429,6 +3431,8 @@ vec3 tpDec(vec4 c){ return uSceneSRGB > .5 ? sRGBToLinear(c).rgb : c.rgb; }`)
     function fishSync() {
         ensureWL();
         if (!S.fishOn || !wlBox || !TP.ready) { FISH.length = 0; fishMeshes.forEach(m => { m.count = 0; }); return; }
+        // multiplayer: ikan hanya dibuat oleh host; pemain lain menerima daftar ikan dari host (js/multiplayer)
+        if (TP.fishNetRole === 'client') { if (TP._fishUI) TP._fishUI(); return; }
         const Hp = HA(), seg = SEG(), size = SIZE();
         const deep = []; for (let j = wlBox[1]; j <= wlBox[3]; j += 2) for (let i = wlBox[0]; i <= wlBox[2]; i += 2) { const o = j * VNW + i, w = WL[o]; if (w === w && w - Hp[o * 3 + 1] > 0.3) deep.push(o); }
         // target per jenis = populasi (ekor) di pengaturan map; total dibatasi daya tampung air (luas air x "Daya
@@ -3454,7 +3458,7 @@ vec3 tpDec(vec4 c){ return uSceneSRGB > .5 ? sRGBToLinear(c).rgb : c.rgb; }`)
                     const fx = x + (Math.random() - 0.5) * (P.school ? 0.8 : 1.5), fz = z + (Math.random() - 0.5) * (P.school ? 0.8 : 1.5); if (wAt(fx, fz) < P.min * 0.7) continue;
                     const s0 = P.size[0] + Math.pow(Math.random(), 1.5) * (P.size[1] - P.size[0]);
                     FISH.push({
-                        k, x: fx, z: fz, y: NaN, vy: 0, h: h0 + (Math.random() - 0.5) * (P.school ? 0.4 : 3), sp: P.spd[0], tsp: P.spd[0], turn: 0, ph: Math.random() * 6.283, s0, s: s0 * sizeK,
+                        id: fishSeq++, k, x: fx, z: fz, y: NaN, vy: 0, h: h0 + (Math.random() - 0.5) * (P.school ? 0.4 : 3), sp: P.spd[0], tsp: P.spd[0], turn: 0, ph: Math.random() * 6.283, s0, s: s0 * sizeK,
                         dz: Math.random(), t: Math.random() * 3, st: 'cruise', wan: Math.random() * 6.283, pitch: 0, scare: 0
                     });
                     have[k]++;
@@ -3463,7 +3467,11 @@ vec3 tpDec(vec4 c){ return uSceneSRGB > .5 ? sRGBToLinear(c).rgb : c.rgb; }`)
         }
         if (TP._fishUI) TP._fishUI();
     }
-    let fishCap = 0;
+    let fishCap = 0, fishSeq = 1;
+    // nomor unik ikan untuk sinkron multiplayer (ikan yang dikembalikan ke air tanpa nomor diberi nomor baru)
+    TP.fishNewId = () => fishSeq++;
+    TP.fishResync = () => fishSync();
+    TP.fishSeqAtLeast = n => { if (n >= fishSeq) fishSeq = n + 1; };
     // ukuran per jenis diubah di panel: ikan yang sudah ada ikut membesar/mengecil
     function fishResize() { FISH.forEach(f => { const P = FISH_SP[f.k]; if (f.s0 == null) f.s0 = f.s; f.s = f.s0 * fishCfgOf(P.n).size; }); }
     const _fq = new THREE.Quaternion(), _fe = new THREE.Euler(0, 0, 0, 'YXZ'), _fcnt = new Int32Array(FISH_SP.length);
@@ -3474,10 +3482,10 @@ vec3 tpDec(vec4 c){ return uSceneSRGB > .5 ? sRGBToLinear(c).rgb : c.rgb; }`)
     function fishGoal(x, z, need, R) { let best = null, bd = need; for (let r = 1; r <= (R || 6); r += r < 6 ? 1 : 3) { for (let a = 0; a < 16; a++) { const px = x + Math.cos(a * 0.3927) * r, pz = z + Math.sin(a * 0.3927) * r, d = wAt(px, pz); if (d > bd) { bd = d; best = [px, pz]; } } if (best && r >= 2) break; } return best; }
     /* ---------- karakter di air: riak, busa kontak, cipratan, dan ancaman bagi ikan ---------- */
     const WAKE_N = 16;
-    const TRAIL_N = 32, TRAIL = []; // jejak lintasan pemain di air (world-anchored) untuk wake berbentuk V
-    const WAKE_U = { uWake: { value: Array.from({ length: WAKE_N }, () => new THREE.Vector4(0, 0, -99, 0)) }, uTrail: { value: Array.from({ length: TRAIL_N }, () => new THREE.Vector4(0, 0, -99, 0)) }, uWader: { value: [new THREE.Vector4(), new THREE.Vector4()] }, uWaderV: { value: [new THREE.Vector4(), new THREE.Vector4()] }, uSplash: { value: [new THREE.Vector4(0, 0, -99, 0), new THREE.Vector4(0, 0, -99, 0)] } };
+    const TRAIL_N = 64, TRAIL_PER = 32, TRAILS = new Map(); // jejak lintasan tiap pemain (sendiri & online) di air (world-anchored) untuk wake berbentuk V
+    const WAKE_U = { uWake: { value: Array.from({ length: WAKE_N }, () => new THREE.Vector4(0, 0, -99, 0)) }, uTrail: { value: Array.from({ length: TRAIL_N }, () => new THREE.Vector4(0, 0, -99, -1)) }, uWader: { value: [new THREE.Vector4(), new THREE.Vector4()] }, uWaderV: { value: [new THREE.Vector4(), new THREE.Vector4()] }, uSplash: { value: [new THREE.Vector4(0, 0, -99, 0), new THREE.Vector4(0, 0, -99, 0)] } };
     let wakeI = 0;
-    const WADERS = new Map(), THREATS = [], NOISE = []; let trailHead = null;
+    const WADERS = new Map(), THREATS = [], NOISE = [];
     const wakeRing = (x, z, amp, delay) => WAKE_U.uWake.value[wakeI++ % WAKE_N].set(x, z, GU.uTime.value + (delay || 0), amp);
     let splI = 0; const splashFoam = (x, z, pw) => WAKE_U.uSplash.value[splI++ % 2].set(x, z, GU.uTime.value, pw);
     // tetesan & kabut cipratan: titik berukuran dunia, jatuh balistik dengan hambatan udara, hilang saat kembali ke permukaan
@@ -3561,6 +3569,7 @@ void main(){ vec2 p = gl_PointCoord - .5; p.y = -p.y; float o = abs(vO); if(o <=
         const PU = PUSH_U.uPush.value, now = GU.uTime.value; let n = 0;
         const w = window.wolfCharacter, play = typeof isPlayMode !== 'undefined' && isPlayMode, list = [];
         if (play && w && w.root) list.push(w.root);
+        if (play && window.PandoraRemotePlayers) list.push(...PandoraRemotePlayers.roots()); // pemain lain (multiplayer) ikut merebahkan tanaman
         if (Array.isArray(window.spawnedFoxesList)) {
             const cp = camera.position, en = window.spawnedFoxesList.filter(f => f && f.root && f.root.parent && f.root.visible !== false).map(f => f.root);
             en.sort((a, b) => a.position.distanceToSquared(cp) - b.position.distanceToSquared(cp)); list.push(...en.slice(0, 4));
@@ -3659,6 +3668,8 @@ float wetK(){ float sub = smoothstep(uWetW + .05, uWetW - .01, vWetY); // terend
         dt = Math.max(1e-3, Math.min(dt, 0.1));
         const list = [], w = window.wolfCharacter, play = typeof isPlayMode !== 'undefined' && isPlayMode;
         if (play && w && w.root) list.push([w.root, 1]);
+        // pemain lain (multiplayer): cebur, cipratan langkah, riak V & badan basah sama seperti pemain sendiri
+        if (play && window.PandoraRemotePlayers) for (const r of PandoraRemotePlayers.roots()) list.push([r, 2]);
         if (Array.isArray(window.spawnedFoxesList)) for (const f of window.spawnedFoxesList) if (f && f.root && f.root.parent) list.push([f.root, 0]);
         let ui = 0;
         for (const [root, isP] of list) {
@@ -3696,7 +3707,7 @@ float wetK(){ float sub = smoothstep(uWetW + .05, uWetW - .01, vWetY); // terend
                 bigSplash(p.x, lvl, p.z, pw, s.vx, s.vz, R); splashFoam(p.x, p.z, Math.min(1.6, 0.4 + pw * 0.5));
                 wakeRing(p.x, p.z, Math.min(1.8, 0.8 + pw * 0.45)); wakeRing(p.x, p.z, Math.min(1.4, 0.5 + pw * 0.35), 0.22); wakeRing(p.x, p.z, Math.min(1, 0.3 + pw * 0.25), 0.5);
                 NOISE.push({ x: p.x, z: p.z, p: 0.8 + pw * 1.4 });
-                if (isP && fall > 1.2 && typeof foxSoundFX !== 'undefined' && foxSoundFX.playSplash) foxSoundFX.playSplash();
+                if (isP === 1 && fall > 1.2 && typeof foxSoundFX !== 'undefined' && foxSoundFX.playSplash) foxSoundFX.playSplash();
             }
             s.wet = true; s.dryT = 0;
             const sub = Math.min(1, dep / (0.55 * sc)), shallow = dep < 0.4 * sc, rn = sstep(2.4, 5.8, sp); // rn: 0 = jalan, 1 = lari
@@ -3721,15 +3732,17 @@ float wetK(){ float sub = smoothstep(uWetW + .05, uWetW - .01, vWetY); // terend
                 }
             }
             const vk = sstep(0.2, 0.9, sp) * (0.6 + 0.4 * rn) * (0.5 + sub * 0.5); // kekuatan V: jalan sudah terlihat, lari lebih kuat
-            if (isP) { // catat titik jalur tiap ~0.2 m selama bergerak di air
+            if (isP) { // catat titik jalur tiap ~0.2 m selama bergerak di air (pemain sendiri & pemain online: V sama persis)
+                let T = TRAILS.get(root); if (!T) { T = { pts: [], head: null, own: isP === 1 }; TRAILS.set(root, T); }
+                const TRAIL = T.pts; T.seen = GU.uTime.value;
                 const last = TRAIL[0], str0 = Math.min(1, sstep(0.15, 1.2, sp) * (0.45 + 0.55 * sub)) * Math.min(1.6, sc / 1.85);
                 const fresh = last && GU.uTime.value - last.t < 0.9, str = fresh ? last.str + (str0 - last.str) * 0.3 : str0 * 0.15; // kekuatan dihaluskan, jejak baru mulai lembut
-                const gap = Math.max(0.22, sp * 4.6 / (TRAIL_N - 2)); // jarak titik menyesuaikan kecepatan: jejak selalu mencakup umur penuh gelombang
+                const gap = Math.max(0.22, sp * 4.6 / (TRAIL_PER - 2)); // jarak titik menyesuaikan kecepatan: jejak selalu mencakup umur penuh gelombang
                 if (sp > 0.2 && (!last || Math.hypot(p.x - last.x, p.z - last.z) > gap || GU.uTime.value - last.t > 0.5)) {
                     TRAIL.unshift({ x: p.x, z: p.z, t: GU.uTime.value, str, sp });
-                    if (TRAIL.length > TRAIL_N - 1) TRAIL.length = TRAIL_N - 1;
+                    if (TRAIL.length > TRAIL_PER - 1) TRAIL.length = TRAIL_PER - 1;
                 }
-                trailHead = { x: p.x, z: p.z, str: sp > 0.2 ? str : 0, sp };
+                T.head = { x: p.x, z: p.z, str: sp > 0.2 ? str : 0, sp };
             }
             if (ui < 2) { UV[ui].set(sp > 0.1 ? s.vx / sp : 0, sp > 0.1 ? s.vz / sp : 0, sp, vk); U[ui++].set(p.x, p.z, Math.min(1, 0.3 + sp * 0.18), (0.12 + 0.05 * sub) * sc); } // radius pinggang ~0.25-0.35 m
         }
@@ -3743,14 +3756,25 @@ float wetK(){ float sub = smoothstep(uWetW + .05, uWetW - .01, vWetY); // terend
         for (const [r, s] of WADERS) if (GU.uTime.value - s.seen > 1) WADERS.delete(r);
         // Kirim jejak ke shader: [0] = posisi kini (kepala), lalu titik jalur terbaru -> terlama
         const now = GU.uTime.value, TU = WAKE_U.uTrail.value;
-        while (TRAIL.length && now - TRAIL[TRAIL.length - 1].t > 4.6) TRAIL.pop();
+        const me = window.wolfCharacter && window.wolfCharacter.root, mp = me ? me.position : null, chains = [];
+        for (const [r, T] of TRAILS) {
+            const P = T.pts; while (P.length && now - P[P.length - 1].t > 4.6) P.pop();
+            if (!P.length && now - (T.seen || 0) > 1) { TRAILS.delete(r); continue; }
+            if (!P.length) { T.head = null; continue; }
+            chains.push([T, T.own ? -1 : mp ? Math.hypot(r.position.x - mp.x, r.position.z - mp.z) : 0]);
+        }
+        chains.sort((a, b) => a[1] - b[1]); // pemain sendiri dulu, lalu pemain online terdekat
         const pack = (str, sp) => Math.max(0, Math.min(0.999, str)) + 2 * Math.floor(Math.min(sp, 12) * 4);
         let n = 0;
-        // kepala hanya disambung bila titik jalur terakhir masih baru (berhenti / diam: jejak lama tetap tertinggal & memudar)
-        if (trailHead && TRAIL.length && now - TRAIL[0].t < 0.6) TU[n++].set(trailHead.x, trailHead.z, now, pack(trailHead.str || TRAIL[0].str, trailHead.sp));
-        for (const q of TRAIL) { if (n >= TRAIL_N) break; TU[n++].set(q.x, q.z, q.t, pack(q.str, q.sp)); }
-        for (; n < TRAIL_N; n++) TU[n].set(0, 0, -99, 0);
-        trailHead = null;
+        for (const [T] of chains) {
+            if (n > 0) { if (n >= TRAIL_N - 3) break; TU[n++].set(0, 0, -99, 0); } // pemisah antar lintasan
+            const P = T.pts, h = T.head, end = Math.min(TRAIL_N - 1, n + TRAIL_PER);
+            // kepala hanya disambung bila titik jalur terakhir masih baru (berhenti / diam: jejak lama tetap tertinggal & memudar)
+            if (h && now - P[0].t < 0.6) TU[n++].set(h.x, h.z, now, pack(h.str || P[0].str, h.sp));
+            for (const q of P) { if (n >= end) break; TU[n++].set(q.x, q.z, q.t, pack(q.str, q.sp)); }
+            T.head = null;
+        }
+        for (; n < TRAIL_N; n++) TU[n].set(0, 0, -99, -1);
     }
     // Lonjakan kabur (C-start): tubuh menghentak berbalik menjauhi ancaman, melesat lalu meluncur ke air dalam; alarm menjalar ke tetangga
     /* ---------- peta perairan untuk ikan: sel 1 m, kedalaman + nomor genangan yang terhubung (flood fill), supaya
@@ -3841,6 +3865,26 @@ float wetK(){ float sub = smoothstep(uWetW + .05, uWetW - .01, vWetY); // terend
             if (d < R) { g.pend = 0.05 + d * 0.06 + Math.random() * 0.08; g.px = tx; g.pz = tz; g.pk = k * 0.8; } // gelombang alarm (efek Trafalgar)
         }
     }
+    // Ikan yang dikendalikan lewat jaringan: kejar posisi terakhir yang diterima (diperkirakan maju sesuai laju
+    // dan arah kepala selama paket berikutnya belum tiba), lalu turunkan kibasan ekor, belokan & tunduk badan
+    // dari gerak yang dihasilkan supaya animasinya sama hidupnya dengan ikan ber-otak lokal.
+    function fishNetStep(f, dt, L) {
+        const T = f.nt; if (!T) return;
+        const age = Math.min(0.6, (performance.now() - T.at) / 1000);
+        const tx = T.x + Math.cos(T.h) * T.sp * 1.4 * age, tz = T.z + Math.sin(T.h) * T.sp * 1.4 * age;
+        if (f.y !== f.y || (tx - f.x) ** 2 + (tz - f.z) ** 2 > 9) { f.x = tx; f.z = tz; f.y = T.y; f.h = T.h; f.vy = 0; }
+        const k = Math.min(1, dt * 5);
+        f.x += (tx - f.x) * k; f.z += (tz - f.z) * k;
+        const dy = (T.y - f.y) * Math.min(1, dt * 4); f.y += dy; f.vy = dy / Math.max(dt, 1e-3);
+        let da = T.h - f.h; da = Math.atan2(Math.sin(da), Math.cos(da));
+        const dh = da * Math.min(1, dt * 6); f.h += dh;
+        f.turn += (dh / Math.max(dt, 1e-3) - f.turn) * Math.min(1, dt * 4);
+        f.sp += (T.sp - f.sp) * Math.min(1, dt * 4);
+        const ak = f.ak === undefined ? 1 : f.ak; f.ak = ak + ((T.rest ? 0.35 : 1) - ak) * Math.min(1, dt * 3);
+        f.bd = (f.bd || 0) + (Math.max(-0.42, Math.min(0.42, f.turn * 0.14)) - (f.bd || 0)) * Math.min(1, dt * 8);
+        const pt = -Math.atan2(f.vy, Math.max(0.15, f.sp)) * 0.8; f.pitch += (pt - f.pitch) * Math.min(1, dt * 2);
+        f.ph += dt * (3 + f.sp * 14 / Math.max(0.4, Math.sqrt(L * 2)) + (T.rest ? 0 : 1.5)) * (0.3 + 0.7 * f.ak);
+    }
     function updateFish(dt) {
         if (!FISH.length) { for (let k = 0; k < fishMeshes.length; k++) if (fishMeshes[k].count) fishMeshes[k].count = 0; return; }
         dt = Math.min(dt, 0.1);
@@ -3848,6 +3892,9 @@ float wetK(){ float sub = smoothstep(uWetW + .05, uWetW - .01, vWetY); // terend
         const cx = camera.position.x, cz = camera.position.z, cy = camera.position.y, nF = FISH.length;
         for (let n = 0; n < nF; n++) {
             const f = FISH[n], P = FISH_SP[f.k], L = f.s * S.fishS;
+            if (!f.id && TP.fishNetRole !== 'client') f.id = fishSeq++;
+            // ikan milik pemain lain (multiplayer): posisi dari jaringan, tanpa otak lokal
+            if (f.net) { fishNetStep(f, dt, L); continue; }
             // --- mesin keadaan: jelajah / istirahat / melesat / makan, dipilih per jenis
             f.t -= dt; if (f.alert > 0) f.alert = Math.max(0, f.alert - dt * 0.035);
             if (f.t < 0 && f.st === 'flee' && f.esc > 0 && f.gt > 0 && Math.hypot(f.gx - f.x, f.gz - f.z) > 2) { f.st = 'cruise'; f.t = 2; } // belum sampai tempat berlindung: terus berenang
@@ -4598,15 +4645,39 @@ float wetK(){ float sub = smoothstep(uWetW + .05, uWetW - .01, vWetY); // terend
     TP.captureLines = () => CLINES.map(l => ({ p: l.p.slice() }));
     function setLines(arr) { CLINES.length = 0; if (Array.isArray(arr)) for (const l of arr) { const p = (l && l.p) || l; if (Array.isArray(p) && p.length >= 4) CLINES.push({ p: p.map(Number).filter(Number.isFinite) }); } clDraft = null; clVer++; }
     // Dorong lingkaran (x, z, radius) keluar dari batang & garis. Mengembalikan geseran {dx, dz} atau null.
+    // (prevX, prevZ) = posisi aman frame sebelumnya: garis collision diuji sebagai sapuan dari posisi itu, jadi
+    // langkah besar (lari, dodge, FPS rendah) tidak bisa melompati garis. Sisi yang dipakai selalu sisi asal.
     const _colOut = { dx: 0, dz: 0 };
-    TP.collideCircle = function (x, z, y, rad) {
-        if (!TP.ready) return null;
-        if (colDirty || !colGrid) buildColGrid();
+    TP.collideCircle = function (x, z, y, rad, prevX, prevZ) {
+        // garis collision tetap aktif walau material landscape belum / tidak bisa disiapkan (mis. tanpa WebGL2)
+        const trees = TP.ready;
+        if (!trees && !CLINES.length) return null;
+        if (trees && (colDirty || !colGrid)) buildColGrid();
         let px = x, pz = z;
+        const sweep = Number.isFinite(prevX) && Number.isFinite(prevZ) && Math.hypot(x - prevX, z - prevZ) < 6; // > 6 m = teleport / respawn
+        if (sweep && CLINES.length) {
+            // potong lintasan prev -> sekarang dengan tiap segmen; bila menyeberang, kembalikan ke sisi asal
+            // (komponen sejajar garis dipertahankan supaya tetap bisa meluncur di sepanjang garis)
+            for (let pass = 0; pass < 2; pass++) for (const l of CLINES) {
+                const p = l.p;
+                for (let i = 0; i + 3 < p.length; i += 2) {
+                    const ax = p[i], az = p[i + 1], vx = p[i + 2] - ax, vz = p[i + 3] - az, L = Math.hypot(vx, vz);
+                    if (L < 1e-6) continue;
+                    const nx = -vz / L, nz = vx / L; // normal segmen
+                    const s0 = (prevX - ax) * nx + (prevZ - az) * nz, s1 = (px - ax) * nx + (pz - az) * nz;
+                    if (s0 === 0 || (s0 > 0) === (s1 > 0)) continue; // tidak berpindah sisi
+                    const k = s0 / (s0 - s1), cx = prevX + (px - prevX) * k, cz = prevZ + (pz - prevZ) * k;
+                    const t = ((cx - ax) * vx + (cz - az) * vz) / (L * L);
+                    if (t < -rad / L || t > 1 + rad / L) continue; // lewat di luar ujung segmen
+                    const sg = s0 > 0 ? 1 : -1, push = sg * (rad + 0.05) - s1;
+                    px += nx * push; pz += nz * push;
+                }
+            }
+        }
         for (let iter = 0; iter < 3; iter++) {
             const ix0 = Math.floor((px - rad - 1.5) / COL_CELL), ix1 = Math.floor((px + rad + 1.5) / COL_CELL), iz0 = Math.floor((pz - rad - 1.5) / COL_CELL), iz1 = Math.floor((pz + rad + 1.5) / COL_CELL);
             colStamp++;
-            for (let ix = ix0; ix <= ix1; ix++) for (let iz = iz0; iz <= iz1; iz++) {
+            if (trees) for (let ix = ix0; ix <= ix1; ix++) for (let iz = iz0; iz <= iz1; iz++) {
                 const arr = colGrid.get(colKey(ix, iz)); if (!arr) continue;
                 for (const e of arr) {
                     if (e.rock) {
@@ -4630,7 +4701,12 @@ float wetK(){ float sub = smoothstep(uWetW + .05, uWetW - .01, vWetY); // terend
                     const qx = ax + vx * t, qz = az + vz * t, dx = px - qx, dz = pz - qz, d2 = dx * dx + dz * dz, md = rad + 0.05;
                     if (d2 >= md * md) continue;
                     const d = Math.sqrt(d2);
-                    if (d > 1e-4) { px += dx / d * (md - d); pz += dz / d * (md - d); }
+                    if (sweep && t > 0 && t < 1 && L2 > 1e-8) {
+                        // di badan garis: dorong ke sisi tempat pemain datang, bukan sisi terdekat (yang bisa sisi seberang)
+                        const L = Math.sqrt(L2), nx = -vz / L, nz = vx / L, s0 = (prevX - ax) * nx + (prevZ - az) * nz, s1 = (px - ax) * nx + (pz - az) * nz;
+                        const sg = Math.abs(s0) > 1e-4 ? (s0 > 0 ? 1 : -1) : (s1 >= 0 ? 1 : -1), push = sg * md - s1;
+                        if (push * sg > 0) { px += nx * push; pz += nz * push; }
+                    } else if (d > 1e-4) { px += dx / d * (md - d); pz += dz / d * (md - d); }
                     else { const L = Math.sqrt(L2) || 1; px += -vz / L * md; pz += vx / L * md; }
                 }
             }

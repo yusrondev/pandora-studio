@@ -1,10 +1,12 @@
 {
-    "name": "Pandora Game",
-    "startStageId": "terania",
+    "name": "The Fisher",
+    "startStageId": "fisher",
     "stageOrder": [
-        "terania",
-        "the-engine",
-        "fisher"
+        "fisher",
+        "river"
+    ],
+    "playableStages": [
+        "river"
     ],
     "allowedDomains": ""
 }

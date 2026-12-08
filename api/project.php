@@ -27,6 +27,8 @@ if ($method === 'POST') {
         'name' => trim((string) ($payload['name'] ?? 'Pandora Game')) ?: 'Pandora Game',
         'startStageId' => (string) ($payload['startStageId'] ?? ''),
         'stageOrder' => array_values(array_map('strval', (array) ($payload['stageOrder'] ?? []))),
+        // stage yang muncul sebagai pilihan map di game (menu Mulai & lobby online), walau tanpa portal
+        'playableStages' => array_values(array_unique(array_map('strval', (array) ($payload['playableStages'] ?? [])))),
         'allowedDomains' => trim((string) ($payload['allowedDomains'] ?? ''))
     ];
     $saved = file_put_contents($projectFile, json_encode($project, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));

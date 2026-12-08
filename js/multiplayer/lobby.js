@@ -28,7 +28,18 @@
     }
 
     function characterMeta(id) {
-        return playableCharacters().find(c => c.id === id) || { id, name: id, badge: '⚔️' };
+        return playableCharacters().find(c => c.id === id) || { id, name: id };
+    }
+
+    // Monogram karakter (huruf awal nama) menggantikan emoji badge
+    function monogram(meta) {
+        const n = String((meta && (meta.name || meta.id)) || '?').trim();
+        return (n[0] || '?').toUpperCase();
+    }
+
+    function signalLevel(rtt) {
+        if (!rtt) return 0;
+        return rtt < 80 ? 4 : rtt < 150 ? 3 : rtt < 260 ? 2 : 1;
     }
 
     // Stage yang dimainkan bersama: Studio memakai map yang sedang dibuka host, build memakai stage awal project
@@ -53,7 +64,9 @@
     async function fetchMapList() {
         if (window.PANDORA_RUNTIME) {
             const rt = window.PandoraRuntime;
-            const stages = rt && rt.project && Array.isArray(rt.project.stages) ? rt.project.stages : [];
+            // pilihan map: stage awal + stage yang dicentang di panel Project (bukan stage yang hanya dicapai lewat portal)
+            const stages = rt && Array.isArray(rt.playable) && rt.playable.length ? rt.playable
+                : (rt && rt.project && Array.isArray(rt.project.stages) ? rt.project.stages : []);
             return stages.map(st => ({ id: st.id, name: st.name || st.id }));
         }
         if (typeof MapStorageAPI === 'undefined') return [];
@@ -68,6 +81,7 @@
         rooms: [],
         busy: false,
         errorText: '',
+        privateRoom: false,
         playedOnce: false,
         mapList: [],
         _bound: false,
@@ -176,7 +190,7 @@
             this.busy = true;
             this.errorText = '';
             this.render();
-            const isPublic = !(this.root.querySelector('#mp-private') || {}).checked;
+            const isPublic = !this.privateRoom;
             try {
                 const stage = hostStageId();
                 await Net.createRoom({ name, char: this.defaultChar(), stage, stageName: stage ? stageLabel(stage) : null, isPublic });
@@ -245,7 +259,10 @@
         build() {
             const root = el('div', 'mp-lobby');
             root.id = 'mp-lobby';
-            root.addEventListener('keydown', e => e.stopPropagation());
+            root.addEventListener('keydown', e => {
+                e.stopPropagation();
+                if (e.key === 'Escape' && this.view === 'menu' && !(Net.room)) this.back();
+            });
             root.addEventListener('keyup', e => e.stopPropagation());
             if (window.PandoraGameSession && PandoraGameSession.addFallingLeaves) PandoraGameSession.addFallingLeaves(root);
             const panel = el('div', 'mp-panel');
@@ -269,116 +286,141 @@
             }
         },
 
+        // Indikator koneksi bergaya game: 4 bar sinyal + status singkat + ping
         statusBadge() {
-            const badge = el('div', 'mp-status mp-status-' + Net.status);
-            badge.appendChild(el('i'));
-            const label = Net.status === 'online' ? 'Terhubung' : (Net.status === 'connecting' ? 'Menghubungkan…' : 'Belum terhubung');
-            badge.appendChild(el('span', null, label));
-            const ping = el('b', 'mp-ping', Net.status === 'online' && Net.rtt ? Net.rtt + ' ms' : '');
-            badge.appendChild(ping);
-            return badge;
+            const online = Net.status === 'online';
+            const lvl = online ? signalLevel(Net.rtt) : 0;
+            const box = el('div', 'mp-net mp-net-' + Net.status);
+            const bars = el('span', 'mp-signal s' + lvl);
+            for (let i = 0; i < 4; i++) bars.appendChild(el('i'));
+            box.appendChild(bars);
+            box.appendChild(el('span', 'mp-net-label', online ? 'Online' : (Net.status === 'connecting' ? 'Menghubungkan' : 'Offline')));
+            box.appendChild(el('b', 'mp-ping', online && Net.rtt ? Net.rtt + ' ms' : ''));
+            return box;
         },
 
         renderPing() {
             if (!this.root) return;
             const ping = this.root.querySelector('.mp-ping');
             if (ping) ping.textContent = Net.rtt ? Net.rtt + ' ms' : '';
+            const bars = this.root.querySelector('.mp-net .mp-signal');
+            if (bars) bars.className = 'mp-signal s' + (Net.status === 'online' ? signalLevel(Net.rtt) : 0);
+        },
+
+        keyHint(key, label) {
+            const hint = el('span', 'mp-hint');
+            hint.append(el('kbd', null, key), el('span', null, label));
+            return hint;
         },
 
         renderMenu(panel) {
-            const head = el('div', 'mp-head');
-            head.append(el('h1', null, 'Main Online'), this.statusBadge());
-            panel.appendChild(head);
+            const top = el('header', 'mp-top');
+            const titles = el('div', 'mp-titles');
+            titles.appendChild(el('small', null, 'Multiplayer'));
+            titles.appendChild(el('h1', null, 'Main Online'));
+            top.append(titles, this.statusBadge());
+            panel.appendChild(top);
 
-            const nameRow = el('label', 'mp-field');
-            nameRow.appendChild(el('span', null, 'Nama pemain'));
-            const nameInput = el('input');
+            const grid = el('div', 'mp-menu-grid');
+
+            // ----- kiri: identitas & aksi -----
+            const left = el('div', 'mp-menu-left');
+            const nameBox = el('label', 'mp-namebox');
+            nameBox.appendChild(el('span', 'mp-label', 'Nama pemain'));
+            const nameInput = el('input', 'mp-name-input');
             nameInput.id = 'mp-name';
             nameInput.maxLength = 18;
-            nameInput.placeholder = 'Nama kamu';
+            nameInput.placeholder = 'Ketik namamu';
+            nameInput.autocomplete = 'off';
+            nameInput.spellcheck = false;
             nameInput.value = Net.playerName;
             nameInput.addEventListener('change', () => { Net.playerName = nameInput.value.trim(); });
-            nameRow.appendChild(nameInput);
-            panel.appendChild(nameRow);
+            nameBox.appendChild(nameInput);
+            left.appendChild(nameBox);
 
-            const cols = el('div', 'mp-cols');
-
-            // Host
-            const host = el('section', 'mp-card');
-            host.appendChild(el('h2', null, 'Jadi Host'));
-            host.appendChild(el('p', 'mp-muted', 'Buat room baru. Kamu menentukan kapan permainan dimulai, teman bergabung lewat kode room.'));
+            const create = el('div', 'mp-block');
+            create.appendChild(el('span', 'mp-label', 'Buat room'));
+            const vis = el('button', 'mp-option');
+            vis.type = 'button';
+            vis.append(el('span', null, 'Visibilitas'), el('b', null, this.privateRoom ? 'Privat' : 'Publik'));
+            vis.addEventListener('click', () => { this.privateRoom = !this.privateRoom; this.render(); });
+            create.appendChild(vis);
             if (!window.PANDORA_RUNTIME) {
-                host.appendChild(el('p', 'mp-note', 'Stage awal: ' + stageLabel(hostStageId()) + ' (bisa diganti di room)'));
+                const st = el('div', 'mp-option static');
+                st.append(el('span', null, 'Map'), el('b', null, stageLabel(hostStageId())));
+                create.appendChild(st);
             }
-            const priv = el('label', 'mp-check');
-            const privInput = el('input');
-            privInput.type = 'checkbox';
-            privInput.id = 'mp-private';
-            priv.append(privInput, el('span', null, 'Room privat (tidak tampil di daftar)'));
-            host.appendChild(priv);
-            const createBtn = el('button', 'mp-btn mp-primary', this.busy ? 'Membuat…' : 'Buat Room');
+            const createBtn = el('button', 'mp-cta', this.busy ? 'Membuat…' : 'Buat Room');
             createBtn.disabled = this.busy;
             createBtn.addEventListener('click', () => this.createRoom());
-            host.appendChild(createBtn);
-            cols.appendChild(host);
+            create.appendChild(createBtn);
+            left.appendChild(create);
 
-            // Join
-            const join = el('section', 'mp-card');
-            join.appendChild(el('h2', null, 'Gabung Room'));
+            const join = el('div', 'mp-block');
+            join.appendChild(el('span', 'mp-label', 'Gabung dengan kode'));
             const codeRow = el('div', 'mp-code-row');
             const codeInput = el('input', 'mp-code-input');
             codeInput.id = 'mp-code';
             codeInput.maxLength = 5;
-            codeInput.placeholder = 'KODE';
+            codeInput.placeholder = '·····';
             codeInput.autocomplete = 'off';
             codeInput.spellcheck = false;
             codeInput.addEventListener('input', () => { codeInput.value = codeInput.value.toUpperCase().replace(/[^A-Z0-9]/g, ''); });
             codeInput.addEventListener('keydown', e => { if (e.key === 'Enter') this.joinRoom(codeInput.value); });
-            const joinBtn = el('button', 'mp-btn mp-primary', 'Gabung');
+            const joinBtn = el('button', 'mp-btn', 'Gabung');
             joinBtn.disabled = this.busy;
             joinBtn.addEventListener('click', () => this.joinRoom(codeInput.value));
             codeRow.append(codeInput, joinBtn);
             join.appendChild(codeRow);
+            left.appendChild(join);
+            grid.appendChild(left);
 
-            const listHead = el('div', 'mp-list-head');
-            listHead.appendChild(el('span', null, 'Room publik'));
+            // ----- kanan: daftar room publik -----
+            const browser = el('section', 'mp-browser');
+            const bh = el('div', 'mp-browser-head');
+            bh.appendChild(el('h2', null, 'Room Publik'));
             const refresh = el('button', 'mp-link', 'Muat ulang');
             refresh.addEventListener('click', () => this.refreshRooms());
-            listHead.appendChild(refresh);
-            join.appendChild(listHead);
+            bh.appendChild(refresh);
+            browser.appendChild(bh);
+            const cols = el('div', 'mp-browser-cols');
+            ['Room', 'Map', 'Pemain', 'Kode'].forEach(t => cols.appendChild(el('span', null, t)));
+            browser.appendChild(cols);
             const list = el('div', 'mp-room-list');
-            join.appendChild(list);
-            cols.appendChild(join);
-            panel.appendChild(cols);
+            browser.appendChild(list);
+            grid.appendChild(browser);
+            panel.appendChild(grid);
             this.renderRoomList(list);
 
             if (this.errorText) panel.appendChild(el('div', 'mp-error', this.errorText));
 
-            // Server
-            const server = el('details', 'mp-server');
-            server.appendChild(el('summary', null, 'Server: ' + Net.serverUrl));
-            const serverRow = el('div', 'mp-code-row');
-            const serverInput = el('input');
-            serverInput.id = 'mp-server';
-            serverInput.value = Net.serverUrl;
-            serverInput.placeholder = Net.defaultServerUrl();
-            const apply = el('button', 'mp-btn', 'Pakai');
-            apply.addEventListener('click', () => {
-                Net.disconnect();
-                Net.serverUrl = serverInput.value;
-                this.errorText = '';
-                this.render();
-                this.refreshRooms();
-            });
-            serverRow.append(serverInput, apply);
-            server.appendChild(serverRow);
-            server.appendChild(el('p', 'mp-muted', 'Jalankan relay dengan: node runtime/multiplayer/server.js (port 8787). Di VPS, relay tersedia di /mp.'));
-            panel.appendChild(server);
-
-            const foot = el('div', 'mp-foot');
-            const backBtn = el('button', 'mp-btn', 'Kembali');
+            const foot = el('footer', 'mp-bar');
+            const backBtn = el('button', 'mp-back');
+            backBtn.append(el('kbd', null, 'Esc'), el('span', null, 'Kembali'));
             backBtn.addEventListener('click', () => this.back());
             foot.appendChild(backBtn);
+            foot.appendChild(el('div', 'mp-spacer'));
+            // Alamat relay hanya untuk Studio / pengembang
+            if (!window.PANDORA_RUNTIME) {
+                const server = el('details', 'mp-server');
+                server.appendChild(el('summary', null, 'Server'));
+                const serverRow = el('div', 'mp-code-row');
+                const serverInput = el('input');
+                serverInput.id = 'mp-server';
+                serverInput.value = Net.serverUrl;
+                serverInput.placeholder = Net.defaultServerUrl();
+                const apply = el('button', 'mp-btn', 'Pakai');
+                apply.addEventListener('click', () => {
+                    Net.disconnect();
+                    Net.serverUrl = serverInput.value;
+                    this.errorText = '';
+                    this.render();
+                    this.refreshRooms();
+                });
+                serverRow.append(serverInput, apply);
+                server.appendChild(serverRow);
+                foot.appendChild(server);
+            }
             panel.appendChild(foot);
         },
 
@@ -387,21 +429,21 @@
             if (!list) return;
             list.innerHTML = '';
             if (Net.status !== 'online') {
-                list.appendChild(el('div', 'mp-empty', Net.status === 'connecting' ? 'Menghubungkan ke server…' : 'Server belum terhubung.'));
+                list.appendChild(el('div', 'mp-empty', Net.status === 'connecting' ? 'Menghubungkan ke server…' : 'Server tidak terhubung'));
                 return;
             }
             if (!this.rooms.length) {
-                list.appendChild(el('div', 'mp-empty', 'Belum ada room publik. Buat room atau masukkan kode.'));
+                list.appendChild(el('div', 'mp-empty', 'Belum ada room publik'));
                 return;
             }
             this.rooms.forEach(room => {
                 const row = el('button', 'mp-room-row');
-                const label = el('div', 'mp-room-row-name');
-                label.appendChild(el('b', null, room.name));
-                label.appendChild(el('small', null, room.stageName || OPEN_MAP_LABEL));
-                row.appendChild(label);
-                row.appendChild(el('span', null, room.players + '/' + room.max));
+                row.appendChild(el('b', null, room.name));
+                row.appendChild(el('span', 'mp-room-map', room.stageName || OPEN_MAP_LABEL));
+                const full = room.players >= room.max;
+                row.appendChild(el('span', 'mp-room-count' + (full ? ' full' : ''), room.players + '/' + room.max));
                 row.appendChild(el('code', null, room.code));
+                row.disabled = full;
                 row.addEventListener('click', () => this.joinRoom(room.code));
                 list.appendChild(row);
             });
@@ -412,66 +454,74 @@
             const me = Net.me() || {};
             const isHost = Net.isHost();
 
-            const head = el('div', 'mp-head');
-            const title = el('div', 'mp-room-title');
-            title.appendChild(el('h1', null, room.name));
-            title.appendChild(el('p', 'mp-muted', (room.isPublic ? 'Room publik' : 'Room privat') + ' · ' + room.players.length + '/' + room.max + ' pemain · Map: ' + stageLabel(room.stage, room.stageName)));
-            head.appendChild(title);
+            const top = el('header', 'mp-top');
+            const titles = el('div', 'mp-titles');
+            titles.appendChild(el('small', null, (room.isPublic ? 'Room publik' : 'Room privat') + ' · ' + room.players.length + '/' + room.max + ' pemain'));
+            titles.appendChild(el('h1', null, room.name));
+            top.appendChild(titles);
             const code = el('button', 'mp-room-code');
             code.title = 'Salin kode room';
-            code.appendChild(el('span', null, 'KODE ROOM'));
+            code.appendChild(el('span', null, 'Kode room'));
             code.appendChild(el('b', null, room.code));
             code.addEventListener('click', () => {
                 if (navigator.clipboard) navigator.clipboard.writeText(room.code).then(() => toast('Kode room disalin: ' + room.code, 'success')).catch(() => {});
             });
-            head.appendChild(code);
-            head.appendChild(this.statusBadge());
-            panel.appendChild(head);
+            top.appendChild(code);
+            top.appendChild(this.statusBadge());
+            panel.appendChild(top);
 
             const body = el('div', 'mp-room-body');
+
+            // ----- kiri: map + karakter -----
             const left = el('div', 'mp-left');
             left.appendChild(this.renderMapCard(room, isHost));
-
-            // Pilih karakter
-            const charCard = el('section', 'mp-card mp-chars');
-            charCard.appendChild(el('h2', null, 'Pilih Karakter'));
+            const charCard = el('section', 'mp-section mp-chars');
+            const ch = el('div', 'mp-section-head');
+            ch.appendChild(el('h2', null, 'Karakter'));
+            const selected = characterMeta(me.char);
+            ch.appendChild(el('span', 'mp-section-note', selected.name || me.char || '-'));
+            charCard.appendChild(ch);
             const grid = el('div', 'mp-char-grid');
             const chars = playableCharacters();
             chars.forEach(c => {
                 const btn = el('button', 'mp-char' + (c.id === me.char ? ' selected' : ''));
-                btn.appendChild(el('span', 'mp-char-badge', c.badge || '⚔️'));
+                const mono = el('span', 'mp-mono');
+                mono.appendChild(el('span', null, monogram(c)));
+                btn.appendChild(mono);
                 btn.appendChild(el('b', null, c.name || c.id));
                 const takenBy = room.players.filter(p => p.id !== Net.myId && p.char === c.id).map(p => p.name);
-                if (takenBy.length) btn.appendChild(el('small', null, 'Dipakai ' + takenBy.join(', ')));
+                if (takenBy.length) btn.appendChild(el('small', null, takenBy.join(', ')));
                 btn.disabled = room.started;
                 btn.addEventListener('click', () => this.pickCharacter(c.id));
                 grid.appendChild(btn);
             });
-            if (!chars.length) grid.appendChild(el('div', 'mp-empty', 'Belum ada karakter yang bisa dimainkan.'));
+            if (!chars.length) grid.appendChild(el('div', 'mp-empty', 'Belum ada karakter yang bisa dimainkan'));
             charCard.appendChild(grid);
-            const selected = characterMeta(me.char);
-            charCard.appendChild(el('div', 'mp-char-picked', 'Karakter kamu: ' + (selected.badge || '') + ' ' + (selected.name || me.char || '-')));
             left.appendChild(charCard);
             body.appendChild(left);
 
-            // Pemain + chat
+            // ----- kanan: pemain + chat -----
             const side = el('div', 'mp-side');
-            const playersCard = el('section', 'mp-card');
-            playersCard.appendChild(el('h2', null, 'Pemain'));
+            const playersCard = el('section', 'mp-section');
+            const ph = el('div', 'mp-section-head');
+            ph.appendChild(el('h2', null, 'Pemain'));
+            ph.appendChild(el('span', 'mp-section-note', room.players.length + ' / ' + room.max));
+            playersCard.appendChild(ph);
             const list = el('div', 'mp-players');
             room.players.forEach(p => {
                 const row = el('div', 'mp-player' + (p.id === Net.myId ? ' me' : ''));
                 const meta = characterMeta(p.char);
-                row.appendChild(el('span', 'mp-player-badge', meta.badge || '⚔️'));
+                const mono = el('span', 'mp-mono small');
+                mono.appendChild(el('span', null, monogram(meta)));
+                row.appendChild(mono);
                 const info = el('div', 'mp-player-info');
-                info.appendChild(el('b', null, p.name + (p.id === Net.myId ? ' (kamu)' : '')));
-                info.appendChild(el('small', null, meta.name || p.char));
+                info.appendChild(el('b', null, p.name));
+                info.appendChild(el('small', null, (meta.name || p.char) + (p.id === Net.myId ? ' · kamu' : '')));
                 row.appendChild(info);
                 const hostTag = p.id === room.hostId;
-                const state = el('span', 'mp-tag ' + (hostTag ? 'host' : (p.ready ? 'ready' : 'wait')), hostTag ? 'Host' : (p.ready ? 'Siap' : 'Menunggu'));
-                row.appendChild(state);
+                row.appendChild(el('span', 'mp-state ' + (hostTag ? 'host' : (p.ready ? 'ready' : 'wait')), hostTag ? 'Host' : (p.ready ? 'Siap' : 'Menunggu')));
                 if (isHost && p.id !== Net.myId) {
-                    const kick = el('button', 'mp-kick', '×');
+                    const kick = el('button', 'mp-kick', 'Keluarkan');
                     kick.title = 'Keluarkan ' + p.name;
                     kick.addEventListener('click', () => Net.kick(p.id));
                     row.appendChild(kick);
@@ -484,24 +534,23 @@
             playersCard.appendChild(list);
             side.appendChild(playersCard);
 
-            const chatCard = el('section', 'mp-card mp-chat');
+            const chatCard = el('section', 'mp-section mp-chat');
+            chatCard.appendChild(el('div', 'mp-section-head')).appendChild(el('h2', null, 'Obrolan'));
             const log = el('div', 'mp-chat-log');
             chatCard.appendChild(log);
-            const chatRow = el('div', 'mp-code-row');
+            const chatRow = el('div', 'mp-chat-row');
             const chatInput = el('input');
             chatInput.id = 'mp-chat-input';
             chatInput.maxLength = 160;
-            chatInput.placeholder = 'Ketik pesan…';
-            const sendChat = () => {
+            chatInput.placeholder = 'Tulis pesan, Enter untuk kirim';
+            chatInput.addEventListener('keydown', e => {
+                if (e.key !== 'Enter') return;
                 const text = chatInput.value.trim();
                 if (!text) return;
                 Net.chat(text);
                 chatInput.value = '';
-            };
-            chatInput.addEventListener('keydown', e => { if (e.key === 'Enter') sendChat(); });
-            const sendBtn = el('button', 'mp-btn', 'Kirim');
-            sendBtn.addEventListener('click', sendChat);
-            chatRow.append(chatInput, sendBtn);
+            });
+            chatRow.appendChild(chatInput);
             chatCard.appendChild(chatRow);
             side.appendChild(chatCard);
             body.appendChild(side);
@@ -510,8 +559,9 @@
 
             if (this.errorText) panel.appendChild(el('div', 'mp-error', this.errorText));
 
-            const foot = el('div', 'mp-foot');
-            const leave = el('button', 'mp-btn', 'Keluar Room');
+            const foot = el('footer', 'mp-bar');
+            const leave = el('button', 'mp-back');
+            leave.append(el('span', null, 'Keluar Room'));
             leave.addEventListener('click', () => {
                 Net.leaveRoom();
                 this.chatLog = [];
@@ -520,19 +570,18 @@
                 this.refreshRooms();
             });
             foot.appendChild(leave);
-            const spacer = el('div', 'mp-spacer');
-            foot.appendChild(spacer);
+            foot.appendChild(el('div', 'mp-spacer'));
             if (isHost) {
                 const others = room.players.filter(p => p.id !== room.hostId);
                 const waiting = others.filter(p => !p.ready).length;
-                foot.appendChild(el('span', 'mp-muted', others.length === 0 ? 'Menunggu pemain lain… (bisa mulai sendiri)' : (waiting ? waiting + ' pemain belum siap' : 'Semua pemain siap')));
-                const start = el('button', 'mp-btn mp-primary', 'Mulai Permainan');
+                foot.appendChild(el('span', 'mp-bar-note', others.length === 0 ? 'Bisa mulai sendiri' : (waiting ? waiting + ' pemain belum siap' : 'Semua pemain siap')));
+                const start = el('button', 'mp-cta', 'Mulai');
                 start.disabled = waiting > 0 || room.started;
                 start.addEventListener('click', () => Net.startGame(room.stage));
                 foot.appendChild(start);
             } else {
-                foot.appendChild(el('span', 'mp-muted', me.ready ? 'Menunggu host memulai…' : 'Pilih karakter lalu tekan Siap'));
-                const ready = el('button', 'mp-btn ' + (me.ready ? '' : 'mp-primary'), me.ready ? 'Batal Siap' : 'Siap');
+                foot.appendChild(el('span', 'mp-bar-note', me.ready ? 'Menunggu host memulai' : 'Pilih karakter lalu siap'));
+                const ready = el('button', me.ready ? 'mp-cta ghost' : 'mp-cta', me.ready ? 'Batal Siap' : 'Siap');
                 ready.addEventListener('click', () => Net.updateLobby({ ready: !me.ready }));
                 foot.appendChild(ready);
             }
@@ -541,12 +590,12 @@
 
         // Kartu map: preview top-down + info. Host memilih map, joiner melihat pilihan host.
         renderMapCard(room, isHost) {
-            const card = el('section', 'mp-card mp-map');
+            const card = el('section', 'mp-section mp-map');
             const frame = el('div', 'mp-map-frame');
             const info = el('div', 'mp-map-info');
             card.append(frame, info);
 
-            info.appendChild(el('h2', null, 'Map'));
+            info.appendChild(el('span', 'mp-label', 'Map'));
             if (isHost) {
                 const select = el('select', 'mp-map-select');
                 select.id = 'mp-map-select';
@@ -568,7 +617,7 @@
                 info.appendChild(select);
             } else {
                 info.appendChild(el('div', 'mp-map-name', stageLabel(room.stage, room.stageName)));
-                info.appendChild(el('p', 'mp-muted', 'Dipilih oleh host'));
+                info.appendChild(el('span', 'mp-section-note', 'Dipilih host'));
             }
 
             if (!room.stage) {
@@ -623,7 +672,7 @@
             const log = container || (this.root && this.root.querySelector('.mp-chat-log'));
             if (!log) return;
             log.innerHTML = '';
-            if (!this.chatLog.length) log.appendChild(el('div', 'mp-empty', 'Belum ada pesan.'));
+            if (!this.chatLog.length) log.appendChild(el('div', 'mp-empty', 'Belum ada pesan'));
             this.chatLog.forEach(line => {
                 const row = el('div', 'mp-chat-line' + (line.name ? '' : ' system') + (line.mine ? ' mine' : ''));
                 if (line.name) row.appendChild(el('b', null, line.name + ': '));
@@ -665,6 +714,7 @@
             const me = (info.players || []).find(p => p.id === Net.myId) || Net.me() || {};
             Net.inGame = true;
             Net.myCharacter = me.char || 'red';
+            if (window.PandoraFishing && PandoraFishing.resetProgress) PandoraFishing.resetProgress(); // koleksi & tas ikan kosong tiap mulai game
             PandoraLobby.playedOnce = true;
             PandoraLobby.close();
             const title = document.getElementById('game-title-screen');
@@ -813,16 +863,17 @@
             return actions;
         },
 
-        // ---------- HUD dalam permainan: daftar pemain + chat (Enter) ----------
+        // ---------- HUD dalam permainan: party frame (kiri atas) + chat (kiri bawah, Enter) ----------
         showHud() {
             if (!this._chatHud) {
                 const hud = el('div', 'mp-hud');
                 hud.id = 'mp-hud';
-                const roster = el('div', 'mp-hud-roster');
-                const feed = el('div', 'mp-hud-feed');
-                const input = el('input', 'mp-hud-input');
+                const roster = el('div', 'mp-party');
+                const chat = el('div', 'mp-hchat');
+                const feed = el('div', 'mp-hchat-feed');
+                const input = el('input', 'mp-hchat-input');
                 input.maxLength = 160;
-                input.placeholder = 'Chat… (Enter kirim, Esc batal)';
+                input.placeholder = 'Ketik pesan…';
                 input.addEventListener('keydown', e => {
                     e.stopPropagation();
                     if (e.key === 'Enter') {
@@ -837,11 +888,14 @@
                 });
                 input.addEventListener('keyup', e => e.stopPropagation());
                 input.addEventListener('blur', () => hud.classList.remove('typing'));
-                hud.append(roster, feed, input);
+                const inputRow = el('label', 'mp-hchat-row');
+                inputRow.append(el('kbd', null, 'Enter'), input);
+                chat.append(feed, inputRow);
+                hud.append(roster, chat);
                 document.body.appendChild(hud);
-                this._chatHud = { hud, roster, feed, input };
+                this._chatHud = { hud, roster, feed, input, members: new Map() };
                 Net.on('room', () => this.renderRoster());
-                Net.on('ping', () => this.renderRoster());
+                Net.on('ping', () => this.updateParty());
             }
             if (!this._hudBound) {
                 this._hudBound = true;
@@ -859,35 +913,99 @@
             this._chatHud.hud.classList.add('visible');
             this._chatHud.feed.innerHTML = '';
             this.renderRoster();
+            clearInterval(this._partyTimer);
+            this._partyTimer = setInterval(() => this.updateParty(), 200);
         },
 
         hideHud() {
+            clearInterval(this._partyTimer);
+            this._partyTimer = null;
             if (this._chatHud) this._chatHud.hud.classList.remove('visible', 'typing');
+        },
+
+        // Kekuatan sinyal dari ping: 4 bar seperti di game online, angka ms kecil di sampingnya
+        signalLevel(rtt) {
+            if (!rtt) return 0;
+            return rtt < 80 ? 4 : rtt < 150 ? 3 : rtt < 260 ? 2 : 1;
         },
 
         renderRoster() {
             if (!this._chatHud || !Net.room) return;
-            const roster = this._chatHud.roster;
-            roster.innerHTML = '';
-            const head = el('div', 'mp-hud-head');
-            head.appendChild(el('b', null, 'Room ' + Net.room.code));
-            head.appendChild(el('span', null, Net.rtt ? Net.rtt + ' ms' : ''));
-            roster.appendChild(head);
-            Net.room.players.forEach(p => {
-                const row = el('div', 'mp-hud-player' + (p.id === Net.myId ? ' me' : ''));
-                row.appendChild(el('span', null, (characterMeta(p.char).badge || '') + ' ' + p.name));
-                if (p.id === Net.room.hostId) row.appendChild(el('i', null, 'host'));
-                roster.appendChild(row);
+            const H = this._chatHud;
+            const party = H.roster;
+            party.innerHTML = '';
+            H.members.clear();
+
+            const head = el('div', 'mp-party-head');
+            const signal = el('span', 'mp-signal');
+            for (let i = 0; i < 4; i++) signal.appendChild(el('i'));
+            const code = el('b', 'mp-party-code', Net.room.code);
+            const ms = el('span', 'mp-party-ms', '');
+            head.append(signal, code, ms);
+            party.appendChild(head);
+            H.signal = signal;
+            H.ms = ms;
+
+            // Bar diri sendiri sudah ada di kiri bawah: party frame hanya berisi rekan
+            const others = Net.room.players.filter(p => p.id !== Net.myId);
+            party.classList.toggle('solo', others.length === 0);
+            if (!others.length) party.appendChild(el('div', 'mp-party-empty', 'Menunggu rekan…'));
+            others.forEach(p => {
+                const row = el('div', 'mp-member' + (p.id === Net.room.hostId ? ' host' : ''));
+                const body = el('div', 'mp-member-body');
+                const name = el('div', 'mp-member-name');
+                name.appendChild(el('span', null, p.name));
+                const tag = el('em', 'mp-member-tag', '');
+                name.appendChild(tag);
+                const bar = el('div', 'mp-member-hp');
+                const lag = el('i', 'lag');
+                const fill = el('i', 'fill');
+                bar.append(lag, fill);
+                body.append(name, bar);
+                row.append(body);
+                party.appendChild(row);
+                H.members.set(p.id, { row, fill, lag, tag, hp: -1 });
+            });
+            this.updateParty();
+        },
+
+        // Diperbarui ~5x/detik dari data pemain lain (HP, gugur, memancing, terputus) tanpa membangun ulang DOM
+        updateParty() {
+            const H = this._chatHud;
+            if (!H || !Net.room) return;
+            const lvl = Net.status === 'online' ? this.signalLevel(Net.rtt) : 0;
+            if (H.signal) {
+                H.signal.className = 'mp-signal s' + lvl;
+                H.ms.textContent = Net.rtt ? Net.rtt + 'ms' : '';
+            }
+            const RP = window.PandoraRemotePlayers;
+            const now = performance.now();
+            H.members.forEach((m, id) => {
+                const remote = RP && RP.players ? RP.players.get(id) : null;
+                const hp = remote ? Math.max(0, Math.min(1, remote.hp)) : 1;
+                const dead = !!(remote && remote.dead);
+                const lost = !remote || now - remote.lastHeard > 6000;
+                const fishing = !!(remote && remote.fishing && remote.fishing.data);
+                if (m.hp !== hp) {
+                    m.fill.style.width = (hp * 100).toFixed(1) + '%';
+                    m.lag.style.width = (hp * 100).toFixed(1) + '%';
+                    m.hp = hp;
+                }
+                m.row.classList.toggle('low', hp > 0 && hp <= 0.3);
+                m.row.classList.toggle('dead', dead);
+                m.row.classList.toggle('lost', lost && !dead);
+                const tag = dead ? 'Gugur' : lost ? 'Terputus' : fishing ? 'Memancing' : '';
+                if (m.tag.textContent !== tag) m.tag.textContent = tag;
             });
         },
 
         showChatBubble(name, text) {
             if (!this._chatHud) return;
-            const line = el('div', 'mp-hud-line');
+            const line = el('div', 'mp-hchat-line');
             line.appendChild(el('b', null, name + ': '));
             line.appendChild(el('span', null, text));
             this._chatHud.feed.appendChild(line);
-            while (this._chatHud.feed.children.length > 6) this._chatHud.feed.firstChild.remove();
+            while (this._chatHud.feed.children.length > 5) this._chatHud.feed.firstChild.remove();
             setTimeout(() => line.classList.add('fade'), 9000);
             setTimeout(() => line.remove(), 10000);
         }

@@ -87,8 +87,9 @@ function handleLeftPointerDown(e) {
         isLeftButtonHeld = false;
         return;
     }
-    // Hindari trigger saat user mengklik tombol UI / HUD (seperti tombol exit, mobile button, dll)
-    if (e.target && e.target.closest && (e.target.closest('button') || e.target.closest('.play-hud') || e.target.closest('#play-hud') || e.target.closest('.mobile-joystick') || e.target.closest('#mobile-play-controls'))) {
+    // Hindari trigger saat user mengklik tombol UI / HUD (seperti tombol exit, mobile button, roda L1, tas ikan, dll).
+    // Listener ini capture di window, jadi menerima klik sebelum roda/tas sempat menghentikannya.
+    if (overlayOwnsPointer() || isHudTarget(e)) {
         isLeftButtonHeld = false;
         return;
     }
@@ -124,15 +125,87 @@ function handleLeftPointerUp(e) {
     isLeftButtonHeld = false;
     leftButtonIsDrag = false;
 
-    // Jika bukan drag kamera dan durasi hold singkat (klik / tap murni), eksekusi punch
-    if (!wasDrag && duration <= LEFT_CLICK_MAX_HOLD_MS) {
+    // Jika bukan drag kamera dan durasi hold singkat (klik / tap murni), eksekusi punch.
+    // Joran baru saja dipilih lewat klik di roda (atau panel terbuka): klik itu bukan pukulan.
+    if (!wasDrag && duration <= LEFT_CLICK_MAX_HOLD_MS && !fishingOwnsMouse() && !overlayOwnsPointer()) {
         triggerWolfPunch();
     }
     // Jika wasDrag atau duration > LEFT_CLICK_MAX_HOLD_MS, itu adalah hold/drag kamera -> JANGAN punch!
 }
 
+// Joran di tangan: klik mouse dipakai untuk memancing, bukan bertarung. Klik kanan diabaikan.
+// Klik kiri juga dipakai untuk memutar kamera (tahan + geser), jadi aksi memancing tidak langsung jalan saat ditekan:
+// - mouse bergeser sebelum aksi mulai  -> hanya memutar kamera
+// - klik singkat (lepas tanpa geser)   -> satu ketukan O/Q (lempar cepat, sentak, gulung)
+// - tahan diam FISH_MOUSE_HOLD_MS      -> tahan O/Q (ancang-ancang mengisi tenaga lempar)
+// - ancang-ancang lalu diseret jauh     -> ancang-ancang dibatalkan, ternyata ingin memutar kamera
+const FISH_MOUSE_HOLD_MS = 220;
+const FISH_MOUSE_DRAG_PX = 6;
+const FISH_MOUSE_CANCEL_PX = 40;
+let fishingMouseHeld = false;   // aksi tahan sedang berjalan (onCircleDown sudah dipanggil)
+let fishingMousePending = null; // { x, y, timer }: tombol ditekan, belum jelas klik / tahan / geser kamera
+function fishingOwnsMouse() {
+    return !!(window.PandoraFishing && PandoraFishing.equipped);
+}
+function isHudTarget(e) {
+    const t = e.target;
+    return !!(t && t.closest && (t.closest('button') || t.closest('input') || t.closest('.play-hud') || t.closest('#play-hud') ||
+        t.closest('.mobile-joystick') || t.closest('#mobile-play-controls') || t.closest('.fh-creel') || t.closest('#fish-bag') || t.closest('#gear-wheel')));
+}
+// Roda L1 / tas ikan terbuka: klik milik panel itu, bukan aksi karakter
+function overlayOwnsPointer() {
+    return !!((window.PandoraGearWheel && PandoraGearWheel.isOpen) ||
+        (window.PandoraFishBag && PandoraFishBag.isOpen));
+}
+function clearFishingPending() {
+    if (fishingMousePending) clearTimeout(fishingMousePending.timer);
+    fishingMousePending = null;
+}
+function fishingMouseDown(e) {
+    if (e.pointerType === 'touch') return false;
+    if (!fishingOwnsMouse()) return false;
+    if (e.button === 2) { e.preventDefault(); return true; }
+    if (e.button !== 0) return false;
+    isLeftButtonHeld = false;
+    if (fishingMouseHeld || fishingMousePending || isHudTarget(e) || overlayOwnsPointer()) return true;
+    const pending = { x: e.clientX || 0, y: e.clientY || 0, timer: 0 };
+    pending.timer = setTimeout(() => {
+        if (fishingMousePending !== pending) return;
+        fishingMousePending = null;
+        fishingMouseHeld = { x: pending.x, y: pending.y };
+        PandoraFishing.onCircleDown();
+    }, FISH_MOUSE_HOLD_MS);
+    fishingMousePending = pending;
+    return true;
+}
+function fishingMouseMove(e) {
+    const x = e.clientX || 0, y = e.clientY || 0;
+    if (fishingMousePending) {
+        if (Math.hypot(x - fishingMousePending.x, y - fishingMousePending.y) > FISH_MOUSE_DRAG_PX) clearFishingPending();
+    } else if (fishingMouseHeld && Math.hypot(x - fishingMouseHeld.x, y - fishingMouseHeld.y) > FISH_MOUSE_CANCEL_PX) {
+        if (window.PandoraFishing && PandoraFishing.cancelWindup && PandoraFishing.cancelWindup()) fishingMouseHeld = false;
+    }
+}
+function fishingMouseUp(e) {
+    if (e.button !== 0) return false;
+    if (fishingMousePending) {
+        // klik singkat tanpa geser: satu ketukan
+        clearFishingPending();
+        if (window.PandoraFishing && fishingOwnsMouse()) {
+            PandoraFishing.onCircleDown();
+            PandoraFishing.onCircleUp();
+        }
+        return true;
+    }
+    if (!fishingMouseHeld) return false;
+    fishingMouseHeld = false;
+    if (window.PandoraFishing) PandoraFishing.onCircleUp();
+    return true;
+}
+
 window.addEventListener('pointerdown', (e) => {
     if (typeof isPlayMode !== 'undefined' && isPlayMode) {
+        if (fishingMouseDown(e)) return;
         if (e.button === 2) {
             e.preventDefault();
             lastRightButtonDownTime = performance.now();
@@ -144,19 +217,24 @@ window.addEventListener('pointerdown', (e) => {
 }, { capture: true });
 
 window.addEventListener('pointermove', (e) => {
+    fishingMouseMove(e);
     handleLeftPointerMove(e);
 }, { capture: true });
 
 window.addEventListener('pointerup', (e) => {
+    if (fishingMouseUp(e)) return;
     handleLeftPointerUp(e);
 }, { capture: true });
 
 window.addEventListener('pointercancel', () => {
+    clearFishingPending();
     isLeftButtonHeld = false;
     leftButtonIsDrag = false;
 });
 
 window.addEventListener('blur', () => {
+    clearFishingPending();
+    if (fishingMouseHeld) { fishingMouseHeld = false; if (window.PandoraFishing) PandoraFishing.onCircleUp(); }
     isLeftButtonHeld = false;
     leftButtonIsDrag = false;
 });
@@ -164,6 +242,7 @@ window.addEventListener('blur', () => {
 // Fallback mousedown / mouseup jika pointer events tidak memicu di beberapa environment browser
 window.addEventListener('mousedown', (e) => {
     if (typeof isPlayMode !== 'undefined' && isPlayMode) {
+        if (fishingMouseDown(e)) return;
         if (e.button === 2) {
             e.preventDefault();
             lastRightButtonDownTime = performance.now();
@@ -179,6 +258,7 @@ window.addEventListener('mousemove', (e) => {
 }, { capture: true });
 
 window.addEventListener('mouseup', (e) => {
+    if (fishingMouseUp(e)) return;
     if (isLeftButtonHeld) {
         handleLeftPointerUp(e);
     }
@@ -189,6 +269,7 @@ window.addEventListener('mouseup', (e) => {
 window.addEventListener('contextmenu', (e) => {
     if (typeof isPlayMode !== 'undefined' && isPlayMode) {
         e.preventDefault();
+        if (fishingOwnsMouse()) return;
         if (performance.now() - lastRightButtonDownTime > 1500) {
             triggerWolfKick();
         }

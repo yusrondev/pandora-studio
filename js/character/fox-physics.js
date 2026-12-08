@@ -1309,11 +1309,17 @@ function updateWolfPhysics(dt, elapsed) {
     // 1A2. COLLISION TERRA PAINT: batang pohon (presisi bentuk batang) & garis collision buatan di editor
     // ========================================================
     if (window.TerraPaint && TerraPaint.collideCircle) {
-        const tc = TerraPaint.collideCircle(foxRoot.position.x, foxRoot.position.z, foxRoot.position.y, heroRadius);
+        // posisi frame lalu (setelah semua gerak & collision) dipakai untuk uji sapuan garis collision
+        const ud = foxRoot.userData;
+        // radius dari tinggi badan sebenarnya: hero FBX bersatuan cm punya skala root ~0.02, sehingga heroRadius
+        // hanya beberapa milimeter dan garis/batang praktis setipis kertas (mudah ditembus)
+        const tpRadius = THREE.MathUtils.clamp(0.38 * characterStandHeight(foxRoot, foxScale) / 1.72, 0.22, 1.2);
+        const tc = TerraPaint.collideCircle(foxRoot.position.x, foxRoot.position.z, foxRoot.position.y, tpRadius, ud.tpPrevX, ud.tpPrevZ);
         if (tc) {
             foxRoot.position.x += tc.dx; foxRoot.position.z += tc.dz;
             camera.position.x += tc.dx; camera.position.z += tc.dz;
         }
+        ud.tpPrevX = foxRoot.position.x; ud.tpPrevZ = foxRoot.position.z;
     }
 
     // ========================================================

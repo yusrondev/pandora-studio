@@ -1656,7 +1656,7 @@ const PandoraFishing = {
         }
     },
 
-    // ---------- Kamera tangkapan: zoom ke ikan, latar bokeh ----------
+    // ---------- Kamera tangkapan: zoom ke ikan, tepi layar digelapkan (vignette) ----------
     startCatchCam(fish) {
         const focus = this.fishMesh && this.fishMesh.visible ? this.fishMesh.position.clone() : this.pointVec(FISH_HOOK, new THREE.Vector3());
         // kamera tetap di sisi pemain melihat: arah dari ikan ke kamera saat ini, mendatar
@@ -1710,11 +1710,7 @@ const PandoraFishing = {
             return;
         }
         const e = THREE.MathUtils.smootherstep(cc.k, 0, 1);
-        cc.e = e; // kekuatan bokeh WebGL (seluruh layar kabur kecuali ikan)
-        // lapisan blur CSS (elips di sekitar ikan) hanya cadangan bila bokeh WebGL tidak tersedia
-        const cssBokeh = !(window.PandoraFishBokeh && PandoraFishBokeh.ok);
-        if (bokeh && cssBokeh && !bokeh.classList.contains('on')) bokeh.classList.add('on');
-        if (bokeh && !cssBokeh && bokeh.classList.contains('on')) { bokeh.classList.remove('on'); bokeh.style.opacity = '0'; }
+        if (bokeh && !bokeh.classList.contains('on')) bokeh.classList.add('on');
         if (this.fish && this.fishMesh && this.fishMesh.visible) cc.focus.lerp(this.fishMesh.position, 1 - Math.exp(-18 * dt));
         // ikan dibingkai di area layar yang tidak tertutup kartu nama ikan: layar mendatar = kartu di kiri,
         // ikan di tengah sisa kanan; layar tegak = kartu di atas, ikan di tengah sisa bawah
@@ -1742,44 +1738,10 @@ const PandoraFishing = {
         cc.offY = cc.offY == null ? wantY : cc.offY + (wantY - cc.offY) * Math.min(1, dt * 5);
         camera.setViewOffset(asp, 1, THREE.MathUtils.lerp(baseX, cc.offX, e), THREE.MathUtils.lerp(baseY, cc.offY, e), asp, 1);
         camera.updateMatrixWorld();
-        // latar bokeh: semua kabur kecuali lingkaran di sekitar ikan
-        if (bokeh && cssBokeh) {
-            // elips tajam dari bentuk ikan yang benar-benar tergambar: 8 sudut kotak batas ikan diproyeksikan
-            // ke layar tiap frame (ikut berayun, berputar menghadap kamera, kepala/ekor), lalu elips dibuat
-            // mengikuti kotak itu.
-            const rect = renderer.domElement.getBoundingClientRect();
-            const fm = this.fishMesh;
-            let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
-            if (fm && fm.visible && fm.geometry) {
-                if (!fm.geometry.boundingBox) fm.geometry.computeBoundingBox();
-                const bb = fm.geometry.boundingBox;
-                fm.updateMatrixWorld(true);
-                for (let i = 0; i < 8; i++) {
-                    _fv3.set(i & 1 ? bb.max.x : bb.min.x, i & 2 ? bb.max.y : bb.min.y, i & 4 ? bb.max.z : bb.min.z);
-                    fm.localToWorld(_fv3).project(camera);
-                    const sx = rect.left + (_fv3.x * 0.5 + 0.5) * rect.width, sy = rect.top + (0.5 - _fv3.y * 0.5) * rect.height;
-                    x0 = Math.min(x0, sx); x1 = Math.max(x1, sx); y0 = Math.min(y0, sy); y1 = Math.max(y1, sy);
-                }
-            }
-            if (!(x1 > x0)) { // ikan tidak tergambar (mis. sedang keluar): pakai titik fokus
-                const p = _fv3.copy(cc.focus).project(camera);
-                x0 = x1 = rect.left + (p.x * 0.5 + 0.5) * rect.width;
-                y0 = y1 = rect.top + (0.5 - p.y * 0.5) * rect.height;
-            }
-            // badan ikan sendiri oval: elips selebar kotak batas (+22%) sudah memuatnya, tanpa ikut menajamkan
-            // latar di sudut kotak. Area tajam = 72% radius gradien (lihat #fishing-bokeh di fishing.css).
-            const k = 1.22 / 0.72;
-            const rx = Math.max(60, (x1 - x0) / 2 * k + 14), ry = Math.max(60, (y1 - y0) / 2 * k + 14);
-            const tx = (x0 + x1) / 2, ty = (y0 + y1) / 2;
-            // dihaluskan sedikit supaya tepi blur tidak bergetar mengikuti kibasan ekor
-            const sm = cc.bk ? Math.min(1, dt * 28) : 1;
-            cc.bk = cc.bk || { x: tx, y: ty, rx, ry };
-            cc.bk.x += (tx - cc.bk.x) * sm; cc.bk.y += (ty - cc.bk.y) * sm;
-            cc.bk.rx += (rx - cc.bk.rx) * sm; cc.bk.ry += (ry - cc.bk.ry) * sm;
-            bokeh.style.setProperty('--fx', cc.bk.x.toFixed(0) + 'px');
-            bokeh.style.setProperty('--fy', cc.bk.y.toFixed(0) + 'px');
-            bokeh.style.setProperty('--rx', cc.bk.rx.toFixed(0) + 'px');
-            bokeh.style.setProperty('--ry', cc.bk.ry.toFixed(0) + 'px');
+        // vignette lembut berpusat di area ikan (tanpa blur)
+        if (bokeh) {
+            bokeh.style.setProperty('--fx', frame.cx.toFixed(0) + 'px');
+            bokeh.style.setProperty('--fy', frame.cy.toFixed(0) + 'px');
             bokeh.style.opacity = e.toFixed(3);
         }
     },
@@ -2379,9 +2341,9 @@ const PandoraFishing = {
                 <kbd>I</kbd>
             </div>`;
         document.body.appendChild(root);
-        // lapisan bokeh kamera tangkapan (di luar #fishing-hud supaya tidak ikut disembunyikan)
+        // lapisan vignette kamera tangkapan (di luar #fishing-hud supaya tidak ikut disembunyikan)
         const bokeh = document.createElement('div');
-        bokeh.id = 'fishing-bokeh';
+        bokeh.id = 'fishing-catch-vignette';
         document.body.appendChild(bokeh);
         const q = (s) => root.querySelector(s);
         this.hud = {

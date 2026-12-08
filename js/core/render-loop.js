@@ -544,8 +544,6 @@ function animate(rafTs) {
     } else {
         renderSceneTo(null);
     }
-    // sorotan ikan tangkapan: seluruh layar kabur kecuali ikan (js/fishing/fishing-bokeh.js)
-    if (window.PandoraFishBokeh && window.PandoraFishing && PandoraFishing.catchCam) PandoraFishBokeh.renderPost();
     FpsCounter.note(updatesDone - frameNow, performance.now() - updatesDone);
 }
 // Uji performa dari konsol: await pandoraBench(10) -> FPS rata-rata & waktu frame (p50/p95/terburuk) selama N detik.

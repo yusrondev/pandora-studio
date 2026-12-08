@@ -1023,8 +1023,8 @@ body.fishing-catch-cam .fish-steer { display: none; }
     z-index: 9984;
     pointer-events: none;
     opacity: 0;
-    -webkit-mask-image: radial-gradient(ellipse var(--rx, 120px) var(--ry, 200px) at var(--fx, 50%) var(--fy, 50%), transparent 50%, #000 100%);
-    mask-image: radial-gradient(ellipse var(--rx, 120px) var(--ry, 200px) at var(--fx, 50%) var(--fy, 50%), transparent 50%, #000 100%);
+    -webkit-mask-image: radial-gradient(ellipse var(--rx, 120px) var(--ry, 200px) at var(--fx, 50%) var(--fy, 50%), transparent 72%, #000 100%);
+    mask-image: radial-gradient(ellipse var(--rx, 120px) var(--ry, 200px) at var(--fx, 50%) var(--fy, 50%), transparent 72%, #000 100%);
     background: radial-gradient(ellipse at center, transparent 45%, rgba(10, 12, 14, 0.42) 100%);
 }
 body:not(.play-mode-active) #fishing-bokeh,

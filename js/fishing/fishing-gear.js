@@ -6,6 +6,7 @@
    Sumbu lokal joran: +Y dari pangkal ke ujung, -Z sisi bawah (reel & ring), +X kanan.
    ========================================================= */
 const FISHING_BOBBER_SCALE = 1.6;
+const _lineAmb = new THREE.Color();
 const FISHING_COLORS = {
     cork: 0xa98b62,
     corkDark: 0x7c6243,
@@ -279,6 +280,94 @@ const PandoraFishingGear = {
         }
         this.materials[key] = m;
         return m;
+    },
+
+    // Senar nilon: buram & menulis kedalaman (air butuh itu), tapi warnanya mengikuti terang lingkungan
+    // (bukan putih menyala) dan berkilau tipis di bagian yang memantulkan matahari (model kilau rambut
+    // Kajiya-Kay, dihitung per titik senar ~30 titik: sangat ringan). Satu material dipakai semua senar.
+    lineMaterial() {
+        if (this._lineMat) return this._lineMat;
+        const mat = new THREE.ShaderMaterial({
+            uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, {
+                uBase: { value: new THREE.Color(FISHING_COLORS.line) },
+                uSunDir: { value: new THREE.Vector3(0, 1, 0) },
+                uSunCol: { value: new THREE.Color(1, 1, 1) },
+                uSky: { value: new THREE.Color(0.6, 0.6, 0.6) },
+                uGnd: { value: new THREE.Color(0.2, 0.2, 0.2) }
+            }]),
+            fog: true,
+            vertexShader: `attribute vec3 aT; varying vec3 vT; varying vec3 vV;
+#include <fog_pars_vertex>
+void main(){ vec4 wp = modelMatrix*vec4(position,1.); vT = mat3(modelMatrix)*aT; vV = cameraPosition - wp.xyz;
+ vec4 mvPosition = viewMatrix*wp; gl_Position = projectionMatrix*mvPosition;
+#include <fog_vertex>
+}`,
+            fragmentShader: `uniform vec3 uBase; uniform vec3 uSunDir; uniform vec3 uSunCol; uniform vec3 uSky; uniform vec3 uGnd; varying vec3 vT; varying vec3 vV;
+#include <fog_pars_fragment>
+void main(){ vec3 T = normalize(vT + vec3(1e-5)), L = normalize(uSunDir), V = normalize(vV), H = normalize(L + V);
+ float tl = dot(T, L), th = dot(T, H);
+ float diff = sqrt(max(0., 1. - tl*tl));                 // silinder tipis: terang bila matahari tegak lurus senar
+ float spec = pow(sqrt(max(0., 1. - th*th)), 90.);       // garis kilau sempit yang bergeser sepanjang senar
+ vec3 amb = mix(uGnd, uSky, .65);
+ vec3 col = uBase*(amb*.32 + uSunCol*diff*.22) + uSunCol*spec*.85*step(0., L.y);
+ gl_FragColor = vec4(col, 1.);
+#include <tonemapping_fragment>
+#include <encodings_fragment>
+#include <fog_fragment>
+}`
+        });
+        this._lineMat = mat;
+        this._lineFrame = -1;
+        return mat;
+    },
+
+    // Garis senar baru: posisi dinamis + arah (tangen) per titik untuk kilau. Tangen & cahaya dihitung tepat
+    // sebelum digambar, jadi pemanggil cukup mengisi posisi seperti biasa.
+    makeLine(n) {
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3).setUsage(THREE.DynamicDrawUsage));
+        geo.setAttribute('aT', new THREE.BufferAttribute(new Float32Array(n * 3), 3).setUsage(THREE.DynamicDrawUsage));
+        const line = new THREE.Line(geo, this.lineMaterial());
+        line.frustumCulled = false;
+        line.raycast = () => {};
+        line.onBeforeRender = (r) => { this.lineTangents(geo); this.updateLineLight(r); };
+        return line;
+    },
+
+    lineTangents(geo) {
+        const P = geo.attributes.position, T = geo.attributes.aT;
+        if (geo.userData.tv === P.version) return; // posisi belum berubah sejak tangen terakhir
+        const p = P.array, t = T.array, n = P.count;
+        for (let i = 0; i < n; i++) {
+            const a = Math.max(0, i - 1) * 3, b = Math.min(n - 1, i + 1) * 3;
+            let x = p[b] - p[a], y = p[b + 1] - p[a + 1], z = p[b + 2] - p[a + 2];
+            const l = Math.hypot(x, y, z);
+            if (l > 1e-6) { x /= l; y /= l; z /= l; } else { x = 0; y = 1; z = 0; }
+            t[i * 3] = x; t[i * 3 + 1] = y; t[i * 3 + 2] = z;
+        }
+        T.needsUpdate = true;
+        geo.userData.tv = P.version;
+    },
+
+    // cahaya matahari & langit sekali per frame (siang/malam & cuaca ikut berubah)
+    updateLineLight(renderer) {
+        const f = renderer && renderer.info ? renderer.info.render.frame : 0;
+        if (f === this._lineFrame) return;
+        this._lineFrame = f;
+        const U = this._lineMat.uniforms;
+        if (typeof sunLight !== 'undefined') {
+            U.uSunDir.value.copy(sunLight.position).sub(sunLight.target.position).normalize();
+            U.uSunCol.value.copy(sunLight.color).multiplyScalar(sunLight.visible ? sunLight.intensity : 0);
+        }
+        if (typeof hemiLight !== 'undefined') {
+            U.uSky.value.copy(hemiLight.color).multiplyScalar(hemiLight.intensity);
+            U.uGnd.value.copy(hemiLight.groundColor).multiplyScalar(hemiLight.intensity);
+        }
+        if (typeof ambientLight !== 'undefined') {
+            _lineAmb.copy(ambientLight.color).multiplyScalar(ambientLight.intensity);
+            U.uSky.value.add(_lineAmb);
+            U.uGnd.value.add(_lineAmb);
+        }
     },
 
     mesh(geo, matKey, shadow = true) {

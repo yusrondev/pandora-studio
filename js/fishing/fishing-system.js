@@ -306,13 +306,9 @@ const PandoraFishing = {
         // Senar harus buram & menulis kedalaman: air digambar di pass kedua dan memakai depth buffer untuk tahu
         // apa yang ada di atas permukaan. Senar transparan (tanpa kedalaman) dianggap "tidak ada", jadi air
         // menimpanya dan bagian senar di atas air ikut tampak tenggelam saat kamera digeser.
-        const lineMat = new THREE.LineBasicMaterial({ color: FISHING_COLORS.line });
+        // material senar (buram, mengikuti cahaya, berkilau tipis): lihat PandoraFishingGear.lineMaterial
         const mk = (n) => {
-            const geo = new THREE.BufferGeometry();
-            geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3).setUsage(THREE.DynamicDrawUsage));
-            const line = new THREE.Line(geo, lineMat);
-            line.frustumCulled = false;
-            line.raycast = () => {};
+            const line = PandoraFishingGear.makeLine(n);
             scene.add(line);
             return line;
         };
@@ -1713,8 +1709,12 @@ const PandoraFishing = {
             if (bokeh) { bokeh.style.opacity = '0'; bokeh.classList.remove('on'); }
             return;
         }
-        if (bokeh && !bokeh.classList.contains('on')) bokeh.classList.add('on');
         const e = THREE.MathUtils.smootherstep(cc.k, 0, 1);
+        cc.e = e; // kekuatan bokeh WebGL (seluruh layar kabur kecuali ikan)
+        // lapisan blur CSS (elips di sekitar ikan) hanya cadangan bila bokeh WebGL tidak tersedia
+        const cssBokeh = !(window.PandoraFishBokeh && PandoraFishBokeh.ok);
+        if (bokeh && cssBokeh && !bokeh.classList.contains('on')) bokeh.classList.add('on');
+        if (bokeh && !cssBokeh && bokeh.classList.contains('on')) { bokeh.classList.remove('on'); bokeh.style.opacity = '0'; }
         if (this.fish && this.fishMesh && this.fishMesh.visible) cc.focus.lerp(this.fishMesh.position, 1 - Math.exp(-18 * dt));
         // ikan dibingkai di area layar yang tidak tertutup kartu nama ikan: layar mendatar = kartu di kiri,
         // ikan di tengah sisa kanan; layar tegak = kartu di atas, ikan di tengah sisa bawah
@@ -1743,14 +1743,43 @@ const PandoraFishing = {
         camera.setViewOffset(asp, 1, THREE.MathUtils.lerp(baseX, cc.offX, e), THREE.MathUtils.lerp(baseY, cc.offY, e), asp, 1);
         camera.updateMatrixWorld();
         // latar bokeh: semua kabur kecuali lingkaran di sekitar ikan
-        if (bokeh) {
-            const p = _fv3.copy(cc.focus).project(camera);
-            // elips fokus mengikuti ikan yang menggantung tegak: sempit ke samping, tinggi ke atas-bawah
-            const ppm = H / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) * cc.dist);
-            bokeh.style.setProperty('--fx', ((p.x * 0.5 + 0.5) * W).toFixed(0) + 'px');
-            bokeh.style.setProperty('--fy', ((0.5 - p.y * 0.5) * H).toFixed(0) + 'px');
-            bokeh.style.setProperty('--rx', Math.max(80, cc.L * 0.6 * ppm).toFixed(0) + 'px');
-            bokeh.style.setProperty('--ry', Math.max(120, cc.L * 1.05 * ppm).toFixed(0) + 'px');
+        if (bokeh && cssBokeh) {
+            // elips tajam dari bentuk ikan yang benar-benar tergambar: 8 sudut kotak batas ikan diproyeksikan
+            // ke layar tiap frame (ikut berayun, berputar menghadap kamera, kepala/ekor), lalu elips dibuat
+            // mengikuti kotak itu.
+            const rect = renderer.domElement.getBoundingClientRect();
+            const fm = this.fishMesh;
+            let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+            if (fm && fm.visible && fm.geometry) {
+                if (!fm.geometry.boundingBox) fm.geometry.computeBoundingBox();
+                const bb = fm.geometry.boundingBox;
+                fm.updateMatrixWorld(true);
+                for (let i = 0; i < 8; i++) {
+                    _fv3.set(i & 1 ? bb.max.x : bb.min.x, i & 2 ? bb.max.y : bb.min.y, i & 4 ? bb.max.z : bb.min.z);
+                    fm.localToWorld(_fv3).project(camera);
+                    const sx = rect.left + (_fv3.x * 0.5 + 0.5) * rect.width, sy = rect.top + (0.5 - _fv3.y * 0.5) * rect.height;
+                    x0 = Math.min(x0, sx); x1 = Math.max(x1, sx); y0 = Math.min(y0, sy); y1 = Math.max(y1, sy);
+                }
+            }
+            if (!(x1 > x0)) { // ikan tidak tergambar (mis. sedang keluar): pakai titik fokus
+                const p = _fv3.copy(cc.focus).project(camera);
+                x0 = x1 = rect.left + (p.x * 0.5 + 0.5) * rect.width;
+                y0 = y1 = rect.top + (0.5 - p.y * 0.5) * rect.height;
+            }
+            // badan ikan sendiri oval: elips selebar kotak batas (+22%) sudah memuatnya, tanpa ikut menajamkan
+            // latar di sudut kotak. Area tajam = 72% radius gradien (lihat #fishing-bokeh di fishing.css).
+            const k = 1.22 / 0.72;
+            const rx = Math.max(60, (x1 - x0) / 2 * k + 14), ry = Math.max(60, (y1 - y0) / 2 * k + 14);
+            const tx = (x0 + x1) / 2, ty = (y0 + y1) / 2;
+            // dihaluskan sedikit supaya tepi blur tidak bergetar mengikuti kibasan ekor
+            const sm = cc.bk ? Math.min(1, dt * 28) : 1;
+            cc.bk = cc.bk || { x: tx, y: ty, rx, ry };
+            cc.bk.x += (tx - cc.bk.x) * sm; cc.bk.y += (ty - cc.bk.y) * sm;
+            cc.bk.rx += (rx - cc.bk.rx) * sm; cc.bk.ry += (ry - cc.bk.ry) * sm;
+            bokeh.style.setProperty('--fx', cc.bk.x.toFixed(0) + 'px');
+            bokeh.style.setProperty('--fy', cc.bk.y.toFixed(0) + 'px');
+            bokeh.style.setProperty('--rx', cc.bk.rx.toFixed(0) + 'px');
+            bokeh.style.setProperty('--ry', cc.bk.ry.toFixed(0) + 'px');
             bokeh.style.opacity = e.toFixed(3);
         }
     },

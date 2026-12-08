@@ -160,18 +160,12 @@
             this.bobber = PandoraFishingGear.buildBobber();
             this.sinker = PandoraFishingGear.buildSinker();
             scene.add(this.bobber, this.sinker);
-            const mat = new THREE.LineBasicMaterial({ color: FISHING_COLORS.line });
             const mk = (n) => {
-                const geo = new THREE.BufferGeometry();
-                geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3).setUsage(THREE.DynamicDrawUsage));
-                const line = new THREE.Line(geo, mat);
-                line.frustumCulled = false;
-                line.raycast = () => {};
+                const line = PandoraFishingGear.makeLine(n);
                 scene.add(line);
                 return line;
             };
             this.lineFree = mk(FISH_HOOK + 2);
-            this.lineMat = mat;
             this.mkLine = mk;
         }
 
@@ -443,7 +437,6 @@
             if (this.hook) scene.remove(this.hook.group);
             [this.bobber, this.sinker].forEach(o => o && scene.remove(o));
             [this.lineRod, this.lineFree].forEach(l => { if (l) { scene.remove(l); l.geometry.dispose(); } });
-            if (this.lineMat) this.lineMat.dispose();
             this.disposeFish();
             this.rod = this.hook = this.bobber = this.sinker = this.lineRod = this.lineFree = null;
         }

@@ -483,6 +483,7 @@ function animate(rafTs) {
     // lalu joran, senar, pelampung, dan ikan. Roda L1 memulihkan waktu lambat dengan detik nyata.
     if (window.PandoraGearWheel) PandoraGearWheel.update(realDelta);
     if (window.PandoraFishing) PandoraFishing.update(delta, realDelta);
+    if (window.PandoraBirds && PandoraBirds.syncPerch) PandoraBirds.syncPerch(delta);
     // ikan yang dipamerkan (digantung di pinggang kanan) & ikan yang dibuang/dibagikan di dunia
     if (window.PandoraFishShow) PandoraFishShow.update(delta);
     if (window.PandoraFishDrop) PandoraFishDrop.update(delta);

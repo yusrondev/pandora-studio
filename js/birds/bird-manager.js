@@ -83,6 +83,27 @@
             const t0 = push(-0.034, 0.028, -0.175, primary), t1 = push(0.034, 0.028, -0.175, primary), tm = push(0, 0.026, -0.168, primary);
             idx.push(r0, r1, tm, r0, tm, t0, r1, t1, tm);
         }
+        // kaki & cakar kecil (telapak cakar tepat di y = -0.066 agar pijakan di ujung joran / topi presisi tanpa melayang)
+        {
+            const legC = lin('#3c2d20');
+            const seg = (x0, y0, z0, x1, y1, z1, r) => {
+                const a = push(x0 - r, y0, z0, legC), b = push(x0 + r, y0, z0, legC);
+                const c = push(x1 - r, y1, z1, legC), d = push(x1 + r, y1, z1, legC);
+                const e = push(x0, y0, z0 - r, legC), f = push(x0, y0, z0 + r, legC);
+                const g = push(x1, y1, z1 - r, legC), h = push(x1, y1, z1 + r, legC);
+                idx.push(a, b, c, b, d, c, e, f, g, f, h, g);
+            };
+            for (const s of [-1, 1]) {
+                const lx = s * 0.015;
+                // betis -> pergelangan kaki -> cakar di y = -0.066
+                seg(lx, -0.032, -0.004, lx, -0.052, -0.008, 0.0032);
+                seg(lx, -0.052, -0.008, lx, -0.066, 0.003, 0.0026);
+                // jari depan (2) & jari belakang (1) mencengkeram tepat di y = -0.066
+                seg(lx, -0.066, 0.003, lx + s * 0.006, -0.066, 0.020, 0.0020);
+                seg(lx, -0.066, 0.003, lx - s * 0.004, -0.066, 0.021, 0.0020);
+                seg(lx, -0.066, 0.003, lx, -0.066, -0.014, 0.0020);
+            }
+        }
         // sayap: stasiun sepanjang bentang, warna: penutup sayap -> garis sayap pucat -> bulu primer gelap
         const ST = [0.026, 0.07, 0.115, 0.16, 0.2];
         const LE = [0.04, 0.042, 0.032, 0.012, -0.022];
@@ -156,21 +177,23 @@ if (aWing != 0.0) transformed = birdWing(transformed, aBird.x);`);
     // Variasi warna: pipit coklat, jalak gelap, kutilang zaitun, gelatik kelabu
     const TINTS = [[1, 1, 1], [0.42, 0.4, 0.44], [0.85, 0.95, 0.66], [0.82, 0.82, 0.88], [1.08, 0.92, 0.78]];
 
+    const BIRD_FOOT_Y = 0.066; // jarak pusat badan ke telapak cakar (meter lokal)
+    const MESH_CAP = MAX_BIRDS + 2;
     let mesh = null, birdAttr = null;
     function ensureMesh() {
         if (mesh) return mesh;
         const geo = buildBirdGeometry();
-        birdAttr = new THREE.InstancedBufferAttribute(new Float32Array(MAX_BIRDS * 2), 2);
+        birdAttr = new THREE.InstancedBufferAttribute(new Float32Array(MESH_CAP * 2), 2);
         birdAttr.setUsage(THREE.DynamicDrawUsage);
         geo.setAttribute('aBird', birdAttr);
-        mesh = new THREE.InstancedMesh(geo, birdMaterial(), MAX_BIRDS);
+        mesh = new THREE.InstancedMesh(geo, birdMaterial(), MESH_CAP);
         mesh.name = 'Birds';
         mesh.count = 0;
         mesh.frustumCulled = false;
         mesh.castShadow = false;
         mesh.receiveShadow = true;
         mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-        mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(MAX_BIRDS * 3), 3);
+        mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(MESH_CAP * 3), 3);
         mesh.raycast = () => {};
         group.add(mesh);
         return mesh;
@@ -616,6 +639,285 @@ if (aWing != 0.0) transformed = birdWing(transformed, aBird.x);`);
     }
 
     // =========================================================
+    // 4B. BURUNG MENCLOK DI UJUNG JORAN / KEPALA PEMAIN
+    //     Saat pemain diam & tidak menggerakkan joran kiri/kanan selama >= 10 detik,
+    //     seekor burung pengicau terbang mendekat dan mendarat presisi di ujung joran
+    //     (atau sesekali di puncak topi/kepala pemain). Terbang pergi otomatis saat bergerak.
+    // =========================================================
+    const PERCH_IDLE_SEC = 10.0;
+    const _pv1 = new THREE.Vector3(), _pv2 = new THREE.Vector3(), _pv3 = new THREE.Vector3(), _pv4 = new THREE.Vector3();
+    const perchState = {
+        calmT: 0,
+        lastSteer: 0,
+        lastYaw: 0,
+        bird: null, // { mode: 'approach'|'perched'|'leave', spot: 'rod'|'head', pos, from, to, t, dur, yaw, targetYaw, lookT, stayT, chirpT, pitch, roll, flap, fold, scale, tint, phase }
+        slotIndex: -1
+    };
+
+    // Ukur jarak vertikal presisi dari tulang Head ke puncak kepala / topi (sekali per model karakter)
+    function getHeadTopOffset(w) {
+        if (!w || !w.modelMesh) return 0.21;
+        if (typeof w._birdHeadTopOff === 'number') return w._birdHeadTopOff;
+        const H = window.PandoraHitboxSystem;
+        const head = H && H.resolveBone ? H.resolveBone(w, 'Head') : null;
+        if (!head) return 0.21;
+        w.root.updateMatrixWorld(true);
+        const hp = head.getWorldPosition(_pv1);
+        let maxY = -Infinity;
+        w.modelMesh.traverse((o) => {
+            if (!o.isSkinnedMesh || !o.geometry || !o.geometry.attributes.position) return;
+            const pos = o.geometry.attributes.position;
+            const step = Math.max(1, Math.floor(pos.count / 900));
+            for (let i = 0; i < pos.count; i += step) {
+                _pv2.fromBufferAttribute(pos, i);
+                o.boneTransform(i, _pv2);
+                _pv2.applyMatrix4(o.matrixWorld);
+                if (_pv2.y > hp.y && Math.hypot(_pv2.x - hp.x, _pv2.z - hp.z) < 0.24) {
+                    if (_pv2.y > maxY) maxY = _pv2.y;
+                }
+            }
+        });
+        const off = (maxY > hp.y + 0.06 && maxY < hp.y + 0.55) ? (maxY - hp.y - 0.005) : 0.21;
+        w._birdHeadTopOff = off;
+        return off;
+    }
+
+    // Hitung titik pijakan dunia yang presisi (ujung joran atau puncak topi/kepala)
+    function computePlayerPerchPoint(spot, out) {
+        const w = typeof wolfCharacter !== 'undefined' ? wolfCharacter : window.wolfCharacter;
+        if (!w || !w.root || !w.root.visible) return false;
+        const F = window.PandoraFishing;
+        if (spot === 'rod') {
+            if (!F || !F.equipped || !F.rod || !F.rod.tip || !F.rod.group || !F.rod.group.visible) return false;
+            F.rod.group.updateMatrixWorld(true);
+            F.rod.tip.getWorldPosition(_pv1);
+            // Geser sedikit (14%) ke arah kolong terakhir agar cakar bertumpu tepat pada batang ujung joran
+            const guides = F.rod.guides;
+            const lastG = guides && guides.length ? guides[guides.length - 1] : null;
+            if (lastG) {
+                lastG.getWorldPosition(_pv2);
+                out.copy(_pv1).lerp(_pv2, 0.14);
+            } else {
+                out.copy(_pv1);
+            }
+            out.y += 0.004; // jari-jari batang ujung joran
+            return true;
+        }
+        // Puncak kepala / topi
+        const H = window.PandoraHitboxSystem;
+        const head = H && H.resolveBone ? H.resolveBone(w, 'Head') : null;
+        if (!head) return false;
+        w.root.updateMatrixWorld(true);
+        head.getWorldPosition(out);
+        out.y += getHeadTopOffset(w);
+        return true;
+    }
+
+    function isPlayerCalmForPerch(dt) {
+        if (typeof isPlayMode === 'undefined' || !isPlayMode) return false;
+        const w = typeof wolfCharacter !== 'undefined' ? wolfCharacter : window.wolfCharacter;
+        if (!w || !w.root || !w.root.visible || w.isDead || w.isJumping || w.isKicking || w.isPunching || w.isBlocking || w.isTakingHit) return false;
+        if (typeof isFoxSwimmingDeep !== 'undefined' && isFoxSwimmingDeep) return false;
+        if (window.isFoxShoulderInWater) return false;
+        if (window.PandoraDodge && PandoraDodge.isBusy(w)) return false;
+        if (window.PandoraBackflip && PandoraBackflip.active) return false;
+        if (Math.abs(w.currentSpeed || 0) > 0.08) return false;
+
+        const yaw = w.root.rotation.y || 0;
+        let yawDiff = (yaw - perchState.lastYaw) % (Math.PI * 2);
+        if (yawDiff > Math.PI) yawDiff -= Math.PI * 2;
+        if (yawDiff < -Math.PI) yawDiff += Math.PI * 2;
+        perchState.lastYaw = yaw;
+        if (Math.abs(yawDiff) > 0.025) return false;
+
+        const F = window.PandoraFishing;
+        if (F && F.equipped) {
+            const calmState = F.state === 'held' || F.state === 'wait' || F.state === 'settle';
+            if (!calmState || F.circleHeld || F.biteWindow > 0) return false;
+            const curSteer = F.steerVis || 0;
+            const steerDelta = Math.abs(curSteer - perchState.lastSteer);
+            perchState.lastSteer = curSteer;
+            if (Math.abs(F.steer || 0) > 0.03 || steerDelta > 0.015) return false;
+        }
+        return true;
+    }
+
+    function spawnPlayerPerchBird() {
+        const w = typeof wolfCharacter !== 'undefined' ? wolfCharacter : window.wolfCharacter;
+        if (!w || !w.root) return;
+        const F = window.PandoraFishing;
+        const hasRod = !!(F && F.equipped && F.rod && F.rod.tip && F.rod.group && F.rod.group.visible);
+        // Saat bawa pancing: 72% menclok di ujung joran, 28% di area kepala/topi; tangan kosong: di kepala
+        const spot = hasRod ? (Math.random() < 0.72 ? 'rod' : 'head') : 'head';
+        const target = new THREE.Vector3();
+        if (!computePlayerPerchPoint(spot, target)) return;
+
+        const ang = (w.root.rotation.y || 0) + rnd(-1.1, 1.1) + (Math.random() < 0.5 ? 0.7 : -0.7);
+        const dist = rnd(8.5, 12.5);
+        const from = new THREE.Vector3(
+            target.x + Math.sin(ang) * dist,
+            target.y + rnd(3.2, 5.2),
+            target.z + Math.cos(ang) * dist
+        );
+        const scale = rnd(0.86, 0.96);
+        const tint = TINTS[Math.random() < 0.65 ? 0 : (Math.random() < 0.5 ? 2 : 4)];
+        perchState.bird = {
+            mode: 'approach',
+            spot,
+            pos: from.clone(),
+            from,
+            to: target.clone(),
+            t: 0,
+            dur: rnd(1.55, 2.05),
+            yaw: Math.atan2(target.x - from.x, target.z - from.z),
+            targetYaw: (w.root.rotation.y || 0) + rnd(-0.6, 0.6),
+            lookT: rnd(1.6, 3.2),
+            stayT: rnd(18, 28),
+            chirpT: rnd(4.5, 8.5),
+            pitch: 0,
+            roll: 0,
+            flap: 0,
+            fold: 0,
+            scale,
+            tint,
+            phase: Math.random() * 6.28
+        };
+    }
+
+    function startlePerchBird() {
+        const pb = perchState.bird;
+        if (!pb || pb.mode === 'leave') return;
+        pb.mode = 'leave';
+        pb.from = pb.pos.clone();
+        const outAng = pb.yaw + rnd(-0.9, 0.9);
+        pb.to = new THREE.Vector3(
+            pb.pos.x + Math.sin(outAng) * rnd(12, 17),
+            pb.pos.y + rnd(5.5, 8.5),
+            pb.pos.z + Math.cos(outAng) * rnd(12, 17)
+        );
+        pb.t = 0;
+        pb.dur = rnd(1.6, 2.2);
+        chirp(pb.pos, 2);
+    }
+
+    // Dipanggil tepat setelah PandoraFishing.update() di render-loop.js agar cakar burung 0-frame lag di ujung joran / kepala
+    function syncPerch(delta) {
+        const dt = Math.min(Math.max(delta || 0.016, 0), 0.05);
+        const calm = isPlayerCalmForPerch(dt);
+        if (calm) {
+            perchState.calmT += dt;
+            if (!perchState.bird && perchState.calmT >= PERCH_IDLE_SEC) {
+                spawnPlayerPerchBird();
+            }
+        } else {
+            perchState.calmT = 0;
+            if (perchState.bird) startlePerchBird();
+        }
+
+        const pb = perchState.bird;
+        if (!pb) return;
+        const footH = BIRD_FOOT_Y * pb.scale;
+
+        if (pb.mode === 'approach') {
+            if (!computePlayerPerchPoint(pb.spot, _pv3)) { startlePerchBird(); return; }
+            pb.to.copy(_pv3);
+            pb.t += dt / pb.dur;
+            const u = clamp(pb.t, 0, 1);
+            // Easing mulus melambat saat mendarat
+            const ease = 1 - Math.pow(1 - u, 2.3);
+            const arc = Math.sin(u * Math.PI) * 1.15;
+            pb.pos.lerpVectors(pb.from, pb.to, ease);
+            pb.pos.y += arc + footH * ease;
+            const dx = pb.to.x - pb.pos.x, dz = pb.to.z - pb.pos.z;
+            if (dx * dx + dz * dz > 1e-4) pb.yaw = Math.atan2(dx, dz);
+            // Kepak cepat di awal & saat mengerem tepat sebelum mendarat
+            const brake = clamp((u - 0.72) / 0.28, 0, 1);
+            const flapHz = 12 + brake * 9;
+            pb.flap = Math.sin(time * flapHz * 6.28 + pb.phase) * (0.95 - brake * 0.25);
+            pb.fold = clamp((u - 0.86) / 0.14, 0, 1);
+            pb.pitch = -0.18 * (1 - brake) + 0.24 * brake;
+            pb.roll = Math.sin(u * Math.PI) * 0.14;
+            if (u >= 1) {
+                pb.mode = 'perched';
+                pb.fold = 1;
+                pb.flap = 0;
+                pb.pitch = 0;
+                pb.roll = 0;
+                pb.pos.set(pb.to.x, pb.to.y + footH, pb.to.z);
+                chirp(pb.pos, 2);
+            }
+        } else if (pb.mode === 'perched') {
+            if (!computePlayerPerchPoint(pb.spot, _pv3)) { startlePerchBird(); return; }
+            // Pijakan cakar 100% presisi menempel di ujung joran / puncak topi tanpa melayang
+            pb.pos.set(_pv3.x, _pv3.y + footH, _pv3.z);
+            pb.fold = 1;
+            pb.flap = 0;
+            // Gerakan hidup halus: menoleh kanan-kiri & sedikit miring kepala tanpa mengangkat kaki
+            pb.lookT -= dt;
+            if (pb.lookT <= 0) {
+                pb.lookT = rnd(1.8, 3.8);
+                const w = typeof wolfCharacter !== 'undefined' ? wolfCharacter : window.wolfCharacter;
+                const baseYaw = w && w.root ? w.root.rotation.y : 0;
+                pb.targetYaw = baseYaw + rnd(-1.1, 1.1);
+            }
+            let dy = (pb.targetYaw - pb.yaw) % (Math.PI * 2);
+            if (dy > Math.PI) dy -= Math.PI * 2;
+            if (dy < -Math.PI) dy += Math.PI * 2;
+            pb.yaw += dy * Math.min(1, dt * 6);
+            pb.pitch = Math.sin(time * 2.1 + pb.phase) * 0.05;
+            pb.roll = Math.sin(time * 1.3 + pb.phase) * 0.04;
+            pb.chirpT -= dt;
+            if (pb.chirpT <= 0) {
+                pb.chirpT = rnd(5.5, 10.5);
+                chirp(pb.pos, 2);
+            }
+            pb.stayT -= dt;
+            if (pb.stayT <= 0) {
+                perchState.calmT = 0;
+                startlePerchBird();
+            }
+        } else if (pb.mode === 'leave') {
+            pb.t += dt / pb.dur;
+            const u = clamp(pb.t, 0, 1);
+            const ease = u * u * (3 - 2 * u);
+            pb.pos.lerpVectors(pb.from, pb.to, ease);
+            pb.pos.y += Math.sin(u * Math.PI) * 0.85;
+            const dx = pb.to.x - pb.from.x, dz = pb.to.z - pb.from.z;
+            if (dx * dx + dz * dz > 1e-4) pb.yaw = Math.atan2(dx, dz);
+            pb.fold = Math.max(0, 1 - u * 6);
+            pb.flap = Math.sin(time * 16 * 6.28 + pb.phase) * 1.05;
+            pb.pitch = -0.32;
+            pb.roll = 0;
+            if (u >= 1) {
+                perchState.bird = null;
+                if (mesh && perchState.slotIndex >= 0 && perchState.slotIndex < mesh.count) {
+                    mesh.count = Math.min(mesh.count, birds.length);
+                }
+                perchState.slotIndex = -1;
+                return;
+            }
+        }
+
+        // Tulis matriks burung menclok langsung ke slot ekstra di InstancedMesh (tanpa delay 1 frame)
+        const m = ensureMesh();
+        const idx = birds.length;
+        if (idx < MESH_CAP) {
+            _e.set(pb.pitch, pb.yaw, pb.roll, 'YXZ');
+            _q.setFromEuler(_e);
+            _s.setScalar(pb.scale);
+            _m.compose(pb.pos, _q, _s);
+            m.setMatrixAt(idx, _m);
+            m.instanceColor.setXYZ(idx, pb.tint[0], pb.tint[1], pb.tint[2]);
+            birdAttr.setXY(idx, pb.flap, pb.fold);
+            m.count = Math.max(birds.length + 1, idx + 1);
+            m.instanceMatrix.needsUpdate = true;
+            m.instanceColor.needsUpdate = true;
+            birdAttr.needsUpdate = true;
+            perchState.slotIndex = idx;
+        }
+    }
+
+    // =========================================================
     // 5. UPDATE
     // =========================================================
     let refreshT = 0, idleChirpT = 4, time = 0;
@@ -648,7 +950,7 @@ if (aWing != 0.0) transformed = birdWing(transformed, aBird.x);`);
             while (birds.length < want) if (!spawnBird(near)) break;
         }
         updateDiveSchedule(dt);
-        if (!birds.length) { if (mesh) mesh.count = 0; return; }
+        if (!birds.length && !perchState.bird) { if (mesh) mesh.count = 0; return; }
 
         const danger = threats();
         for (const b of birds) stepBird(b, dt, time, near, danger);
@@ -675,24 +977,26 @@ if (aWing != 0.0) transformed = birdWing(transformed, aBird.x);`);
             birdAttr.setXY(n, b.flap, b.fold);
             n++;
         }
-        m.count = n;
+        m.count = n + (perchState.bird ? 1 : 0);
         m.instanceMatrix.needsUpdate = true;
         m.instanceColor.needsUpdate = true;
         birdAttr.needsUpdate = true;
     }
 
     window.PandoraBirds = {
-        group, update,
-        count: () => birds.length,
+        group, update, syncPerch,
+        count: () => birds.length + (perchState.bird ? 1 : 0),
         bushCount: () => bushes.length,
         config: CFG,
         birds,
         // diagnosa / uji: paksa semua burung terbang sekarang
-        scatter() { for (const b of birds) if (b.st === 'perch') takeOff(b, pickTarget(b, near, true), true); },
+        scatter() { for (const b of birds) if (b.st === 'perch') takeOff(b, pickTarget(b, near, true), true); startlePerchBird(); },
         // tukikan ke air: dari siaran host, atau paksa untuk uji (x, z dunia)
         dive: (x, z, t) => dive(x, z, t),
         onNetDive,
         pickDiveSpot,
-        diveIn: (s) => { diveT = s; }
+        diveIn: (s) => { diveT = s; },
+        // uji cepat: paksa burung langsung menclok ('rod' atau 'head')
+        perchNow: (spot) => { perchState.calmT = PERCH_IDLE_SEC; if (spot) { perchState.bird = null; } spawnPlayerPerchBird(); }
     };
 })();

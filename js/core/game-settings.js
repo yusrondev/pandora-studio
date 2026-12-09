@@ -50,7 +50,7 @@ const EDITOR_FPS_OPTIONS = [30, 60];
 const PandoraSettings = {
     // Nama baru: Rekomendasi menjadi pilihan awal, termasuk bagi yang sudah pernah membuka game
     storageKey: window.PANDORA_RUNTIME ? 'pandora.settings.game.v3' : 'pandora.settings.studio.v3',
-    values: { graphics: 'auto', fpsLimit: 60, editorFps: 60, dynamicResolution: false, showFps: false },
+    values: { graphics: 'auto', fpsLimit: 60, editorFps: 60, dynamicResolution: false, motionBlur: false, showFps: false },
     listeners: [],
 
     load() {
@@ -274,8 +274,9 @@ function applyGraphicsPreset() {
     if (typeof instancedGrassMesh !== 'undefined' && instancedGrassMesh) instancedGrassMesh.material.uniforms.uFoliageShadow.value = shadowValue;
 }
 
-PandoraSettings.onChange((key) => {
+PandoraSettings.onChange((key, value) => {
     if (key === 'graphics') applyGraphicsPreset();
+    if (key === 'motionBlur' && !value && window.PandoraMotionBlur) PandoraMotionBlur.reset();
 });
 
 // ---------------------------------------------------------
@@ -364,6 +365,7 @@ const SettingsPanel = {
             }));
         body.appendChild(autoInfo);
         body.appendChild(this.toggle('Resolusi dinamis', values.dynamicResolution, v => PandoraSettings.set('dynamicResolution', v)));
+        body.appendChild(this.toggle('Motion blur', values.motionBlur, v => PandoraSettings.set('motionBlur', v)));
 
         body.appendChild(this.section('Performa'));
         body.appendChild(this.segment('Batas FPS',

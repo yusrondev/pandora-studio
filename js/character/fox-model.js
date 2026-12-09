@@ -4978,6 +4978,7 @@ const PandoraFootGrounding = {
 
         const key = skinned.geometry.uuid;
         let rec = this.offsets.get(key);
+        if (rec === undefined && window.PandoraRockSeat && PandoraRockSeat.hasClip(model) && PandoraRockSeat.seatWeight(model) > 0.02) return;
         if (rec === undefined) {
             parent.updateMatrixWorld(true);
             this._inv.copy(parent.matrixWorld).invert();
@@ -5039,11 +5040,17 @@ const PandoraFootGrounding = {
         const cur = model._footLift || 0;               // pergeseran Y saat ini (satuan dunia), sudah termasuk di minY
         const rawNeed = model.root.position.y + 0.004 - (minY - cur);
         let need = Math.max(0, Math.min(rawNeed, 0.25));
-        // Berenang: kaki memang di bawah permukaan air, jangan geser badan
-        if (model === (typeof wolfCharacter !== 'undefined' ? wolfCharacter : null) && typeof isFoxSwimmingDeep !== 'undefined' && isFoxSwimmingDeep) need = 0;
+        // Berenang atau duduk di batu: jangan angkat badan karena posisi kaki sudah diatur khusus (IK kaki duduk / mengapung di air)
+        const isLocal = model === (typeof wolfCharacter !== 'undefined' ? wolfCharacter : null);
+        const RS = window.PandoraRockSeat;
+        const isSeatedRock = !!(RS && (
+            (isLocal && RS.active && RS.phase !== 'walk' && RS.phase !== 'turn') ||
+            (RS.hasClip && RS.hasClip(model) && RS.seatWeight && RS.seatWeight(model) > 0.02)
+        ));
+        if ((isLocal && typeof isFoxSwimmingDeep !== 'undefined' && isFoxSwimmingDeep) || isSeatedRock) need = 0;
         const dt = Math.min(0.1, Math.max(0, (now - (model._footLiftT || now)) / 1000));
         model._footLiftT = now;
-        const rate = need > cur ? 30 : 8;
+        const rate = (need > cur || isSeatedRock) ? 30 : 8;
         const next = cur + (need - cur) * Math.min(1, rate * dt);
         model._footLift = next;
         const scaleY = this._s.setFromMatrixScale(model.modelMesh.parent.matrixWorld).y || 1;
@@ -5060,6 +5067,9 @@ const PandoraFootGrounding = {
         }
         if (window.PandoraUltimate && PandoraUltimate.bunshins) {
             PandoraUltimate.bunshins.forEach((b) => { if (b) run(b.model || b); });
+        }
+        if (window.PandoraRemotePlayers && PandoraRemotePlayers.active && PandoraRemotePlayers.players) {
+            PandoraRemotePlayers.players.forEach((p) => { if (p && p.instance) run(p.instance); });
         }
     }
 };

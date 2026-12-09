@@ -127,7 +127,7 @@ window.PandoraPadMoves = PandoraPadMoves;
     const AIM_RATIO = 65 / 146;      // Frame 65 / 146 Mixamo: pose ancang-ancang membidik
     const RELEASE_RATIO = 75 / 146;  // Momen tepat tangan kanan melontarkan kerikil
     const GRAVITY = -14.8;
-    const ARC_DOTS = 18;
+    const ARC_DOTS = 12;
     const PEBBLE_SCARE_R = 7.2;
 
     const PandoraPebbleThrow = {
@@ -183,14 +183,35 @@ window.PandoraPadMoves = PandoraPadMoves;
             if (window.isFoxShoulderInWater) return false;
             if (window.PandoraDodge && PandoraDodge.isBusy(c)) return false;
             if (window.PandoraBackflip && PandoraBackflip.active) return false;
+            if (window.PandoraRockSeat && PandoraRockSeat.active) return false;   // sedang duduk di batu
             return this.isEmptyHand();
         },
 
-        // Cek apakah kaki karakter benar-benar menapak langsung di atas kerikil 3D pada permukaan tanah
+        // Cek apakah posisi (x, z) tergenang air (sungai/kolam TerraPaint maupun air water-manager)
+        isInWaterAt(x, z) {
+            const F = window.PandoraFishing;
+            if (F && F.waterInfo) {
+                const wi = F.waterInfo(x, z);
+                if (wi && wi.depth > 0.03) return true;
+            }
+            const TP = window.TerraPaint;
+            if (TP && TP.ready && TP.waterDepthAt && TP.waterDepthAt(x, z) > 0.03) return true;
+            if (typeof isWaterAtWorld === 'function' && isWaterAtWorld(x, z)) {
+                const wl = typeof getWaterCurrentLevel === 'function' ? getWaterCurrentLevel() : 0;
+                const gy = typeof getTerrainHeightFast === 'function' ? getTerrainHeightFast(x, z) : 0;
+                if (wl - gy > 0.03) return true;
+            }
+            return false;
+        },
+
+        // Cek apakah kaki karakter benar-benar menapak langsung di atas kerikil 3D pada permukaan tanah kering
         checkNearPebble(c) {
             const TP = window.TerraPaint;
             if (!c || !c.root || !TP) return false;
+            // Di dalam air (dangkal maupun dalam) tidak boleh mengambil batu / kerikil
+            if (typeof foxInWaterState !== 'undefined' && foxInWaterState) return false;
             const p = c.root.position;
+            if (this.isInWaterAt(p.x, p.z)) return false;
             // Jika berdiri di atas objek 3D (jembatan/batu besar/box), kaki tidak menapak kerikil tanah
             const terrainY = typeof getTerrainHeightFast === 'function' ? getTerrainHeightFast(p.x, p.z) : p.y;
             if (p.y > terrainY + 0.22) return false;
@@ -199,6 +220,7 @@ window.PandoraPadMoves = PandoraPadMoves;
             const lFoot = H && H.resolveBone ? H.resolveBone(c, 'LeftFoot') : null;
             const rFoot = H && H.resolveBone ? H.resolveBone(c, 'RightFoot') : null;
             const testPt = (fx, fy, fz) => {
+                if (this.isInWaterAt(fx, fz)) return false;
                 if (TP.hasPebbleAtFoot) return TP.hasPebbleAtFoot(fx, fy, fz, 0.34);
                 return TP.pebbleWeightAt ? TP.pebbleWeightAt(fx, fz) >= 0.45 : false;
             };
@@ -231,43 +253,35 @@ window.PandoraPadMoves = PandoraPadMoves;
                 const g = new THREE.Group();
                 g.name = 'PebbleCrosshair';
                 const col = 0xf2c652;
-                const mat = new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.96, side: THREE.DoubleSide, depthWrite: false, depthTest: false });
-                const beaconMat = new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.28, side: THREE.DoubleSide, depthWrite: false, depthTest: false });
-                const outer = new THREE.Mesh(new THREE.RingGeometry(0.42, 0.50, 36), mat);
-                outer.rotation.x = -Math.PI / 2;
-                const mid = new THREE.Mesh(new THREE.RingGeometry(0.16, 0.21, 24), mat);
-                mid.rotation.x = -Math.PI / 2;
-                const inner = new THREE.Mesh(new THREE.CircleGeometry(0.07, 16), mat);
-                inner.rotation.x = -Math.PI / 2;
-                const barGeo1 = new THREE.PlaneGeometry(0.24, 0.042);
-                const barGeo2 = new THREE.PlaneGeometry(0.042, 0.24);
-                const bL = new THREE.Mesh(barGeo1, mat); bL.rotation.x = -Math.PI / 2; bL.position.x = -0.54;
-                const bR = new THREE.Mesh(barGeo1, mat); bR.rotation.x = -Math.PI / 2; bR.position.x = 0.54;
-                const bF = new THREE.Mesh(barGeo2, mat); bF.rotation.x = -Math.PI / 2; bF.position.z = -0.54;
-                const bB = new THREE.Mesh(barGeo2, mat); bB.rotation.x = -Math.PI / 2; bB.position.z = 0.54;
-                const halo = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.46, 0.55, 24, 1, true), beaconMat);
-                halo.position.y = 0.28;
-                g.add(outer, mid, inner, bL, bR, bF, bB, halo);
+                const mat = new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.88, side: THREE.DoubleSide, depthWrite: false, depthTest: false });
+                // Crosshair minimalis: 1 cincin tipis + 1 titik pusat (tanpa kerucut halo & garis berlebih)
+                const ring = new THREE.Mesh(new THREE.RingGeometry(0.24, 0.275, 36), mat);
+                ring.rotation.x = -Math.PI / 2;
+                const dot = new THREE.Mesh(new THREE.CircleGeometry(0.042, 20), mat);
+                dot.rotation.x = -Math.PI / 2;
+                g.add(ring, dot);
                 // Aktifkan layer 1 + renderOrder > rvMesh (10) agar crosshair selalu tergambar DI ATAS permukaan air (tidak tenggelam)
                 g.traverse((o) => { o.raycast = () => {}; o.renderOrder = 30; o.layers.enable(1); });
                 g.visible = false;
                 scene.add(g);
                 this.crosshair = g;
                 this.crossMat = mat;
-                this.crossBeaconMat = beaconMat;
+                this.crossBeaconMat = null;
             }
             if (!this.arcDots) {
                 const dg = new THREE.Group();
                 dg.name = 'PebbleArcDots';
-                const dotGeo = new THREE.SphereGeometry(0.055, 8, 6);
-                const dotMat = new THREE.MeshBasicMaterial({ color: 0xf2c652, transparent: true, opacity: 0.88, depthWrite: false, depthTest: false });
+                // Titik lintasan kecil & rapi agar tidak menghalangi pandangan
+                const dotGeo = new THREE.SphereGeometry(0.020, 10, 8);
+                const dotMat = new THREE.MeshBasicMaterial({ color: 0xf2c652, transparent: true, opacity: 0.62, depthWrite: false, depthTest: false });
                 const dots = [];
                 for (let i = 0; i < ARC_DOTS; i++) {
                     const dm = new THREE.Mesh(dotGeo, dotMat);
                     dm.raycast = () => {};
                     dm.renderOrder = 29;
                     dm.layers.enable(1);
-                    const s = 0.65 + (i / (ARC_DOTS - 1)) * 0.55;
+                    const u = i / Math.max(1, ARC_DOTS - 1);
+                    const s = 0.7 + Math.sin(u * Math.PI) * 0.3;
                     dm.scale.setScalar(s);
                     dg.add(dm);
                     dots.push(dm);
@@ -345,13 +359,13 @@ window.PandoraPadMoves = PandoraPadMoves;
                 if (this.crosshair) this.crosshair.visible = false;
                 return;
             }
-            // Perbarui titik-titik lintasan parabola 3D (jelas terlihat menembus siluet bahu)
+            // Perbarui titik-titik lintasan parabola 3D (ringan & tidak menghalangi pandangan)
             if (this.arcDots) {
                 if (this.arcDotMat) this.arcDotMat.color.setHex(col);
                 const list = this.arcDots.list;
-                const phase = (performance.now() * 0.0018) % 1;
+                const phase = (performance.now() * 0.0011) % 1;
                 for (let i = 0; i < ARC_DOTS; i++) {
-                    const f = 0.08 + ((i + phase) / ARC_DOTS) * 0.90;
+                    const f = 0.08 + ((i + phase) / ARC_DOTS) * 0.88;
                     const tt = Math.min(hitT, f * hitT);
                     list[i].position.set(s.x + vx * tt, s.y + vy * tt + 0.5 * GRAVITY * tt * tt, s.z + vz * tt);
                 }
@@ -359,9 +373,8 @@ window.PandoraPadMoves = PandoraPadMoves;
             }
             if (this.crosshair) {
                 this.crossMat.color.setHex(col);
-                if (this.crossBeaconMat) this.crossBeaconMat.color.setHex(col);
                 this.crosshair.position.set(hitX, hitY + (hitWater ? 0.09 : 0.05), hitZ);
-                const pulse = 1 + Math.sin(performance.now() * 0.008) * 0.1;
+                const pulse = 1 + Math.sin(performance.now() * 0.005) * 0.05;
                 this.crosshair.scale.setScalar(pulse);
                 this.crosshair.visible = true;
             }
@@ -659,7 +672,7 @@ window.PandoraPadMoves = PandoraPadMoves;
         },
 
         updatePrompt(show) {
-            const hideForFish = document.body.classList.contains('fish-pickup-ready');
+            const hideForFish = document.body.classList.contains('fish-pickup-ready') || document.body.classList.contains('fish-eat-ready');
             if (!show || hideForFish) {
                 if (this.promptEl) this.promptEl.classList.remove('visible');
                 return;

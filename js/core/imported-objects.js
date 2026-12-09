@@ -105,6 +105,8 @@ const PandoraImportedObjects = {
             scale: 1,
             rotY: 0,
             hasCollision: true,
+            isSittable: false,
+            seatYawOffset: 0,
             collisionRadius: 0.35,
             collisionHeight: 0.6,
             gltfAnimations: animations,
@@ -119,9 +121,12 @@ const PandoraImportedObjects = {
         item.scale = saved.scale || 1;
         item.root.scale.setScalar(item.scale);
         item.hasCollision = saved.hasCollision !== false;
+        item.isSittable = !!saved.isSittable;
+        item.seatYawOffset = Number.isFinite(+saved.seatYawOffset) ? +saved.seatYawOffset : 0;
         item.collisionRadius = Math.max(0.35, Math.max(item.baseSize.x, item.baseSize.z) * item.scale * 0.55);
         item.collisionHeight = Math.max(0.6, item.baseSize.y * item.scale);
         item._meshCollider = null;
+        item._seatInfo = null;
     },
 
     // Dipanggil setiap data stage diterapkan. Objek yang sama hanya dipindah, tidak dimuat ulang (undo/redo).

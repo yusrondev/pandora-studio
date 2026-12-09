@@ -10,10 +10,37 @@
     const G = -9.8;
     const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3(), _d = new THREE.Vector3();
     const _r = new THREE.Vector3(), _up = new THREE.Vector3(), _x = new THREE.Vector3(), _y = new THREE.Vector3();
+    const _fwd = new THREE.Vector3(), _out = new THREE.Vector3();
     const _m = new THREE.Matrix4();
     const _upAxis = new THREE.Vector3(0, 1, 0);
-    const cordGeo = new THREE.CylinderGeometry(0.0042, 0.0042, 1, 6);
-    const cordMat = new THREE.MeshLambertMaterial({ color: 0xdfd3ba, emissive: 0x262016 });
+
+    function seatRocksFor(h, inst, x, z, seatW) {
+        if (seatW <= 0.02) { h._seatRocks = null; return null; }
+        const RS = window.PandoraRockSeat;
+        if (RS && RS.active && RS.char === inst && RS.plan && RS.plan.rock) return [RS.plan.rock];
+        const TP = window.TerraPaint;
+        if (!TP || !TP.ready || !TP.seatRocks) return null;
+        if (!h._seatRocks || Math.hypot(x - (h._srX || 0), z - (h._srZ || 0)) > 0.25) {
+            h._seatRocks = TP.seatRocks(x, z, 1.8);
+            h._srX = x; h._srZ = z;
+        }
+        return h._seatRocks;
+    }
+
+    function supportYAt(rocks, px, pz) {
+        let y = (typeof getTerrainHeightFast === 'function') ? getTerrainHeightFast(px, pz) : -1e9;
+        const TP = window.TerraPaint;
+        if (rocks && rocks.length && TP && TP.rockSurfaceY) {
+            for (let i = 0; i < rocks.length; i++) {
+                const r = rocks[i];
+                if (Math.hypot(px - r.x, pz - r.z) <= r.rM + 0.14) {
+                    const ry = TP.rockSurfaceY(r, px, pz);
+                    if (ry === ry && ry > y) y = ry;
+                }
+            }
+        }
+        return y;
+    }
 
     function bone(inst, name) {
         const H = window.PandoraHitboxSystem;
@@ -49,11 +76,12 @@
             mesh.name = 'ShowFish';
             mesh.visible = false;
             scene.add(mesh);
-            const line = new THREE.Mesh(cordGeo, cordMat);
+            const line = new THREE.Mesh(new THREE.BufferGeometry(), getRopeMat());
             line.name = 'ShowFishCord';
             line.frustumCulled = false;
             line.visible = false;
             line.castShadow = false;
+            line.receiveShadow = true;
             line.raycast = () => {};
             scene.add(line);
             return {
@@ -70,6 +98,7 @@
             scene.remove(h.mesh);
             if (h.mesh.geometry) h.mesh.geometry.dispose();
             scene.remove(h.line);
+            h.line.geometry.dispose();
             this.holders.delete(inst);
         },
 
@@ -123,13 +152,29 @@
                 h.init = true;
             }
             // bandul verlet: inersia + gravitasi + redaman
-            const damp = Math.exp(-dt * 2.4);
+            const RS = window.PandoraRockSeat;
+            const seatW = (RS && RS.seatWeight && RS.hasClip && RS.hasClip(inst)) ? RS.seatWeight(inst) : 0;
+            const rocks = seatRocksFor(h, inst, T.x, T.z, seatW);
+            _fwd.set(K.x - T.x, 0, K.z - T.z);
+            if (_fwd.lengthSq() > 1e-4) _fwd.normalize();
+            else _fwd.set(Math.sin(root.rotation.y || 0), 0, Math.cos(root.rotation.y || 0));
+            _out.copy(_r).multiplyScalar(0.78).addScaledVector(_fwd, 0.62).normalize();
+
+            const damp = Math.exp(-dt * (seatW > 0.1 ? 4.2 : 2.4));
             const vx = (h.C.x - h.P.x) * damp, vy = (h.C.y - h.P.y) * damp, vz = (h.C.z - h.P.z) * damp;
             h.P.copy(h.C);
             h.C.x += vx; h.C.y += vy + G * dt * dt; h.C.z += vz;
+            if (seatW > 0.02) {
+                // Dorongan halus keluar-depan saat duduk agar ikan terhampar alami di atas batu / samping paha, bukan masuk ke bawah pantat
+                h.C.addScaledVector(_out, 2.2 * seatW * dt * dt);
+            }
             const legR = 0.105 * s, thick = 0.035 + L * 0.09;
             const minSide = (0.025 + L * 0.05) * s;
-            for (let it = 0; it < 3; it++) {
+            const headPad = 0.022 + L * 0.055;
+            const bodyPad = 0.024 + L * 0.068;
+            const tailPad = 0.024 + L * 0.048;
+            let resting = false;
+            for (let it = 0; it < 4; it++) {
                 // panjang tali tetap
                 _up.subVectors(h.C, A);
                 const d = _up.length() || 1e-4;
@@ -148,13 +193,55 @@
                 // tetap di sisi luar pinggul/paha
                 const side = _up.subVectors(h.C, A).dot(_r);
                 if (side < minSide) h.C.addScaledVector(_r, minSide - side);
+
+                // Anti-tenggelam ke dalam batu (saat duduk) maupun tanah: cek 4 titik sepanjang badan ikan (kepala -> tengah -> badan bawah -> ekor)
+                _up.subVectors(h.C, A);
+                const len = _up.length() || 1e-4;
+                let dx = _up.x / len, dy = _up.y / len, dz = _up.z / len;
+                let reqY = -1;
+                const d0 = Math.max(0.05, R - L * 0.28);
+                const d1 = R;
+                const d2 = R + L * 0.25;
+                const d3 = R + L * 0.50;
+                const pts = [[d0, headPad], [d1, bodyPad], [d2, bodyPad * 0.85], [d3, tailPad]];
+                for (let ci = 0; ci < 4; ci++) {
+                    const dist = pts[ci][0], pad = pts[ci][1];
+                    const px = A.x + dx * dist, py = A.y + dy * dist, pz = A.z + dz * dist;
+                    const sy = supportYAt(rocks, px, pz);
+                    if (sy > -1e8 && py < sy + pad) {
+                        const need = THREE.MathUtils.clamp((sy + pad - A.y) / dist, -0.99, 0.82);
+                        if (need > reqY) reqY = need;
+                        resting = true;
+                    }
+                }
+                if (reqY > dy) {
+                    const hNeed = Math.sqrt(Math.max(0, 1 - reqY * reqY));
+                    const hCur = Math.hypot(dx, dz);
+                    if (hCur < 0.05) {
+                        dx = _out.x * hNeed;
+                        dz = _out.z * hNeed;
+                    } else {
+                        const kH = hNeed / hCur;
+                        dx *= kH;
+                        dz *= kH;
+                    }
+                    h.C.set(A.x + dx * R, A.y + reqY * R, A.z + dz * R);
+                }
             }
-            // orientasi: kepala (+z) ke titik ikat, sisi badan menempel ke paha
+            if (resting) {
+                // Redam gesekan agar ikan tenang bersandar di atas batu tanpa memantul/bergetar
+                h.P.lerp(h.C, 0.35);
+            }
+            // orientasi: kepala (+z) ke titik ikat; saat bersandar mendatar di atas batu, sisi pipih (+x) menghadap atas agar perut/sirip tidak menembus batu
             _up.subVectors(A, h.C).normalize();
-            _x.copy(_r).addScaledVector(_up, -_r.dot(_up));
+            const horizK = THREE.MathUtils.smoothstep(1 - Math.abs(_up.y), 0.25, 0.78);
+            const flatW = Math.max(seatW * horizK, resting ? horizK : 0);
+            _x.copy(_r).lerp(_upAxis, flatW);
+            _x.addScaledVector(_up, -_x.dot(_up));
+            if (_x.lengthSq() < 1e-6) _x.copy(_r).addScaledVector(_up, -_r.dot(_up));
             if (_x.lengthSq() < 1e-6) _x.set(1, 0, 0);
             _x.normalize();
-            // sumbu x mesh = sisi badan ikan: diarahkan ke luar paha, punggung (+y) ke depan / belakang
+            // sumbu x mesh = sisi badan ikan: diarahkan ke luar paha (atau ke atas saat rebah di batu), punggung (+y) tegak lurus
             _y.crossVectors(_up, _x);
             _m.makeBasis(_x, _y, _up);
             h.mesh.quaternion.setFromRotationMatrix(_m);
@@ -175,20 +262,84 @@
                 ph.array[3] = h.bend;
                 ph.needsUpdate = true;
             }
-            // tali 3D dari sabuk ke mulut ikan (terlihat jelas di in-game)
-            const M = _c.copy(h.C).addScaledVector(_up, L * 0.48);
-            const cordDir = _x.subVectors(M, A);
-            const cordLen = cordDir.length();
-            if (cordLen > 0.005) {
-                h.line.visible = true;
-                h.line.position.copy(A).addScaledVector(cordDir, 0.5);
-                h.line.quaternion.setFromUnitVectors(_upAxis, cordDir.divideScalar(cordLen));
-                h.line.scale.set(1, cordLen, 1);
-            } else {
-                h.line.visible = false;
-            }
+            // tali rami pilin: melilit sabuk -> turun -> masuk mulut, keluar insang -> diikat kembali ke tali.
+            // Tali selalu tegang searah sumbu kepala ikan, jadi bentuknya tetap di ruang lokal ikan: dibuat sekali.
+            this.fitCord(h.line, h, L, R, h.mesh.geometry, h.sp);
+            h.line.position.copy(h.C);
+            h.line.quaternion.copy(h.mesh.quaternion);
+        },
+
+        // Geometri tali hanya dibuat ulang bila panjangnya berubah (ganti ikan / ukuran karakter)
+        fitCord(line, h, L, R, fishGeo, key) {
+            if (h.cordR != null && Math.abs(h.cordR - R) < 0.003 && h.cordL === L) return;
+            h.cordR = R; h.cordL = L;
+            if (line.geometry) line.geometry.dispose();
+            line.geometry = buildShowCordGeo(L, R, fishHeadProfile('show:' + key, fishGeo));
+        },
+
+        // Dipakai Gear Preview (fishing-inventory.js): mesh tali yang sama untuk ikan di paha karakter studio
+        makeCordMesh() {
+            const m = new THREE.Mesh(new THREE.BufferGeometry(), getRopeMat());
+            m.name = 'ShowFishCord';
+            m.frustumCulled = false;
+            m.raycast = () => {};
+            return m;
         }
     };
+
+    // Tali pamer di ruang lokal ikan (meter; +Z = arah kepala/ke titik ikat, X = sisi luar paha, Y = punggung).
+    // Dibangun di ruang "gantung" (Y ke atas, sama dengan tali rak masak) lalu diputar ke ruang lokal ikan.
+    const SHOW_R = 0.0024;          // tali pamer: tali rami tipis (sekitar 5 mm), lebih ramping dari tali rak masak
+    function buildShowCordGeo(L, R, prof) {
+        const r = SHOW_R;
+        const cordLen = Math.max(0.03, R - L * prof.zM);
+        const mY = -cordLen - L * prof.zM;                 // pusat ikan relatif titik ikat di sabuk
+        const toP = (x, y, z) => new THREE.Vector3(L * x, mY + L * z, -L * y);
+        const off = r / L;
+        const mouth = toP(0, prof.yc, prof.zM);
+        const jy = mouth.y + Math.min(0.026, cordLen * 0.4);
+        const jz = mouth.z;
+        const pts = [];
+        // lilitan di sabuk (sabuk melintang sepanjang Z ruang gantung): 1.5 putaran + ujung terselip
+        const bR = 0.011, bx = -0.008, by = 0.004;
+        pts.push(new THREE.Vector3(bx - bR * 0.6, by + bR * 0.2, -0.008));
+        for (let i = 0; i <= 18; i++) {
+            const a = Math.PI * 0.75 + i / 12 * Math.PI * 2;
+            pts.push(new THREE.Vector3(bx + Math.cos(a) * bR, by + Math.sin(a) * bR, -0.005 + i * 0.0005));
+        }
+        // simpul kecil di bawah sabuk lalu tali utama turun lurus ke mulut
+        const ky = by - bR - r * 1.2;
+        pts.push(new THREE.Vector3(0, ky, 0.004));
+        pushHitch(pts, 0, 0.004, ky - r * 0.3, ky - r * 2.6, 1.25, r);
+        pts.push(new THREE.Vector3(0, ky - r * 4, 0.002));
+        pts.push(new THREE.Vector3(0, (ky + jy) * 0.5, jz * 0.5));
+        pts.push(new THREE.Vector3(0, jy + 0.006, jz));
+        pts.push(new THREE.Vector3(0, jy, jz));
+        pts.push(new THREE.Vector3(0, mouth.y + 0.004, mouth.z));
+        // masuk tepat di tengah mulut, keluar di celah insang bagian bawah, ujungnya diberi simpul mati kecil
+        // (cara ikat stringer): tidak ada tali yang melintas di wajah / mata ikan
+        const yG = prof.yEx;
+        pts.push(toP(0, prof.yc, prof.zM - 0.025));                              // masuk ke mulut
+        pts.push(toP(prof.wGb * 0.25, prof.yc + (yG - prof.yc) * 0.5, (prof.zM + prof.zG) * 0.5)); // di dalam kepala
+        pts.push(toP(prof.wGb * 0.7, yG, prof.zG + 0.01));
+        const E = toP(prof.wGb + off * 1.2, yG, prof.zG - 0.004);                // keluar di celah insang, rapat di kulit
+        pts.push(E);
+        // ujung tali menjuntai pendek ke arah ekor menempel kulit, lalu simpul mati (gulungan kecil)
+        const T0 = toP(prof.wTb + off * 1.5, yG - 0.004, prof.zT);
+        pts.push(T0);
+        const dir = T0.clone().sub(E).normalize();
+        const u = new THREE.Vector3(1, 0, 0).cross(dir).normalize(), v = new THREE.Vector3().crossVectors(dir, u);
+        for (let i = 1; i <= 12; i++) {
+            const a2 = i / 8 * Math.PI * 2, k = i / 12;
+            pts.push(T0.clone().addScaledVector(dir, k * r * 3).addScaledVector(u, Math.cos(a2) * r * 1.7).addScaledVector(v, Math.sin(a2) * r * 1.7));
+        }
+        pts.push(T0.clone().addScaledVector(dir, r * 5));
+        const geo = buildRopeTube(pts, 170, 5, r);
+        // ruang gantung -> ruang lokal ikan: pusat ikan di titik asal, Y gantung = +Z ikan
+        geo.translate(0, -mY, 0);
+        geo.rotateX(Math.PI / 2);
+        return geo;
+    }
 
     window.PandoraFishShow = PandoraFishShow;
 
@@ -760,93 +911,437 @@
        MASAK IKAN (wood-cook.glb + api unggun realistis Three.js)
        - Player dapat memunculkan rak masak wood-cook.glb untuk memasak ikan dari tas.
        - Wajib di area kering (tidak boleh di air / berdekatan dengan sungai, jarak aman >= 3.2 m).
-       - Ikan diikat tali di tengah palang kayu atas (menggantung vertikal kepala di atas seperti pamer ikan).
-       - Tepat di tumpukan kayu bawah terdapat api realistis (shader lidah api, bara, percikan, asap, & cahaya hangat).
+       - Ikan diikat tali nyata: 3 lilitan di palang kayu atas + simpul, tali turun masuk mulut, keluar insang,
+         naik di pipi lalu diikat kembali ke tali utama (ikan menggantung kepala di atas).
+       - Api ringan & ter-"burn": noise fbm di-bake SEKALI ke tekstur, lidah api / percikan / asap dianimasikan
+         penuh di GPU (tanpa update buffer CPU per frame), material dipakai bersama semua rak (kompilasi shader
+         sekali di warmup), dan cahaya api dipalsukan (di-bake ke shader rak + decal tanah) tanpa PointLight
+         sehingga tidak ada recompile shader seluruh scene & tidak ada biaya lampu per piksel.
        ========================================================= */
     const COOK_MODEL_URL = 'assets/attachments/wood-cook.glb';
     const COOK_TARGET_H = 1.24;     // tinggi rak masak ~1.24 m (proporsional terhadap karakter 1.8 m)
     const COOK_WATER_CLEAR = 3.2;   // jarak minimum dari sungai / air
     const COOK_MAX_LOCAL = 3;       // batas rak masak aktif agar performa selalu ringan
+    const COOK_FX_FAR = 60;         // di luar jarak ini efek api disembunyikan (hemat fill-rate)
+    const FLAME_TOP = 0.36;         // perkiraan tinggi puncak lidah api di atas dasar api
+    const ROPE_R = 0.0045;          // jari-jari tali rami
+    const ROPE_TWIST = 0.013;       // panjang satu pilinan serat tali (m)
+    const COOK_MAX_TOTAL = 12;      // batas total rak di dunia (lokal + pemain lain) agar tetap ringan
+    const COOK_RACK_FAR = 90;       // di luar jarak ini seluruh rak disembunyikan (mesh rak padat)
+    const COOK_BAR_FAR = 16;        // bar kematangan hanya tampil dalam jarak ini
+    // Kematangan ikan (1.0 = matang sempurna setelah COOK_SECS detik)
+    const COOK_SECS = 24;
+    const COOK_RAW = 0.4;           // mulai bisa dimakan (masih setengah matang)
+    const COOK_DONE = 0.85;         // zona matang sempurna: COOK_DONE..COOK_PERFECT_END
+    const COOK_PERFECT_END = 1.3;
+    const COOK_BURNT = 1.6;         // gosong
+    const COOK_BAR_MAX = 1.75;
+    const EAT_DIST = 1.9;           // jarak pemain ke pusat rak untuk bisa makan
+
+    // Uniform bersama seluruh efek api (satu jam & satu kedip untuk semua rak)
+    const FIRE_FX = {
+        uTime: { value: 0 },
+        uViewH: { value: 800 },
+        uGlow: { value: 1 },
+        uBase: { value: 0.14 },
+        mats: null
+    };
 
     const FLAME_VERT = `
-        varying vec2 vUv;
+        attribute vec2 aCorner;   // x: -0.5..0.5 (lebar), y: 0..1 (tinggi)
+        attribute vec4 aP;        // lebar, tinggi, seed, inti
         uniform float uTime;
-        uniform float uSeed;
+        varying vec2 vUv;
+        varying float vSeed;
+        varying float vCore;
         void main() {
-            vUv = uv;
-            vec3 p = position;
-            float h = clamp(uv.y, 0.0, 1.0);
-            float sway = sin(uTime * 5.2 + h * 4.5 + uSeed) * 0.055 * h * h;
-            float sway2 = cos(uTime * 7.8 + h * 6.0 + uSeed * 1.7) * 0.028 * h;
-            p.x += sway + sway2;
-            p.z += cos(uTime * 4.6 + h * 3.8 + uSeed * 2.1) * 0.04 * h * h;
-            gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+            float s = aP.z;
+            float t = uTime;
+            float pulse = 0.78 + 0.15 * sin(t * 2.7 + s * 3.1) + 0.10 * sin(t * 6.3 + s * 1.7) + 0.06 * sin(t * 13.1 + s * 5.3);
+            float k = aCorner.y;
+            vec4 wc = modelMatrix * vec4(position, 1.0);
+            // Billboard silindris: lidah api selalu tegak & menghadap kamera
+            vec2 tc = cameraPosition.xz - wc.xz;
+            tc /= max(length(tc), 1e-4);
+            vec3 right = vec3(tc.y, 0.0, -tc.x);
+            vec3 p = wc.xyz + right * aCorner.x * aP.x * (1.0 - 0.3 * k);
+            p.y += k * aP.y * pulse;
+            float kk = k * k;
+            p += right * (sin(t * 4.1 + s * 2.3) * 0.6 + sin(t * 7.7 + s) * 0.4) * 0.045 * kk;
+            p.x += cos(t * 3.3 + s) * 0.018 * kk;
+            p.z += sin(t * 2.9 + s * 1.3) * 0.018 * kk;
+            vUv = vec2(aCorner.x + 0.5, k);
+            vSeed = s;
+            vCore = aP.w;
+            gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
         }
     `;
     const FLAME_FRAG = `
-        varying vec2 vUv;
+        uniform sampler2D uNoise;
         uniform float uTime;
-        uniform float uSeed;
-        uniform float uCore;
-        float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-        float noise(vec2 p) {
-            vec2 i = floor(p), f = fract(p);
-            f = f * f * (3.0 - 2.0 * f);
-            return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
-                       mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
-        }
-        float fbm(vec2 p) {
-            float v = 0.0, a = 0.5;
-            for (int i = 0; i < 4; i++) { v += a * noise(p); p *= 2.04; a *= 0.5; }
-            return v;
-        }
+        varying vec2 vUv;
+        varying float vSeed;
+        varying float vCore;
         void main() {
-            vec2 uv = vUv;
-            float cx = (uv.x - 0.5) * 2.0;
-            float y = uv.y;
-            float n = fbm(vec2(uv.x * 3.4 + uSeed, y * 3.6 - uTime * 3.4));
-            float n2 = fbm(vec2(uv.x * 6.2 - uSeed * 0.7, y * 5.2 - uTime * 5.1));
-            float shape = 1.0 - abs(cx) / max(0.08, (1.0 - pow(y, 1.15)) * (0.82 + n * 0.48));
-            float flame = smoothstep(0.02, 0.55, shape + (n - 0.42) * 0.55 + (n2 - 0.5) * 0.25);
-            flame *= smoothstep(0.0, 0.14, y) * smoothstep(1.0, 0.52, y);
-            if (flame < 0.02) discard;
-            vec3 colTip = vec3(0.92, 0.16, 0.02);
-            vec3 colMid = vec3(1.0, 0.48, 0.05);
-            vec3 colHot = vec3(1.0, 0.94, 0.62);
-            float heat = clamp(flame * (1.18 - y * 0.78) + uCore * 0.25, 0.0, 1.0);
-            vec3 col = mix(colTip, colMid, smoothstep(0.12, 0.58, heat));
-            col = mix(col, colHot, smoothstep(0.58, 0.95, heat));
-            gl_FragColor = vec4(col * (1.15 + uCore * 0.35), flame * 0.92);
+            float y = vUv.y;
+            // 2 sampel noise ter-bake (bukan fbm prosedural) -> sangat ringan
+            float n1 = texture2D(uNoise, vec2(vUv.x * 0.45 + vSeed * 0.37, y * 0.42 - uTime * 0.95)).r;
+            float n2 = texture2D(uNoise, vec2(vUv.x * 0.9 + vSeed * 0.61, y * 0.8 - uTime * 1.7)).g;
+            float cx = (vUv.x - 0.5) * 2.0 + (n1 - 0.5) * 0.9 * y;
+            float w = max(pow(max(1.0 - y, 0.0), 0.75) * smoothstep(-0.05, 0.22, y), 0.001);
+            float body = 1.0 - abs(cx) / w;
+            // Erosi noise: ujung api pecah & terlepas seperti api sungguhan
+            float m = body + (n2 - 0.5) * 0.95 - y * 0.38;
+            float a = smoothstep(0.0, 0.32, m) * smoothstep(0.0, 0.1, y);
+            if (a < 0.01) discard;
+            float T = clamp(body * (1.05 - y * 0.9) + vCore * 0.35 + (n1 - 0.5) * 0.35, 0.0, 1.0);
+            // Gradien suhu (benda hitam): merah tua -> oranye -> kuning -> putih panas
+            vec3 c = mix(vec3(0.55, 0.05, 0.0), vec3(1.0, 0.28, 0.03), smoothstep(0.0, 0.35, T));
+            c = mix(c, vec3(1.0, 0.62, 0.14), smoothstep(0.3, 0.65, T));
+            c = mix(c, vec3(1.0, 0.92, 0.62), smoothstep(0.62, 0.95, T));
+            // Semburat biru tipis di dasar inti yang paling panas
+            c = mix(c, vec3(0.35, 0.45, 1.0), vCore * (1.0 - smoothstep(0.0, 0.12, y)) * clamp(body, 0.0, 1.0) * 0.4);
+            gl_FragColor = vec4(c * 1.15, a * (0.5 + 0.4 * T));
         }
     `;
-    const EMBER_FRAG = `
-        varying vec2 vUv;
+    const BASIC_UV_VERT = `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
+    const COAL_FRAG = `
+        uniform sampler2D uNoise;
         uniform float uTime;
-        uniform float uSeed;
+        varying vec2 vUv;
         void main() {
-            float d = length((vUv - 0.5) * 2.0);
+            vec2 p = (vUv - 0.5) * 2.0;
+            float r = length(p);
+            if (r > 1.0) discard;
+            float n = texture2D(uNoise, vUv * 1.3 + vec2(uTime * 0.02, -uTime * 0.015)).g;
+            float n2 = texture2D(uNoise, vUv * 0.6 - vec2(uTime * 0.03, 0.0)).r;
+            float hot = smoothstep(0.42, 0.75, n * 0.7 + n2 * 0.5) * (1.0 - smoothstep(0.3, 1.0, r));
+            float pulse = 0.72 + 0.28 * sin(uTime * 2.3 + n2 * 12.0);
+            vec3 c = mix(vec3(0.5, 0.05, 0.0), vec3(1.0, 0.52, 0.1), hot * pulse);
+            gl_FragColor = vec4(c, hot * pulse * 0.85 + (1.0 - r) * 0.12);
+        }
+    `;
+    const GLOW_FRAG = `
+        uniform float uGlow;
+        varying vec2 vUv;
+        void main() {
+            float r = length((vUv - 0.5) * 2.0);
+            if (r > 1.0) discard;
+            float a = pow(1.0 - r, 2.4) * uGlow * 0.3;
+            gl_FragColor = vec4(vec3(1.0, 0.42, 0.12), a);
+        }
+    `;
+    const SPARK_VERT = `
+        attribute vec4 aS;        // sudut, radius, kecepatan, fase
+        uniform float uTime;
+        uniform float uViewH;
+        uniform float uBase;
+        varying float vA;
+        varying float vHot;
+        void main() {
+            float life = fract(uTime * aS.z + aS.w);
+            float ang = aS.x + life * 3.0 + sin(uTime * 1.3 + aS.w * 20.0) * 0.4;
+            float r = aS.y * (0.4 + life * 1.4);
+            vec3 p = vec3(
+                cos(ang) * r + sin(uTime * 3.0 + aS.w * 31.0) * 0.05 * life,
+                uBase + 0.06 + life * (0.85 + aS.y * 2.2),
+                sin(ang) * r + cos(uTime * 2.6 + aS.w * 17.0) * 0.05 * life);
+            vec4 mv = modelViewMatrix * vec4(p, 1.0);
+            gl_Position = projectionMatrix * mv;
+            float fl = 0.65 + 0.35 * sin(uTime * 25.0 + aS.w * 60.0);
+            vA = (1.0 - life) * (1.0 - life) * smoothstep(0.0, 0.05, life) * fl;
+            vHot = 1.0 - life;
+            gl_PointSize = max(1.0, 0.022 * (1.0 - life * 0.6) * projectionMatrix[1][1] * uViewH * 0.5 / -mv.z);
+        }
+    `;
+    const SPARK_FRAG = `
+        varying float vA;
+        varying float vHot;
+        void main() {
+            float r = length(gl_PointCoord - 0.5) * 2.0;
+            if (r > 1.0) discard;
+            float a = (1.0 - r);
+            vec3 c = mix(vec3(1.0, 0.25, 0.02), vec3(1.0, 0.85, 0.45), vHot);
+            gl_FragColor = vec4(c * 1.6, a * a * vA);
+        }
+    `;
+    const SMOKE_VERT = `
+        attribute vec4 aS;        // sudut, radius, kecepatan, fase
+        uniform float uTime;
+        uniform float uViewH;
+        uniform float uBase;
+        varying float vA;
+        varying float vLife;
+        varying float vSeed;
+        void main() {
+            float life = fract(uTime * aS.z + aS.w);
+            float ang = aS.x + uTime * 0.35;
+            float r = aS.y * (0.5 + life * 2.0);
+            vec3 p = vec3(
+                cos(ang) * r + sin(uTime * 0.5 + aS.w * 6.0) * 0.14 * life + life * life * 0.22,
+                uBase + 0.42 + life * 1.65,
+                sin(ang) * r + cos(uTime * 0.4 + aS.w * 9.0) * 0.12 * life);
+            vec4 mv = modelViewMatrix * vec4(p, 1.0);
+            gl_Position = projectionMatrix * mv;
+            vA = smoothstep(0.0, 0.15, life) * (1.0 - life) * (1.0 - life) * 0.62;
+            vLife = life;
+            vSeed = aS.w;
+            gl_PointSize = max(1.0, mix(0.16, 0.8, life) * projectionMatrix[1][1] * uViewH * 0.5 / -mv.z);
+        }
+    `;
+    const SMOKE_FRAG = `
+        uniform sampler2D uNoise;
+        uniform float uTime;
+        varying float vA;
+        varying float vLife;
+        varying float vSeed;
+        void main() {
+            vec2 pc = gl_PointCoord - 0.5;
+            float d = length(pc) * 2.0;
             if (d > 1.0) discard;
-            float pulse = 0.78 + 0.22 * sin(uTime * 4.2 + uSeed + d * 6.0);
-            float core = pow(1.0 - d, 1.8) * pulse;
-            vec3 col = mix(vec3(0.65, 0.08, 0.01), vec3(1.0, 0.62, 0.12), core);
-            gl_FragColor = vec4(col, core * 0.85);
+            float n = texture2D(uNoise, pc * 0.35 + vec2(vSeed * 3.7, vSeed * 1.9 + uTime * 0.02)).b;
+            float a = smoothstep(1.0, 0.3, d) * smoothstep(0.25, 0.7, n + 0.25 * (1.0 - d));
+            vec3 c = mix(vec3(0.2, 0.19, 0.18), vec3(0.56, 0.54, 0.51), vLife);
+            c += vec3(0.28, 0.09, 0.0) * pow(1.0 - vLife, 3.0);
+            gl_FragColor = vec4(c, a * vA);
         }
     `;
 
-    let _softSpriteTex = null;
-    function getSoftSpriteTex() {
-        if (_softSpriteTex) return _softSpriteTex;
+    // RNG deterministik (mulberry32) agar tekstur noise yang di-bake selalu sama
+    function rng32(seed) {
+        let a = seed >>> 0;
+        return function () {
+            a = (a + 0x6D2B79F5) >>> 0;
+            let t = a;
+            t = Math.imul(t ^ (t >>> 15), t | 1);
+            t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+            return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        };
+    }
+
+    // BAKE noise fbm tileable 128x128 (R, G, B = 3 pola berbeda) SEKALI di awal -> shader hanya sampling tekstur
+    let _fireNoiseTex = null;
+    function getFireNoiseTex() {
+        if (_fireNoiseTex) return _fireNoiseTex;
+        const N = 128;
+        const data = new Uint8Array(N * N * 4);
+        const rnd = rng32(1337);
+        const grids = {};
+        const grid = (key, P) => {
+            if (!grids[key]) { const g = new Float32Array(P * P); for (let i = 0; i < g.length; i++) g[i] = rnd(); grids[key] = g; }
+            return grids[key];
+        };
+        const vnoise = (g, P, x, y) => {
+            const xi = Math.floor(x), yi = Math.floor(y);
+            let u = x - xi, v = y - yi;
+            u = u * u * (3 - 2 * u); v = v * v * (3 - 2 * v);
+            const x0 = xi % P, x1 = (xi + 1) % P, y0 = yi % P, y1 = (yi + 1) % P;
+            const a = g[y0 * P + x0], b = g[y0 * P + x1], c = g[y1 * P + x0], d = g[y1 * P + x1];
+            return (a + (b - a) * u) + ((c + (d - c) * u) - (a + (b - a) * u)) * v;
+        };
+        const fbm = (ch, base, x, y) => {
+            let s = 0, amp = 0.5, tot = 0;
+            for (let o = 0, P = base; o < 4; o++, P *= 2) {
+                s += amp * vnoise(grid(ch + ':' + P, P), P, x * P, y * P);
+                tot += amp; amp *= 0.5;
+            }
+            return s / tot;
+        };
+        for (let y = 0; y < N; y++) {
+            for (let x = 0; x < N; x++) {
+                const u = x / N, v = y / N, i = (y * N + x) * 4;
+                data[i] = Math.round(fbm('r', 4, u, v) * 255);
+                data[i + 1] = Math.round(fbm('g', 8, u, v) * 255);
+                data[i + 2] = Math.round(fbm('b', 3, u, v) * 255);
+                data[i + 3] = 255;
+            }
+        }
+        const tex = new THREE.DataTexture(data, N, N, THREE.RGBAFormat);
+        tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+        tex.magFilter = THREE.LinearFilter;
+        tex.minFilter = THREE.LinearFilter;
+        tex.generateMipmaps = false;
+        tex.needsUpdate = true;
+        _fireNoiseTex = tex;
+        return tex;
+    }
+
+    // Material api dipakai bersama semua rak -> program shader dikompilasi sekali saja (di warmup)
+    function getFireMats() {
+        if (FIRE_FX.mats) return FIRE_FX.mats;
+        const uNoise = { value: getFireNoiseTex() };
+        const add = { transparent: true, depthWrite: false, blending: THREE.AdditiveBlending };
+        const flame = new THREE.ShaderMaterial(Object.assign({
+            vertexShader: FLAME_VERT, fragmentShader: FLAME_FRAG,
+            uniforms: { uTime: FIRE_FX.uTime, uNoise }, side: THREE.DoubleSide
+        }, add));
+        const coal = new THREE.ShaderMaterial(Object.assign({
+            vertexShader: BASIC_UV_VERT, fragmentShader: COAL_FRAG,
+            uniforms: { uTime: FIRE_FX.uTime, uNoise }, side: THREE.DoubleSide
+        }, add));
+        const glow = new THREE.ShaderMaterial(Object.assign({
+            vertexShader: BASIC_UV_VERT, fragmentShader: GLOW_FRAG,
+            uniforms: { uGlow: FIRE_FX.uGlow },
+            polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2
+        }, add));
+        const spark = new THREE.ShaderMaterial(Object.assign({
+            vertexShader: SPARK_VERT, fragmentShader: SPARK_FRAG,
+            uniforms: { uTime: FIRE_FX.uTime, uViewH: FIRE_FX.uViewH, uBase: FIRE_FX.uBase }
+        }, add));
+        const smoke = new THREE.ShaderMaterial({
+            vertexShader: SMOKE_VERT, fragmentShader: SMOKE_FRAG,
+            uniforms: { uTime: FIRE_FX.uTime, uViewH: FIRE_FX.uViewH, uBase: FIRE_FX.uBase, uNoise },
+            transparent: true, depthWrite: false
+        });
+        FIRE_FX.mats = { flame, coal, glow, spark, smoke };
+        return FIRE_FX.mats;
+    }
+
+    // Tekstur tali rami terpilin (3 serat melingkar) - dibuat sekali
+    let _ropeMat = null;
+    function getRopeMat() {
+        if (_ropeMat) return _ropeMat;
+        const S = 32;
         const cv = document.createElement('canvas');
-        cv.width = cv.height = 64;
+        cv.width = cv.height = S;
         const ctx = cv.getContext('2d');
-        const g = ctx.createRadialGradient(32, 32, 2, 32, 32, 30);
-        g.addColorStop(0, 'rgba(255,255,255,1)');
-        g.addColorStop(0.4, 'rgba(255,235,190,0.65)');
-        g.addColorStop(1, 'rgba(255,160,80,0)');
-        ctx.fillStyle = g;
-        ctx.fillRect(0, 0, 64, 64);
-        _softSpriteTex = new THREE.CanvasTexture(cv);
-        return _softSpriteTex;
+        const img = ctx.createImageData(S, S);
+        const rnd = rng32(77);
+        for (let y = 0; y < S; y++) {
+            for (let x = 0; x < S; x++) {
+                const u = x / S, v = y / S;
+                const s = (u + v * 3) % 1;                 // 3 serat memilin sepanjang tali
+                const shade = 0.52 + 0.48 * Math.sin(s * Math.PI);
+                const fib = 0.9 + rnd() * 0.16;            // serat-serat halus
+                const i = (y * S + x) * 4;
+                img.data[i] = Math.min(255, 212 * shade * fib);
+                img.data[i + 1] = Math.min(255, 178 * shade * fib);
+                img.data[i + 2] = Math.min(255, 118 * shade * fib);
+                img.data[i + 3] = 255;
+            }
+        }
+        ctx.putImageData(img, 0, 0);
+        const tex = new THREE.CanvasTexture(cv);
+        tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+        if (THREE.sRGBEncoding) tex.encoding = THREE.sRGBEncoding;
+        _ropeMat = new THREE.MeshLambertMaterial({ color: 0xffffff, map: tex });
+        return _ropeMat;
+    }
+
+    function buildRopeTube(points, segs, radial, radius) {
+        const r = radius || ROPE_R;
+        const curve = new THREE.CatmullRomCurve3(points, false, 'centripetal');
+        const geo = new THREE.TubeGeometry(curve, segs, r, radial || 6, false);
+        const len = curve.getLength();
+        const uv = geo.attributes.uv;
+        const twist = ROPE_TWIST * r / ROPE_R;            // pilinan sebanding tebal tali
+        for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) * len / twist);
+        return geo;
+    }
+
+    // Simpul tali (half hitch) melingkari tali utama: lingkaran kecil naik/turun di sumbu vertikal
+    function pushHitch(pts, cx, cz, y0, y1, turns, radius) {
+        const kr = (radius || ROPE_R) * 1.9;
+        const n = Math.round(8 * turns);
+        for (let j = 0; j <= n; j++) {
+            const th = (j / 8) * Math.PI * 2;
+            pts.push(new THREE.Vector3(cx + Math.cos(th) * kr, y0 + (y1 - y0) * (j / n), cz + Math.sin(th) * kr));
+        }
+    }
+
+    // Lilitan tali di palang atas (statis, dibagi semua rak) + simpul di bawah palang
+    function buildBarLashGeo(tpl) {
+        const R = tpl.barR + ROPE_R * 0.85;
+        const cy = tpl.barCY, cz = tpl.barCZ;
+        const turns = 3, pitch = ROPE_R * 2.4;
+        const x0 = -pitch * turns * 0.5;
+        const pts = [];
+        // Ujung tali terselip di bawah lilitan pertama
+        pts.push(new THREE.Vector3(x0 - 0.006, cy - R + ROPE_R * 2.2, cz + 0.012));
+        for (let i = 0; i <= turns * 12; i++) {
+            const ph = (i / 12) * Math.PI * 2;
+            const x = x0 + (ph / (Math.PI * 2)) * pitch;
+            pts.push(new THREE.Vector3(x, cy - R * Math.cos(ph), cz + R * Math.sin(ph)));
+        }
+        const ky = cy - R - ROPE_R * 1.4;
+        pts.push(new THREE.Vector3(x0 + turns * pitch * 0.6, ky, cz + ROPE_R * 1.2));
+        pushHitch(pts, 0, cz, ky - ROPE_R * 0.4, ky - ROPE_R * 3.2, 1.25);
+        pts.push(new THREE.Vector3(0, ky - ROPE_R * 4.2, cz));
+        tpl.knotY = ky - ROPE_R * 2.2;   // titik gantung tali utama (di dalam simpul)
+        return buildRopeTube(pts, 200, 6);
+    }
+
+    // Profil kepala ikan (ruang lokal mesh: +Z moncong, X lebar, Y punggung) untuk menempatkan tali mulut-insang
+    const _headProfCache = {};
+    function fishHeadProfile(key, geo) {
+        if (_headProfCache[key]) return _headProfCache[key];
+        const p = geo && geo.attributes && geo.attributes.position;
+        const slices = { g: [0.30, 0, 9, -9], c: [0.39, 0, 9, -9], m: [0.45, 0, 9, -9] };
+        let zMax = 0.48;
+        if (p) {
+            zMax = -9;
+            for (let i = 0; i < p.count; i++) {
+                const x = Math.abs(p.getX(i)), y = p.getY(i), z = p.getZ(i);
+                if (z > zMax) zMax = z;
+                for (const k in slices) {
+                    const s = slices[k];
+                    if (Math.abs(z - s[0]) < 0.025) { if (x > s[1]) s[1] = x; if (y < s[2]) s[2] = y; if (y > s[3]) s[3] = y; }
+                }
+            }
+        }
+        const w = (s, d) => (s[1] > 0 ? s[1] : d);
+        const yc = slices.m[3] > slices.m[2] ? (slices.m[2] + slices.m[3]) * 0.5 : 0;
+        const lo = (s, d) => (s[2] < 8 ? s[2] : d);
+        const prof = {
+            zM: Math.min(0.5, zMax) - 0.012, yc,
+            yLoG: lo(slices.g, yc - 0.08), yLoC: lo(slices.c, yc - 0.06), yLoM: lo(slices.m, yc - 0.04),
+            zG: slices.g[0], wG: w(slices.g, 0.05),
+            zC: slices.c[0], wC: w(slices.c, 0.035),
+            zN: slices.m[0], wN: w(slices.m, 0.025)
+        };
+        // lebar badan di pita tengah (tanpa sirip dada / perut): untuk tali yang harus menempel di kulit
+        const band = (z0, yMid, hb) => {
+            let w = 0;
+            if (p) for (let i = 0; i < p.count; i++) {
+                if (Math.abs(p.getZ(i) - z0) < 0.02 && Math.abs(p.getY(i) - yMid) < hb) w = Math.max(w, Math.abs(p.getX(i)));
+            }
+            return w;
+        };
+        const hb = Math.max(0.01, (yc - prof.yLoG) * 0.22);
+        prof.yEx = yc + (prof.yLoG - yc) * 0.35;                    // tinggi celah insang tempat tali keluar
+        prof.wGb = band(prof.zG, prof.yEx, hb) || prof.wG * 0.8;
+        prof.zT = prof.zG - 0.05;
+        prof.wTb = band(prof.zT, prof.yEx - 0.01, hb) || prof.wGb;
+        _headProfCache[key] = prof;
+        return prof;
+    }
+
+    // Tali gantung (ikut berayun): turun dari simpul palang -> masuk mulut -> keluar insang -> naik di pipi -> diikat ke tali utama
+    function buildHangRopeGeo(L, cordLen, prof) {
+        const mY = -cordLen - L * prof.zM;
+        const toP = (x, y, z) => new THREE.Vector3(L * x, mY + L * z, -L * y);
+        const off = ROPE_R / L;
+        const mouth = toP(0, prof.yc, prof.zM);
+        const jy = mouth.y + 0.032;
+        const jz = mouth.z * 0.6;
+        const pts = [
+            new THREE.Vector3(0, ROPE_R, 0),
+            new THREE.Vector3(0, -0.02, 0),
+            new THREE.Vector3(0, jy * 0.5, jz * 0.3),
+            new THREE.Vector3(0, jy + 0.012, jz * 0.9),
+            new THREE.Vector3(0, jy, jz),
+            new THREE.Vector3(0, mouth.y + 0.008, mouth.z),
+            toP(0, prof.yc, prof.zM - 0.03),                              // masuk ke mulut
+            toP(prof.wG * 0.45, prof.yc, (prof.zM + prof.zG) * 0.5),      // di dalam kepala
+            toP(prof.wG * 0.85, prof.yc, prof.zG + 0.012),
+            toP(prof.wG + off * 1.1, prof.yc, prof.zG),                   // keluar lewat insang
+            toP(prof.wC + off * 1.25, prof.yc, prof.zC),                  // menyusuri pipi
+            toP(prof.wN + off * 1.5, prof.yc, prof.zN),
+            new THREE.Vector3(ROPE_R * 2.2, jy - 0.006, jz)
+        ];
+        pushHitch(pts, 0, jz, jy - 0.004, jy + 0.006, 1.25);               // simpul pengikat di tali utama
+        pts.push(new THREE.Vector3(0, jy + 0.009, jz));
+        return { geo: buildRopeTube(pts, 150, 5), mY };
     }
 
     let _cookShadowTex = null;
@@ -867,8 +1362,190 @@
     }
     const cookShadowGeo = new THREE.PlaneGeometry(1.48, 1.18);
     cookShadowGeo.rotateX(-Math.PI / 2);
+    const fireGlowGeo = new THREE.PlaneGeometry(2.8, 2.8);
+    fireGlowGeo.rotateX(-Math.PI / 2);
+    const coalGeo = new THREE.PlaneGeometry(0.5, 0.5);
+    coalGeo.rotateX(-Math.PI / 2);
 
-    const knotGeo = new THREE.TorusGeometry(0.032, 0.006, 6, 14);
+    // Normalisasi nilai noise fbm (terkumpul di ~0.2..0.8) ke 0..1 — dipakai IDENTIK di CPU (bake partikel) & GPU (shader rak)
+    const DIS_NOISE_LO = 0.22, DIS_NOISE_HI = 0.78;
+    const DIS_SPAN = 0.22;           // lebar "pita bara" yang sedang terbakar habis
+    const DIS_DUR = 2.6;             // durasi rak memudar jadi partikel (detik)
+    const DUST_N = 2600;             // jumlah partikel debu/bara yang di-bake dari permukaan rak
+
+    // Sampling noise ter-bake di CPU (bilinear + repeat, sama persis dengan texture2D di GPU)
+    function sampleNoiseR(u, v) {
+        const tex = getFireNoiseTex();
+        const N = tex.image.width, d = tex.image.data;
+        let x = u * N - 0.5, y = v * N - 0.5;
+        x = ((x % N) + N) % N; y = ((y % N) + N) % N;
+        const x0 = Math.floor(x), y0 = Math.floor(y), fx = x - x0, fy = y - y0;
+        const x1 = (x0 + 1) % N, y1 = (y0 + 1) % N;
+        const g = (xx, yy) => d[(yy * N + xx) * 4] / 255;
+        const a = g(x0, y0) + (g(x1, y0) - g(x0, y0)) * fx;
+        const b = g(x0, y1) + (g(x1, y1) - g(x0, y1)) * fx;
+        return a + (b - a) * fy;
+    }
+    function disNoiseAt(px, py, pz) {
+        const n = sampleNoiseR(px * 1.7 + pz * 1.3, py * 1.9);
+        return Math.min(1, Math.max(0, (n - DIS_NOISE_LO) / (DIS_NOISE_HI - DIS_NOISE_LO)));
+    }
+
+    // Satu fungsi shader bersama (string identik) -> semua rak berbagi program yang sama, dikompilasi sekali saja.
+    // Cahaya api palsu di-"burn" ke shader rak (tanpa PointLight): kayu dekat api berpendar hangat & berkedip.
+    // Varian dissolve: rak terbakar habis mengikuti noise 3D dengan tepi bara menyala.
+    function rackShaderHook(sh) {
+        const ud = this.userData;
+        sh.uniforms.uFireGlow = FIRE_FX.uGlow;
+        sh.uniforms.uFirePos = { value: ud.firePos };
+        sh.uniforms.uFireK = { value: ud.fireK };
+        let vHead = 'uniform vec3 uFirePos;\nuniform float uFireK;\nvarying float vFireLit;\n';
+        let fHead = 'uniform float uFireGlow;\nvarying float vFireLit;\n';
+        let vBody = `#include <begin_vertex>
+                    vec3 fdv = uFirePos - transformed;
+                    float fdl = length(fdv);
+                    float fdm = fdl * uFireK;
+                    vFireLit = (0.35 + 0.65 * max(dot(normalize(objectNormal), fdv / max(fdl, 1e-5)), 0.0)) / (1.0 + fdm * fdm * 7.0);`;
+        let fEmis = `#include <emissivemap_fragment>
+                    totalEmissiveRadiance += vec3(1.0, 0.42, 0.12) * uFireGlow * vFireLit * diffuseColor.rgb * 2.0;`;
+        let fClip = '#include <clipping_planes_fragment>';
+        if (ud.uDis) {
+            sh.uniforms.uDis = ud.uDis;
+            sh.uniforms.uNoise = { value: getFireNoiseTex() };
+            vHead += 'varying vec3 vDisP;\n';
+            vBody += '\nvDisP = transformed;';
+            fHead += 'uniform float uDis;\nuniform sampler2D uNoise;\nvarying vec3 vDisP;\nfloat gDisEdge = 0.0;\n';
+            fClip += `
+                    float dnn = clamp((texture2D(uNoise, vec2(vDisP.x * 1.7 + vDisP.z * 1.3, vDisP.y * 1.9)).r - ${DIS_NOISE_LO.toFixed(2)}) / ${(DIS_NOISE_HI - DIS_NOISE_LO).toFixed(2)}, 0.0, 1.0);
+                    float dth = uDis * (1.0 + ${DIS_SPAN.toFixed(2)}) - 0.001;
+                    if (dnn < dth) discard;
+                    gDisEdge = (1.0 - smoothstep(0.0, 0.08, dnn - dth)) * step(0.0005, uDis);`;
+            fEmis += '\ntotalEmissiveRadiance += vec3(1.0, 0.45, 0.1) * gDisEdge * 3.0;\ndiffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.05, 0.03, 0.02), gDisEdge * 0.7);';
+        }
+        sh.vertexShader = vHead + sh.vertexShader.replace('#include <begin_vertex>', vBody);
+        sh.fragmentShader = fHead + sh.fragmentShader
+            .replace('#include <clipping_planes_fragment>', fClip)
+            .replace('#include <emissivemap_fragment>', fEmis);
+    }
+    const rackKeyBase = () => 'woodcook-firelit';
+    const rackKeyDis = () => 'woodcook-firelit-dis';
+
+    function bakeFireLitIntoRack(root, fireWrapPos) {
+        root.traverse((o) => {
+            if (!o.isMesh || !o.material || o.material.userData.fireLit) return;
+            const mat = o.material;
+            const inv = new THREE.Matrix4().copy(o.matrixWorld).invert();
+            mat.userData.fireLit = true;
+            mat.userData.firePos = fireWrapPos.clone().applyMatrix4(inv);
+            mat.userData.fireK = o.matrixWorld.getMaxScaleOnAxis();
+            mat.onBeforeCompile = rackShaderHook;
+            mat.customProgramCacheKey = rackKeyBase;
+            mat.needsUpdate = true;
+        });
+    }
+
+    // Material rak varian dissolve (per rak yang sedang memudar). Fungsi & kunci program sama -> tanpa kompilasi ulang.
+    function makeRackDissolveMat(base) {
+        const m = base.clone();
+        m.userData = { fireLit: true, firePos: base.userData.firePos, fireK: base.userData.fireK, uDis: { value: 0 } };
+        m.onBeforeCompile = rackShaderHook;
+        m.customProgramCacheKey = rackKeyDis;
+        return m;
+    }
+
+    const DUST_VERT = `
+        attribute float aN;
+        attribute vec3 aCol;
+        attribute vec3 aRnd;
+        uniform float uDis;
+        uniform float uViewH;
+        uniform float uScale;
+        varying float vLife;
+        varying vec3 vCol;
+        void main() {
+            float t = (uDis * (1.0 + ${DIS_SPAN.toFixed(2)}) - aN) / ${DIS_SPAN.toFixed(2)};
+            if (t <= 0.0 || t >= 1.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 0.0; return; }
+            float ang = aRnd.x * 6.2832 + t * 3.0;
+            vec3 off = vec3(cos(ang) * 0.12 * t, (0.06 + aRnd.y * 0.5) * t + 0.35 * t * t, sin(ang) * 0.12 * t) + vec3(aRnd.z - 0.5, 0.0, aRnd.x - 0.5) * 0.18 * t;
+            vec4 mv = modelViewMatrix * vec4(position + off / uScale, 1.0);
+            gl_Position = projectionMatrix * mv;
+            vLife = t;
+            vCol = aCol;
+            gl_PointSize = max(1.0, mix(0.03, 0.012, t) * projectionMatrix[1][1] * uViewH * 0.5 / -mv.z);
+        }
+    `;
+    const DUST_FRAG = `
+        varying float vLife;
+        varying vec3 vCol;
+        void main() {
+            float r = length(gl_PointCoord - 0.5) * 2.0;
+            if (r > 1.0) discard;
+            vec3 ember = vec3(1.0, 0.55, 0.15) * 1.7;
+            vec3 c = mix(ember, vCol, smoothstep(0.05, 0.4, vLife));
+            c = mix(c, vec3(0.42, 0.4, 0.38), smoothstep(0.55, 1.0, vLife));
+            gl_FragColor = vec4(c, (1.0 - r * r) * (1.0 - vLife) * 0.95);
+        }
+    `;
+    let _dustMatBase = null;
+    function makeDustMat(uDis, scale) {
+        if (!_dustMatBase) {
+            _dustMatBase = new THREE.ShaderMaterial({
+                vertexShader: DUST_VERT, fragmentShader: DUST_FRAG,
+                uniforms: { uDis: { value: 0 }, uViewH: FIRE_FX.uViewH, uScale: { value: 1 } },
+                transparent: true, depthWrite: false
+            });
+        }
+        const m = _dustMatBase.clone();
+        m.uniforms.uDis = uDis;
+        m.uniforms.uViewH = FIRE_FX.uViewH;
+        m.uniforms.uScale = { value: scale };
+        return m;
+    }
+
+    // BAKE partikel debu rak SEKALI: titik di permukaan mesh nyata + warna tekstur kayu + nilai noise dissolve-nya.
+    // Hasilnya satu geometri Points dibagi semua rak -> efek memudar mengikuti bentuk 3D tanpa hitungan CPU per frame.
+    function bakeRackDust(mesh) {
+        const geo = mesh.geometry;
+        const pos = geo.attributes.position, uv = geo.attributes.uv;
+        if (!pos) return null;
+        let px = null, PW = 64, PH = 64;
+        const img = mesh.material && mesh.material.map && mesh.material.map.image;
+        if (img && uv) {
+            try {
+                const cv = document.createElement('canvas');
+                cv.width = PW; cv.height = PH;
+                const ctx = cv.getContext('2d');
+                ctx.drawImage(img, 0, 0, PW, PH);
+                px = ctx.getImageData(0, 0, PW, PH).data;
+            } catch (_) { px = null; }
+        }
+        const rnd = rng32(911);
+        const P = new Float32Array(DUST_N * 3), C = new Float32Array(DUST_N * 3), N = new Float32Array(DUST_N), R = new Float32Array(DUST_N * 3);
+        for (let i = 0; i < DUST_N; i++) {
+            const vi = Math.floor(rnd() * pos.count);
+            const x = pos.getX(vi), y = pos.getY(vi), z = pos.getZ(vi);
+            P[i * 3] = x; P[i * 3 + 1] = y; P[i * 3 + 2] = z;
+            N[i] = disNoiseAt(x, y, z);
+            let r = 0.36, g = 0.24, b = 0.16;
+            if (px) {
+                const u = uv.getX(vi), v = uv.getY(vi);
+                const tx = Math.min(PW - 1, Math.max(0, Math.floor((u - Math.floor(u)) * PW)));
+                const ty = Math.min(PH - 1, Math.max(0, Math.floor((v - Math.floor(v)) * PH)));
+                const k = (ty * PW + tx) * 4;
+                // tekstur sRGB -> linear kira-kira
+                r = Math.pow(px[k] / 255, 2.2); g = Math.pow(px[k + 1] / 255, 2.2); b = Math.pow(px[k + 2] / 255, 2.2);
+            }
+            C[i * 3] = r; C[i * 3 + 1] = g; C[i * 3 + 2] = b;
+            R[i * 3] = rnd(); R[i * 3 + 1] = rnd(); R[i * 3 + 2] = rnd();
+        }
+        const g = new THREE.BufferGeometry();
+        g.setAttribute('position', new THREE.BufferAttribute(P, 3));
+        g.setAttribute('aCol', new THREE.BufferAttribute(C, 3));
+        g.setAttribute('aN', new THREE.BufferAttribute(N, 1));
+        g.setAttribute('aRnd', new THREE.BufferAttribute(R, 3));
+        return g;
+    }
+
     const PandoraFishCook = {
         camps: [],            // { id, group, x, y, z, ry, fire, fish, owner }
         template: null,
@@ -887,6 +1564,7 @@
                     loader.setDRACOLoader(draco);
                 }
                 if (window.MeshoptDecoder && loader.setMeshoptDecoder) loader.setMeshoptDecoder(window.MeshoptDecoder);
+                if (window.PandoraKTX2) PandoraKTX2.attach(loader);
                 this._loader = loader;
             }
             return this._loader || null;
@@ -894,14 +1572,29 @@
 
         preload() {
             if (this.template) return Promise.resolve(this.template);
+            // Satu muatan untuk semua rak (lokal & pemain lain): promise yang sama dipakai bersama.
+            // Bila gagal, jangan coba ulang tiap event jaringan (bisa membuat game tersendat): tunggu jeda dulu.
             if (this.loading) return this.loading;
+            if (this._failUntil && performance.now() < this._failUntil) return Promise.resolve(null);
             const loader = this.getLoader();
             if (!loader) return Promise.resolve(null);
             const prefix = (typeof window.PANDORA_ASSET_PREFIX === 'string') ? window.PANDORA_ASSET_PREFIX : '';
-            this.loading = new Promise((resolve) => {
-                loader.load(prefix + COOK_MODEL_URL, (gltf) => {
+            const url = prefix + COOK_MODEL_URL;
+            this.loading = (async () => {
+                try {
+                    // Pakai PandoraAssetCache / fetch + loader.parse agar aset terenkripsi (vault.js) di hasil build bisa dimuat
+                    if (window.MeshoptDecoder && window.MeshoptDecoder.ready) await window.MeshoptDecoder.ready;
+                    let buffer;
+                    if (window.PandoraAssetCache && PandoraAssetCache.getAssetBuffer) {
+                        buffer = await PandoraAssetCache.getAssetBuffer(url);
+                    } else {
+                        const resp = await fetch(url);
+                        if (!resp.ok) throw new Error('HTTP ' + resp.status);
+                        buffer = await resp.arrayBuffer();
+                    }
+                    const gltf = await new Promise((res, rej) => loader.parse(buffer, '', res, rej));
                     const root = gltf.scene || (gltf.scenes && gltf.scenes[0]);
-                    if (!root) { resolve(null); return; }
+                    if (!root) return null;
                     root.updateMatrixWorld(true);
                     const box = new THREE.Box3().setFromObject(root);
                     const size = box.getSize(new THREE.Vector3());
@@ -932,181 +1625,201 @@
                     wrap.add(shMesh);
                     wrap.updateMatrixWorld(true);
 
-                    // Ukur posisi Y aktual palang kayu atas (tengah) & tumpukan kayu bawah dari geometri nyata
-                    let topBarY = COOK_TARGET_H * 0.86;
-                    let fireBaseY = COOK_TARGET_H * 0.14;
-                    let foundTop = -1, foundBot = -1;
+                    // Putar 90° jika palang memanjang di sumbu Z agar palang menghadap melintang di depan pemain
+                    const rotBaseY = size.z > size.x ? Math.PI / 2 : 0;
+                    const cs = Math.cos(rotBaseY), sn = Math.sin(rotBaseY);
+
+                    // Ukur geometri nyata (ruang lokal setelah rotBaseY, palang memanjang di sumbu X):
+                    // penampang palang atas di tengah (pusat & jari-jari) dan puncak tumpukan kayu bawah
+                    const H = COOK_TARGET_H;
+                    let bYmin = 9, bYmax = -9, bZmin = 9, bZmax = -9, bN = 0, foundBot = -1;
                     const v = new THREE.Vector3();
                     root.traverse((o) => {
                         if (!o.isMesh || !o.geometry || !o.geometry.attributes.position) return;
                         const pos = o.geometry.attributes.position;
-                        const step = Math.max(1, Math.floor(pos.count / 1800));
-                        for (let i = 0; i < pos.count; i += step) {
+                        for (let i = 0; i < pos.count; i++) {
                             v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
-                            if (Math.abs(v.x) < 0.09 && Math.abs(v.z) < 0.09) {
-                                if (v.y > COOK_TARGET_H * 0.62 && v.y < COOK_TARGET_H * 0.96) {
-                                    if (foundTop < 0 || v.y < foundTop) foundTop = v.y;
-                                }
-                                if (v.y < COOK_TARGET_H * 0.36 && v.y > foundBot) {
-                                    foundBot = v.y;
-                                }
+                            const lx = v.x * cs + v.z * sn;
+                            const lz = -v.x * sn + v.z * cs;
+                            if (Math.abs(lx) < 0.02 && v.y > H * 0.62 && v.y < H * 0.97 && Math.abs(lz) < 0.12) {
+                                bN++;
+                                if (v.y < bYmin) bYmin = v.y; if (v.y > bYmax) bYmax = v.y;
+                                if (lz < bZmin) bZmin = lz; if (lz > bZmax) bZmax = lz;
+                            } else if (Math.abs(lx) < 0.09 && Math.abs(lz) < 0.09 && v.y < H * 0.36 && v.y > foundBot) {
+                                foundBot = v.y;
                             }
                         }
                     });
-                    if (foundTop > 0) topBarY = foundTop;
-                    if (foundBot > 0) fireBaseY = Math.min(foundBot * 0.72, COOK_TARGET_H * 0.22);
+                    let barCY = H * 0.86, barCZ = 0, barR = 0.035;
+                    if (bN > 8) {
+                        barCY = (bYmin + bYmax) * 0.5;
+                        barCZ = (bZmin + bZmax) * 0.5;
+                        barR = ((bYmax - bYmin) + (bZmax - bZmin)) * 0.25 * 0.94;   // rata-rata, sedikit masuk tonjolan kulit kayu
+                    }
+                    const fireBaseY = foundBot > 0 ? Math.min(foundBot * 0.8, H * 0.22) : H * 0.12;
 
-                    // Putar 90° jika palang memanjang di sumbu Z agar palang menghadap melintang di depan pemain
-                    const rotBaseY = size.z > size.x ? Math.PI / 2 : 0;
-                    // Hitung footprint kolisi presisi (setengah lebar & kedalaman dalam ruang lokal setelah rotBaseY)
+                    // Burn cahaya api palsu ke material rak (pusat api di tengah tumpukan kayu)
+                    bakeFireLitIntoRack(root, new THREE.Vector3(0, fireBaseY + 0.12, 0));
+
+                    // Footprint kolisi presisi (setengah lebar & kedalaman dalam ruang lokal setelah rotBaseY)
                     const halfW = (rotBaseY ? size.z : size.x) * scale * 0.46;
                     const halfD = (rotBaseY ? size.x : size.z) * scale * 0.46;
-                    this.template = { wrap, topBarY, fireBaseY, rotBaseY, height: COOK_TARGET_H, halfW, halfD };
-                    resolve(this.template);
-                }, undefined, (err) => {
+                    const tpl = { wrap, barCY, barCZ, barR, topBarY: barCY - barR, fireBaseY, rotBaseY, height: H, halfW, halfD };
+                    tpl.lashGeo = buildBarLashGeo(tpl);
+                    // Bake partikel debu (bentuk 3D rak) & material dissolve dasar sekali saja
+                    root.traverse((o) => {
+                        if (o.isMesh && !tpl.rackMesh && o.material && o.material.userData.fireLit) {
+                            tpl.rackMesh = o;
+                            tpl.dustGeo = bakeRackDust(o);
+                            tpl.dustScale = o.matrixWorld.getMaxScaleOnAxis();
+                        }
+                    });
+                    FIRE_FX.uBase.value = fireBaseY;
+                    this.template = tpl;
+                    return this.template;
+                } catch (err) {
                     console.warn('[FishCook] Gagal memuat wood-cook.glb:', err);
                     this.loading = null;
-                    resolve(null);
-                });
-            });
+                    this._failUntil = performance.now() + 8000;
+                    return null;
+                }
+            })();
             return this.loading;
         },
 
         // Cek apakah lokasi (x, z) benar-benar kering dan cukup jauh dari sungai / air
-        isDrySpot(x, z) {
+        isWetAt(px, pz) {
             const F = window.PandoraFishing;
             const TP = window.TerraPaint;
-            const wetAt = (px, pz) => {
-                if (F && F.waterInfo) {
-                    const wi = F.waterInfo(px, pz);
-                    if (wi && wi.depth > 0.03) return true;
-                } else if (TP && TP.ready && TP.waterDepthAt) {
-                    if (TP.waterDepthAt(px, pz) > 0.03) return true;
-                }
-                return false;
-            };
-            if (wetAt(x, z)) return false;
+            if (F && F.waterInfo) {
+                const wi = F.waterInfo(px, pz);
+                if (wi && wi.depth > 0.03) return true;
+            }
+            if (TP && TP.ready && TP.waterDepthAt && TP.waterDepthAt(px, pz) > 0.03) return true;
+            if (typeof isWaterAtWorld === 'function' && isWaterAtWorld(px, pz)) {
+                const wl = typeof getWaterCurrentLevel === 'function' ? getWaterCurrentLevel() : 0;
+                const gy = typeof getTerrainHeightFast === 'function' ? getTerrainHeightFast(px, pz) : 0;
+                if (wl - gy > 0.03) return true;
+            }
+            return false;
+        },
+
+        isDrySpot(x, z) {
+            if (this.isWetAt(x, z)) return false;
             for (const rad of [COOK_WATER_CLEAR * 0.5, COOK_WATER_CLEAR]) {
                 for (let i = 0; i < 8; i++) {
                     const a = (i / 8) * Math.PI * 2;
-                    if (wetAt(x + Math.cos(a) * rad, z + Math.sin(a) * rad)) return false;
+                    if (this.isWetAt(x + Math.cos(a) * rad, z + Math.sin(a) * rad)) return false;
                 }
             }
             return true;
         },
 
+        // Api unggun: 5 draw call, geometri mungil per rak (seed acak), material & noise ter-bake dibagi bersama.
+        // Tidak ada perhitungan per frame di CPU selain satu angka waktu.
         buildFire(fireBaseY) {
+            const M = getFireMats();
             const group = new THREE.Group();
             group.name = 'CookCampfireFX';
-            const seed = Math.random() * 40;
-            const uTime = { value: 0 };
+            group.rotation.y = Math.random() * Math.PI * 2;
+            const noRay = () => {};
+            const geos = [];
 
-            // 1. Bara api membara di tumpukan kayu bawah
-            const emberMat = new THREE.ShaderMaterial({
-                vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
-                fragmentShader: EMBER_FRAG,
-                uniforms: { uTime, uSeed: { value: seed } },
-                transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide
+            // 1. Pendar hangat di tanah (cahaya api yang di-bake, pengganti PointLight)
+            const glow = new THREE.Mesh(fireGlowGeo, M.glow);
+            glow.position.y = 0.03;
+            glow.renderOrder = 3;
+            glow.raycast = noRay;
+            group.add(glow);
+
+            // 2. Hamparan bara membara di sela tumpukan kayu
+            const coal = new THREE.Mesh(coalGeo, M.coal);
+            coal.position.y = fireBaseY + 0.02;
+            coal.renderOrder = 12;
+            coal.raycast = noRay;
+            group.add(coal);
+
+            // 3. Lidah-lidah api billboard (satu geometri, satu draw call)
+            const tongues = [];
+            const nOuter = 6;
+            for (let i = 0; i < nOuter; i++) {
+                const a = (i / nOuter) * Math.PI * 2 + Math.random() * 0.5;
+                const r = 0.05 + Math.random() * 0.07;
+                tongues.push([Math.cos(a) * r, Math.sin(a) * r, 0.15 + Math.random() * 0.07, 0.26 + Math.random() * 0.16, 0]);
+            }
+            tongues.push([0, 0, 0.24, 0.40, 0.6]);           // api utama tinggi di tengah
+            tongues.push([0.02, -0.015, 0.22, 0.24, 1.0]);   // inti panas
+            tongues.push([-0.025, 0.02, 0.2, 0.2, 1.0]);
+            const rows = 4, nT = tongues.length;
+            const pos = new Float32Array(nT * rows * 2 * 3);
+            const cor = new Float32Array(nT * rows * 2 * 2);
+            const par = new Float32Array(nT * rows * 2 * 4);
+            const idx = [];
+            tongues.forEach((tg, ti) => {
+                const seed = Math.random() * 40;
+                for (let r = 0; r < rows; r++) {
+                    for (let c = 0; c < 2; c++) {
+                        const vi = ti * rows * 2 + r * 2 + c;
+                        pos.set([tg[0], fireBaseY - 0.02, tg[1]], vi * 3);
+                        cor.set([c - 0.5, r / (rows - 1)], vi * 2);
+                        par.set([tg[2], tg[3], seed, tg[4]], vi * 4);
+                    }
+                }
+                const b = ti * rows * 2;
+                for (let r = 0; r < rows - 1; r++) {
+                    const a0 = b + r * 2, a1 = a0 + 1, b0 = a0 + 2, b1 = a0 + 3;
+                    idx.push(a0, a1, b1, a0, b1, b0);
+                }
             });
-            const ember = new THREE.Mesh(new THREE.PlaneGeometry(0.46, 0.46), emberMat);
-            ember.rotation.x = -Math.PI / 2;
-            ember.position.y = fireBaseY + 0.03;
-            group.add(ember);
+            const flameGeo = new THREE.BufferGeometry();
+            flameGeo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+            flameGeo.setAttribute('aCorner', new THREE.BufferAttribute(cor, 2));
+            flameGeo.setAttribute('aP', new THREE.BufferAttribute(par, 4));
+            flameGeo.setIndex(idx);
+            const flames = new THREE.Mesh(flameGeo, M.flame);
+            flames.frustumCulled = false;
+            flames.renderOrder = 14;
+            flames.raycast = noRay;
+            group.add(flames);
+            geos.push(flameGeo);
 
-            // 2. Lidah api volumetrik (3 bidang bersilangan + 1 inti terang) dengan shader noise organik
-            const flameMats = [];
-            const addSheet = (w, h, rotY, coreVal, sOff) => {
-                const mat = new THREE.ShaderMaterial({
-                    vertexShader: FLAME_VERT,
-                    fragmentShader: FLAME_FRAG,
-                    uniforms: { uTime, uSeed: { value: seed + sOff }, uCore: { value: coreVal } },
-                    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide
-                });
-                const geo = new THREE.PlaneGeometry(w, h, 4, 10);
-                geo.translate(0, h * 0.5, 0);
-                const m = new THREE.Mesh(geo, mat);
-                m.position.y = fireBaseY + 0.01;
-                m.rotation.y = rotY;
-                m.renderOrder = 14;
-                m.raycast = () => {};
-                group.add(m);
-                flameMats.push(mat);
+            // 4 & 5. Percikan bara & asap: animasi penuh di vertex shader (atribut statis, tanpa upload buffer per frame)
+            const mkPoints = (n, mat, rMin, rMax, sMin, sMax, order) => {
+                const g = new THREE.BufferGeometry();
+                g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
+                const s = new Float32Array(n * 4);
+                for (let i = 0; i < n; i++) {
+                    s[i * 4] = Math.random() * Math.PI * 2;
+                    s[i * 4 + 1] = rMin + Math.random() * (rMax - rMin);
+                    s[i * 4 + 2] = sMin + Math.random() * (sMax - sMin);
+                    s[i * 4 + 3] = Math.random();
+                }
+                g.setAttribute('aS', new THREE.BufferAttribute(s, 4));
+                const p = new THREE.Points(g, mat);
+                p.frustumCulled = false;
+                p.renderOrder = order;
+                p.raycast = noRay;
+                group.add(p);
+                geos.push(g);
+                return p;
             };
-            addSheet(0.38, 0.48, 0, 0.0, 0);
-            addSheet(0.36, 0.45, Math.PI / 3, 0.0, 7.3);
-            addSheet(0.36, 0.46, (Math.PI * 2) / 3, 0.0, 14.9);
-            addSheet(0.22, 0.30, Math.PI / 6, 1.0, 21.4);
+            mkPoints(12, M.smoke, 0.03, 0.1, 0.16, 0.26, 13);
+            mkPoints(28, M.spark, 0.02, 0.12, 0.4, 0.95, 15);
 
-            // 3. Percikan bara api naik ke udara
-            const sparkN = 26;
-            const sparkPos = new Float32Array(sparkN * 3);
-            const sparkData = [];
-            for (let i = 0; i < sparkN; i++) {
-                sparkData.push({
-                    a: Math.random() * Math.PI * 2,
-                    r: 0.03 + Math.random() * 0.14,
-                    spd: 0.45 + Math.random() * 0.55,
-                    ph: Math.random(),
-                    sw: 1.5 + Math.random() * 2.5
-                });
-            }
-            const sparkGeo = new THREE.BufferGeometry();
-            sparkGeo.setAttribute('position', new THREE.BufferAttribute(sparkPos, 3));
-            const sparkMat = new THREE.PointsMaterial({
-                size: 0.048, map: getSoftSpriteTex(), color: 0xffb84d,
-                transparent: true, opacity: 0.92, depthWrite: false, blending: THREE.AdditiveBlending
-            });
-            const sparks = new THREE.Points(sparkGeo, sparkMat);
-            sparks.frustumCulled = false;
-            sparks.raycast = () => {};
-            group.add(sparks);
-
-            // 4. Asap / uap hangat naik melewati ikan yang dimasak
-            const smokeN = 14;
-            const smokePos = new Float32Array(smokeN * 3);
-            const smokeData = [];
-            for (let i = 0; i < smokeN; i++) {
-                smokeData.push({
-                    a: Math.random() * Math.PI * 2,
-                    r: 0.04 + Math.random() * 0.12,
-                    spd: 0.28 + Math.random() * 0.24,
-                    ph: Math.random()
-                });
-            }
-            const smokeGeo = new THREE.BufferGeometry();
-            smokeGeo.setAttribute('position', new THREE.BufferAttribute(smokePos, 3));
-            const smokeMat = new THREE.PointsMaterial({
-                size: 0.22, map: getSoftSpriteTex(), color: 0xd8d2c8,
-                transparent: true, opacity: 0.24, depthWrite: false
-            });
-            const smoke = new THREE.Points(smokeGeo, smokeMat);
-            smoke.frustumCulled = false;
-            smoke.raycast = () => {};
-            group.add(smoke);
-
-            // 5. Cahaya hangat api yang berkedip lembut menerangi rak kayu & ikan
-            const light = new THREE.PointLight(0xff7824, 2.1, 7.5, 2);
-            light.position.set(0, fireBaseY + 0.34, 0);
-            group.add(light);
-
-            return { group, uTime, seed, fireBaseY, emberMat, flameMats, sparks, sparkGeo, sparkPos, sparkData, smoke, smokeGeo, smokePos, smokeData, light };
+            return { group, geos, seed: Math.random() * 40 };
         },
 
-        attachFish(camp, sp, cm) {
+        attachFish(camp, sp, cm, kg, done) {
             const F = window.PandoraFishing;
             if (!F || !F.buildCatchMesh) return;
             // Hapus ikan lama jika rak dipakai ulang
-            if (camp.fish) {
-                camp.group.remove(camp.fish.pivot);
-                if (camp.fish.mesh && camp.fish.mesh.geometry) camp.fish.mesh.geometry.dispose();
-                camp.fish = null;
-            }
+            if (camp.fish) this.disposeFish(camp);
             const k = speciesIndex(sp);
             const mesh = F.buildCatchMesh(k >= 0 ? k : null, sp);
             mesh.name = 'CookHangingFish';
             mesh.castShadow = true;
             mesh.raycast = () => {};
-            // Kloning material agar bisa berubah warna kecokelatan hangat saat matang tanpa memengaruhi ikan lain
+            // Kloning material agar warna matang / gosong per ikan tidak memengaruhi ikan lain
             if (mesh.material && mesh.material.clone) {
                 mesh.material = mesh.material.clone();
                 if (mesh.material.emissive) mesh.material.emissive.setHex(0x1a0800);
@@ -1114,45 +1827,650 @@
             const L = THREE.MathUtils.clamp((+cm || 35) / 100, 0.16, 0.62);
             mesh.scale.setScalar(L);
 
-            const topY = camp.topBarY;
-            const fireTopY = camp.fireBaseY + 0.34;
-            const avail = Math.max(0.28, topY - fireTopY);
+            const tpl = camp.tpl;
+            const pivotY = tpl.knotY;
+            const fireTopY = camp.fireBaseY + FLAME_TOP;
+            const avail = Math.max(0.28, pivotY - fireTopY);
             // Panjang tali menyesuaikan panjang ikan agar ekor ikan tepat di atas lidah api (tidak menembus kayu bawah)
-            const cordLen = THREE.MathUtils.clamp(avail - L * 0.92, 0.08, 0.32);
+            const cordLen = THREE.MathUtils.clamp(avail - L * 1.05, 0.07, 0.3);
 
+            // Pivot ayunan tepat di simpul bawah palang (lilitan di palang statis, tali gantung + ikan berayun)
             const pivot = new THREE.Group();
-            pivot.position.set(0, topY, 0);
+            pivot.position.set(0, pivotY, tpl.barCZ);
 
-            // Simpul tali melingkari palang kayu atas
-            const knot = new THREE.Mesh(knotGeo, cordMat);
-            knot.rotation.y = Math.PI / 2;
-            pivot.add(knot);
-
-            // Tali penggantung dari tengah palang atas ke mulut ikan
-            const cord = new THREE.Mesh(cordGeo, cordMat);
-            cord.scale.set(1.25, cordLen, 1.25);
-            cord.position.set(0, -cordLen * 0.5, 0);
-            pivot.add(cord);
+            const prof = fishHeadProfile(F.catchMeshKey ? F.catchMeshKey(k >= 0 ? k : null, sp) : sp, mesh.geometry);
+            const hang = buildHangRopeGeo(L, cordLen, prof);
+            const rope = new THREE.Mesh(hang.geo, getRopeMat());
+            rope.name = 'CookFishRope';
+            rope.frustumCulled = false;
+            rope.receiveShadow = true;
+            rope.raycast = () => {};
+            pivot.add(rope);
 
             // Ikan menggantung vertikal: sumbu +Z mesh adalah moncong/kepala, jadi rotX = -PI/2 mengarahkan moncong lurus ke atas
             mesh.rotation.set(-Math.PI / 2, 0, 0);
-            mesh.position.set(0, -cordLen - L * 0.46, 0);
+            mesh.position.set(0, hang.mY, 0);
             pivot.add(mesh);
 
             camp.group.add(pivot);
-            camp.fish = { pivot, mesh, sp, cm, L, cookT: 0, swayPh: Math.random() * 6 };
+            const kgv = +kg > 0 ? +kg : Math.max(0.05, Math.pow(L, 3) * 12);
+            camp.fish = { pivot, mesh, rope, sp, cm, kg: kgv, L, done: Math.max(0, +done || 0), swayPh: Math.random() * 6, lastShade: -1 };
+            this.shadeFish(camp.fish, true);
         },
 
-        async spawnCamp(opts) {
-            if (typeof scene === 'undefined') return null;
-            const tpl = await this.preload();
-            if (!tpl) return null;
+        disposeFish(camp) {
+            const fi = camp.fish;
+            if (!fi) return;
+            if (fi.pivot && fi.pivot.parent) fi.pivot.parent.remove(fi.pivot);
+            if (fi.mesh) {
+                if (fi.mesh.parent) fi.mesh.parent.remove(fi.mesh);
+                if (fi.mesh.geometry) fi.mesh.geometry.dispose();
+                if (fi.mesh.material && fi.mesh.material.dispose) fi.mesh.material.dispose();
+            }
+            if (fi.rope) fi.rope.geometry.dispose();
+            camp.fish = null;
+        },
+
+        // ---------- Tingkat kematangan ----------
+        doneState(d) {
+            if (d < COOK_RAW) return { key: 'raw', label: 'Mentah' };
+            if (d < COOK_DONE) return { key: 'half', label: 'Setengah matang' };
+            if (d <= COOK_PERFECT_END) return { key: 'done', label: 'Matang' };
+            if (d < COOK_BURNT) return { key: 'over', label: 'Hampir gosong' };
+            return { key: 'burnt', label: 'Gosong' };
+        },
+
+        // Warna daging: mentah (asli) -> keemasan matang -> cokelat gelap -> hitam gosong (tint warna vertex, tanpa shader baru)
+        shadeFish(fi, force) {
+            const m = fi.mesh && fi.mesh.material;
+            if (!m || !m.color) return;
+            const d = fi.done;
+            const q = Math.round(d * 60);
+            if (!force && q === fi.lastShade) return;
+            fi.lastShade = q;
+            const c = m.color;
+            if (d <= COOK_DONE) {
+                const k = Math.min(1, d / COOK_DONE);
+                c.setRGB(1 - k * 0.1, 1 - k * 0.36, 1 - k * 0.6);           // putih -> keemasan (0.9, 0.64, 0.4)
+            } else if (d <= COOK_PERFECT_END) {
+                const k = (d - COOK_DONE) / (COOK_PERFECT_END - COOK_DONE);
+                c.setRGB(0.9 - k * 0.2, 0.64 - k * 0.2, 0.4 - k * 0.16);   // keemasan -> cokelat panggang
+            } else {
+                const k = Math.min(1, (d - COOK_PERFECT_END) / (COOK_BURNT - COOK_PERFECT_END));
+                c.setRGB(0.7 - k * 0.58, 0.44 - k * 0.36, 0.24 - k * 0.18); // cokelat -> hitam gosong
+            }
+            if (m.roughness !== undefined) m.roughness = Math.min(1, 0.45 + Math.min(1, d) * 0.4);
+        },
+
+        eatValue(fi) {
+            const d = fi.done;
+            let mul = 1;
+            if (d < COOK_DONE) mul = 0.55;
+            else if (d > COOK_PERFECT_END) mul = THREE.MathUtils.lerp(1, 0.3, Math.min(1, (d - COOK_PERFECT_END) / (COOK_BURNT - COOK_PERFECT_END)));
+            // HP sesuai bobot ikan: 10 HP dasar + 18 HP per kg (maks 65)
+            const base = THREE.MathUtils.clamp(10 + fi.kg * 18, 10, 65);
+            return Math.max(3, Math.round(base * mul));
+        },
+
+        // ---------- Bar kematangan di atas rak (HTML ringan, posisinya diproyeksikan) ----------
+        updateBar(c, cam, vw, vh) {
+            const fi = c.fish;
+            const show = !!(fi && !fi.taken && !c.dissolving && c.group.visible && cam);
+            let el = c.barEl;
+            if (!show) { if (el) el.classList.remove('on'); return; }
+            const dx = cam.position.x - c.x, dz = cam.position.z - c.z;
+            if (dx * dx + dz * dz > COOK_BAR_FAR * COOK_BAR_FAR) { if (el) el.classList.remove('on'); return; }
+            if (!el) {
+                el = document.createElement('div');
+                el.className = 'fc-cook';
+                el.innerHTML = '<div class="fcc-lab"><span class="fcc-name"></span><b class="fcc-state"></b></div>' +
+                    '<div class="fcc-track"><i class="fcc-zone"></i><i class="fcc-fill"></i><i class="fcc-tick"></i></div>';
+                el._name = el.querySelector('.fcc-name');
+                el._state = el.querySelector('.fcc-state');
+                el._fill = el.querySelector('.fcc-fill');
+                el._tick = el.querySelector('.fcc-tick');
+                const zone = el.querySelector('.fcc-zone');
+                zone.style.left = (COOK_DONE / COOK_BAR_MAX * 100).toFixed(1) + '%';
+                zone.style.width = ((COOK_PERFECT_END - COOK_DONE) / COOK_BAR_MAX * 100).toFixed(1) + '%';
+                document.body.appendChild(el);
+                c.barEl = el;
+            }
+            const st = this.doneState(fi.done);
+            if (el._key !== st.key) {
+                el._key = st.key;
+                el.dataset.st = st.key;
+                el._state.textContent = st.label;
+            }
+            if (el._sp !== fi.sp) {
+                el._sp = fi.sp;
+                const info = FISH_SPECIES_INFO[fi.sp];
+                el._name.textContent = (info ? info.name : fi.sp).replace(/^Ikan\s+/i, '');
+            }
+            const k = Math.min(1, fi.done / COOK_BAR_MAX);
+            el._fill.style.transform = 'scaleX(' + k.toFixed(3) + ')';
+            el._tick.style.left = (k * 100).toFixed(1) + '%';
+            el._want = true;        // posisi layar diisi placeBars() setelah kamera frame ini final
+        },
+
+        // Dipanggil render loop SETELAH kamera final (sama seperti nama pemain): bar tidak bergetar saat
+        // kamera mengikuti / mengitari karakter (sebelumnya diproyeksikan dengan kamera frame sebelumnya)
+        placeBars() {
+            const cam = typeof camera !== 'undefined' ? camera : null;
+            const canvas = typeof renderer !== 'undefined' && renderer.domElement ? renderer.domElement : null;
+            const rect = canvas ? canvas.getBoundingClientRect() : { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight };
+            for (let i = 0; i < this.camps.length; i++) {
+                const c = this.camps[i], el = c.barEl;
+                if (!el) continue;
+                const want = el._want; el._want = false;
+                if (!want || !cam) { el.classList.remove('on'); continue; }
+                const p = this._v1.set(c.x, c.y + c.height + 0.16, c.z);
+                const dist = cam.position.distanceTo(p);
+                p.project(cam);
+                if (p.z > 1 || p.x < -1.1 || p.x > 1.1 || p.y < -1.1 || p.y > 1.1) { el.classList.remove('on'); continue; }
+                const sx = rect.left + (p.x * 0.5 + 0.5) * rect.width, sy = rect.top + (-p.y * 0.5 + 0.5) * rect.height;
+                // bar rak yang jauh mengecil agar tidak saling menumpuk saat banyak pemain memasak
+                const sc = Math.max(0.62, Math.min(1, 1.12 - dist * 0.04));
+                el.style.transform = 'translate3d(' + sx.toFixed(1) + 'px,' + sy.toFixed(1) + 'px,0) translate(-50%,-100%) scale(' + sc.toFixed(3) + ')';
+                el.classList.add('on');
+            }
+        },
+
+        // ---------- Makan ikan bakar ----------
+        nearestEdible() {
+            const w = window.wolfCharacter;
+            if (!w || !w.root || w.isDead || this.eat) return null;
+            if (typeof isPlayMode === 'undefined' || !isPlayMode) return null;
+            if (window.PandoraFishBag && PandoraFishBag.isOpen) return null;
+            if (window.PandoraFishing && PandoraFishing.busy) return null;
+            if (typeof PlayerHealthState !== 'undefined' && PlayerHealthState.isDead) return null;
+            const p = w.root.position;
+            let best = null, bestD = EAT_DIST;
+            for (let i = 0; i < this.camps.length; i++) {
+                const c = this.camps[i];
+                if (!c.fish || c.fish.taken || c.dissolving || c.fish.done < COOK_RAW) continue;
+                if (Math.abs(p.y - c.y) > 1.2) continue;
+                const d = Math.hypot(c.x - p.x, c.z - p.z);
+                if (d < bestD) { bestD = d; best = c; }
+            }
+            return best;
+        },
+
+        updateEatPrompt(c) {
+            const pickupFirst = document.body.classList.contains('fish-pickup-ready');
+            const has = !!c && !pickupFirst;
+            const was = document.body.classList.contains('fish-eat-ready');
+            document.body.classList.toggle('fish-eat-ready', has);
+            const oLab = document.querySelector('#btn-mobile-shield .fish-o-label');
+            if (has) {
+                if (!this.promptEl) {
+                    const el = document.createElement('div');
+                    el.id = 'fish-eat-prompt';
+                    document.body.appendChild(el);
+                    this.promptEl = el;
+                }
+                const info = FISH_SPECIES_INFO[c.fish.sp];
+                const st = this.doneState(c.fish.done);
+                const key2 = c.id + ':' + st.key;
+                if (this.promptKey !== key2) {
+                    this.promptKey = key2;
+                    const coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+                    const key = coarse ? '<span class="fh-key"><span class="fh-o"></span></span>' : '<span class="fh-key"><span class="fh-o"></span>Q</span>';
+                    this.promptEl.innerHTML = `${key}<span>Makan ${info ? info.name : c.fish.sp}</span><em class="st-${st.key}">${st.label}</em>`;
+                }
+                this.promptEl.classList.add('visible');
+                if (oLab) oLab.textContent = 'Makan';
+            } else {
+                this.promptKey = '';
+                if (this.promptEl) this.promptEl.classList.remove('visible');
+                if (was && !pickupFirst) {
+                    if (window.PandoraFishing && PandoraFishing.updateHint) PandoraFishing.updateHint(true);
+                    else if (oLab) oLab.textContent = '';
+                }
+            }
+        },
+
+        // Tombol O / Q: mulai animasi makan ikan di rak terdekat
+        // Rak terdekat dalam jangkauan makan yang sedang "sibuk" (ikan mentah, sedang dimakan, atau rak memudar).
+        // Tombol O / Q di dekatnya tidak boleh jatuh ke dodge (roll ke depan ke arah api).
+        nearestBusyCamp() {
+            const w = window.wolfCharacter;
+            if (!w || !w.root) return null;
+            const p = w.root.position;
+            let best = null, bestD = EAT_DIST + 0.3;
+            for (let i = 0; i < this.camps.length; i++) {
+                const c = this.camps[i];
+                if (!c.dissolving && !c.fish) continue;
+                if (Math.abs(p.y - c.y) > 1.2) continue;
+                const d = Math.hypot(c.x - p.x, c.z - p.z);
+                if (d < bestD) { bestD = d; best = c; }
+            }
+            return best;
+        },
+
+        // Tombol O / Q. true = tombol dipakai di sini (tidak memicu dodge)
+        tryEat() {
+            if (typeof isPlayMode === 'undefined' || !isPlayMode) return false;
+            // selama animasi makan berjalan, tombol O / Q selalu ditelan (sebelumnya jatuh ke roll bawaan)
+            if (this.eat) return true;
+            const c = this.nearestEdible();
+            if (!c) {
+                const busy = this.nearestBusyCamp();
+                if (!busy) return false;
+                const F = window.PandoraFishing;
+                const now = performance.now();
+                if (busy.fish && !busy.fish.taken && !busy.dissolving && F && F.toast && now - (this._rawToastAt || 0) > 2500) {
+                    this._rawToastAt = now;
+                    F.toast('Ikan belum matang', 'Tunggu sampai bar kematangan mencapai zona hijau', 'warn');
+                }
+                return true;
+            }
+            const w = window.wolfCharacter;
+            const F = window.PandoraFishing;
+            if (F && F.state && F.state !== 'none' && F.unequip) F.unequip(true);
+            if (!window.PandoraFishingRig || !PandoraFishingRig.bind(w)) return true;
+            this.eat = this.newEat(c, w, PandoraFishingRig, true);
+            c.fish.taken = true;            // kunci lokal: prompt makan hilang di layar sendiri
+            this.updateEatPrompt(null);
+            if (isOnline()) {
+                // Semua pemain boleh memakan ikan siapa pun. Agar satu ikan tidak dimakan dua orang sekaligus,
+                // pemilik rak (atau host bila pemilik sudah keluar) menjadi wasit: yang pertama meminta yang dapat.
+                const me = PandoraNet.myId, auth = this.eatAuthority(c);
+                if (auth === me) {
+                    c.claimedBy = me;
+                    PandoraNet.sendEvent('fceat', { cid: c.id, eid: me, ck: +c.fish.done.toFixed(2), st: window.currentStageId || null });
+                } else {
+                    this.eat.pending = true;   // tangan menjangkau, tapi baru mengambil setelah wasit setuju
+                    this.eat.reqT = 0;
+                    PandoraNet.sendEvent('fceatreq', { cid: c.id, ck: +c.fish.done.toFixed(2), st: window.currentStageId || null }, auth);
+                }
+            }
+            return true;
+        },
+
+        // Wasit perebutan ikan: pemilik rak bila masih di room, selain itu host
+        eatAuthority(c) {
+            const me = PandoraNet.myId;
+            const owner = c.owner === 'local' ? me : c.owner;
+            if (owner === me) return me;
+            if (owner && PandoraNet.player && PandoraNet.player(owner)) return owner;
+            return (PandoraNet.room && PandoraNet.room.hostId) || me;
+        },
+
+        playerName(id) {
+            const info = window.PandoraNet && PandoraNet.player ? PandoraNet.player(id) : null;
+            return (info && info.name) || 'pemain lain';
+        },
+
+        newEat(c, inst, rig, local) {
+            return { camp: c, fish: c.fish, inst, rig, local, t: 0, grabbed: false, bites: 0, healed: false, from: null, grabPos: null };
+        },
+
+        // Pemain lain mulai makan: animasi yang sama diputar di karakter mereka (rig IK sendiri per karakter)
+        startRemoteEat(c, eaterId) {
+            const RP = window.PandoraRemotePlayers;
+            const rp = RP && RP.players && RP.players.get ? RP.players.get(eaterId) : null;
+            const inst = rp && rp.instance;
+            const near = inst && inst.root && inst.isLoaded && inst.root.visible &&
+                Math.hypot(inst.root.position.x - c.x, inst.root.position.z - c.z) < EAT_DIST + 2.5;
+            if (!near || !window.PandoraFishingRig) return false;
+            if (!this.remoteRigs) this.remoteRigs = new Map();
+            let rig = this.remoteRigs.get(eaterId);
+            if (!rig) {
+                rig = Object.assign(Object.create(PandoraFishingRig), {
+                    character: null, bones: null, hands: null, measure: null,
+                    base: new Map(), written: new Map(), touched: []
+                });
+                this.remoteRigs.set(eaterId, rig);
+            }
+            if (!rig.bind(inst)) return false;
+            const prev = this.remoteEats.get(eaterId);
+            if (prev) this.endEat(prev, true);
+            const re = this.newEat(c, inst, rig, false);
+            re.eaterId = eaterId;
+            this.remoteEats.set(eaterId, re);
+            return true;
+        },
+
+        endEat(e, aborted) {
+            if (e.rig && e.rig.bones) e.rig.release();
+            const fi = e.fish;
+            if (fi && fi.mesh && e.grabbed && fi.mesh.parent) fi.mesh.parent.remove(fi.mesh);
+            if (e.local) this.eat = null;
+            else {
+                for (const [k, v] of this.remoteEats) if (v === e) this.remoteEats.delete(k);
+            }
+            if (aborted && !e.grabbed && !e.local && !e.cancelled && this.camps.indexOf(e.camp) >= 0) {
+                // animasi pemain lain terputus (karakternya hilang dari pandangan) tapi klaimnya tetap sah: ikan habis
+                if (e.camp.fish) { e.camp.fish.mesh.visible = false; if (e.camp.fish.rope) e.camp.fish.rope.visible = false; }
+                this.startDissolve(e.camp, 1.2);
+            } else if (aborted && !e.grabbed && e.camp && e.camp.fish && this.camps.indexOf(e.camp) >= 0) {
+                // batal sebelum ikan diambil (menjauh, mati, kalah cepat): ikan kembali bisa dimakan siapa pun
+                e.camp.fish.taken = false;
+                if (e.local && !e.denied && isOnline() && (e.pending || e.camp.claimedBy === PandoraNet.myId)) {
+                    PandoraNet.sendEvent('fceatx', { cid: e.camp.id, st: window.currentStageId || null });
+                }
+                if (!e.denied && (e.local || e.camp.claimedBy === e.eaterId)) e.camp.claimedBy = null;
+            }
+            if (!aborted) this.startDissolve(e.camp, 0.15);
+            else if (e.grabbed && this.camps.indexOf(e.camp) >= 0) this.startDissolve(e.camp, 0.15);
+        },
+
+        updateEats(dt) {
+            if (this.eat) this.updateEatAnim(this.eat, dt);
+            if (this.remoteEats.size) for (const e of Array.from(this.remoteEats.values())) this.updateEatAnim(e, dt);
+        },
+
+        // Animasi makan prosedural (IK lengan kanan di atas pose mixer), sama untuk pemain lokal & pemain lain:
+        // jangkau ikan -> ambil -> bawa ke mulut -> 3 gigitan (ikan mengecil) -> tangan turun, HP bertambah -> rak memudar
+        updateEatAnim(e, dt) {
+            const w = e.inst;
+            const rig = e.rig;
+            const c = e.camp, fi = e.fish;
+            const deadLocal = e.local && typeof PlayerHealthState !== 'undefined' && PlayerHealthState.isDead;
+            const abort = !w || !w.root || w.isDead || deadLocal || !rig || !rig.bind(w) || (!e.local && !w.root.visible) ||
+                (!e.grabbed && this.camps.indexOf(c) < 0);
+            if (abort) { this.endEat(e, true); return; }
+            e.t += dt;
+            if (e.pending) {
+                // menunggu persetujuan wasit: tangan bertahan tepat di depan ikan (sebelum mengambil)
+                e.reqT += dt;
+                if (e.reqT > 1.6) {
+                    // wasit tidak menjawab (terputus): lanjutkan dan umumkan
+                    e.pending = false;
+                    e.camp.claimedBy = PandoraNet.myId;
+                    if (isOnline()) PandoraNet.sendEvent('fceat', { cid: e.camp.id, eid: PandoraNet.myId, ck: +e.fish.done.toFixed(2), st: window.currentStageId || null });
+                } else if (e.t > 0.52) e.t = 0.52;
+            }
+            const t = e.t;
+            const T_REACH = 0.6, T_BRING = 1.2, T_BITE = 2.85, T_END = 3.4;
+            const sm = (x) => { const k = Math.max(0, Math.min(1, x)); return k * k * (3 - 2 * k); };
+
+            // tidak ada variasi idle (melambai, garuk kepala) selama makan
+            if (e.local) { w.idleTimer = 0; w.activeIdleKey = null; }
+
+            const root = w.root;
+            const up = this._up;
+            const fishTop = this._v2;
+            if (!e.grabbed) {
+                fi.mesh.updateMatrixWorld(true);
+                fishTop.set(0, 0, this.fishGripProfile(fi.mesh.geometry).ped).applyMatrix4(fi.mesh.matrixWorld);    // pangkal ekor ikan (titik genggam)
+                // badan pemain lokal berputar menghadap ikan (pemain lain: arah badan datang dari jaringan)
+                if (e.local) {
+                    const want = Math.atan2(fishTop.x - root.position.x, fishTop.z - root.position.z);
+                    let dy = (want - root.rotation.y) % (Math.PI * 2);
+                    if (dy > Math.PI) dy -= Math.PI * 2;
+                    if (dy < -Math.PI) dy += Math.PI * 2;
+                    if (!(window.PandoraRockSeat && PandoraRockSeat.applyYaw(root, root.rotation.y + dy * Math.min(1, dt * 9)))) root.rotation.y += dy * Math.min(1, dt * 9);
+                }
+                root.updateMatrixWorld(true);
+            }
+            const yaw = root.rotation.y;
+            const fwd = this._v3.set(Math.sin(yaw), 0, Math.cos(yaw));
+            const right = this._v4.set(-fwd.z, 0, fwd.x);
+
+            if (!rig.beginFrame()) return;
+            const B = rig.bones;
+            const head = B.head ? B.head.getWorldPosition(this._v5) : this._v5.copy(root.position).setY(root.position.y + 1.6);
+            // titik mulut dari tulang kepala, sebanding ukuran karakter; moncong rubah lebih maju dari wajah manusia
+            const hs = rig.measure && rig.measure.shoulderH > 0.5 ? rig.measure.shoulderH / 1.45 : 1;
+            const mo = this.mouthOffset(w);
+            const mouth = this._v6.copy(head).addScaledVector(fwd, mo.f * hs).addScaledVector(up, mo.u * hs);
+
+            // Ikan dipegang satu tangan di dekat ekor, di sisi kanan wajah; badan ikan melintang ke kiri sehingga
+            // bagian tengah-depan badannya yang digigit. Tangan tidak menutupi wajah.
+            const zA = this._v13.copy(right).negate();                    // arah kepala ikan (ke kiri karakter)
+            const Ls = fi.L * (1 - 0.24 * e.bites);
+            const prof = this.fishGripProfile(fi.mesh.geometry);
+            // genggaman = pangkal ekor (bagian tersempit sebelum sirip); yang digigit = badan tengah ikan
+            const holdGrip = (push, out) => out.copy(mouth)
+                .addScaledVector(fwd, 0.045 * hs - push * 0.035 * hs)      // permukaan ikan tepat di bibir saat menggigit
+                .addScaledVector(zA, (prof.ped - prof.bite) * Ls);
+
+            // bobot IK & condong badan per fase
+            let wArm, lean, target, oK;
+            if (t < T_REACH) {
+                const k = sm(t / T_REACH);
+                wArm = k; lean = 0.32 * k; oK = 0;
+                target = fishTop;
+            } else if (t < T_BRING) {
+                const k = sm((t - T_REACH) / (T_BRING - T_REACH));
+                wArm = 1; lean = 0.32 * (1 - k); oK = k;
+                target = this._v7.copy(e.grabPos || fishTop).lerp(holdGrip(0, this._v9), k);
+            } else if (t < T_BITE) {
+                const bt = (t - T_BRING) / (T_BITE - T_BRING) * 3;     // 3 gigitan
+                const bi = Math.floor(bt), bf = bt - bi;
+                const push = Math.sin(Math.min(1, bf / 0.55) * Math.PI);
+                wArm = 1; lean = 0.04 + push * 0.05; oK = 1;
+                target = holdGrip(push, this._v7);
+                if (bf > 0.42 && e.bites <= bi && bi < 3) {
+                    e.bites = bi + 1;
+                    this.biteFx(e, mouth);
+                }
+            } else {
+                const k = sm((t - T_BITE) / (T_END - T_BITE));
+                wArm = 1 - k; lean = 0.04 * (1 - k); oK = 1;
+                target = holdGrip(0, this._v7).addScaledVector(up, -0.25 * k);
+                if (!e.healed) this.finishEat(e);
+            }
+
+            if (lean > 0.001 && B.spine) rig.applySpine(0, lean, 0, 1, right, up);
+            // Orientasi telapak dikunci (sebelumnya mengikuti putaran lengan sehingga titik genggam meleset ~18 cm ke atas).
+            // Pola sama dengan genggaman joran: jari diagonal 38 derajat mengitari pangkal ekor, ikan di tengah telapak.
+            const hand = rig.hands.right;
+            const qCur = B.rHand.getWorldQuaternion(this._q1);
+            const th = 0.663, cth = Math.cos(th), sth = Math.sin(th);
+            const hF = this._v8.copy(zA).multiplyScalar(cth).addScaledVector(up, sth);
+            const hL = this._v14.copy(zA).multiplyScalar(sth).addScaledVector(up, -cth);
+            const qHold = rig.handQuatFromBasis(hand, hF, hL, this._q2);
+            const qHand = oK <= 0 ? qCur : oK >= 1 ? qHold : qCur.slerp(qHold, oK);
+            const wrist = this.palmGrip(hand, qHand, target, -1, this._v10);
+            const S = B.rArm.getWorldPosition(this._v11);
+            const pole = S.addScaledVector(up, -1).addScaledVector(right, 0.7).addScaledVector(fwd, -0.15);
+            const list = [B.rArm, B.rFore, B.rHand];
+            const before = rig.snapshot(list);
+            rig.solveArm(B.rArm, B.rFore, B.rHand, wrist, pole);
+            rig.setHandQuat(B.rFore, B.rHand, qHand.clone());
+            rig.blend(list, before, wArm);
+            B.rArm.updateMatrixWorld(true);
+            rig.curlFingers(true, 0.8 * (e.grabbed ? 1 : sm((t - T_REACH * 0.7) / (T_REACH * 0.3))));
+            rig.lookAt(e.grabbed ? this._v9.copy(mouth).addScaledVector(fwd, 0.3).addScaledVector(up, -0.1) : fishTop, fwd, 0.8 * Math.max(wArm, 0.2));
+            rig.endFrame();
+
+            // titik genggam aktual: tengah kepalan tangan kanan
+            B.rHand.updateMatrixWorld(true);
+            const grip = this.palmGrip(hand, B.rHand.getWorldQuaternion(this._q1), B.rHand.getWorldPosition(this._v11), 1, this._v12);
+
+            // ambil ikan dari tali (tali gantung disembunyikan, lilitan di palang tetap)
+            if (!e.grabbed && t >= T_REACH) {
+                e.grabbed = true;
+                e.grabPos = fishTop.clone();
+                fi.mesh.updateMatrixWorld(true);
+                e.from = { p: fi.mesh.getWorldPosition(new THREE.Vector3()), q: fi.mesh.getWorldQuaternion(new THREE.Quaternion()) };
+                scene.attach(fi.mesh);
+                if (fi.rope) fi.rope.visible = false;
+                this.fxSound(e, 0.35);
+                if (e.local && navigator.vibrate) navigator.vibrate(10);
+            }
+            if (e.grabbed && fi.mesh.visible) {
+                // ikan melintang: kepala ke kiri karakter, punggung ke atas, pangkal ekor di genggaman
+                const xA = this._v14.crossVectors(up, zA).normalize();
+                this._m1.makeBasis(xA, up, zA);
+                const qFish = this._q2.setFromRotationMatrix(this._m1);
+                const holdPos = this._v15.copy(grip).addScaledVector(zA, -prof.ped * Ls);   // pangkal ekor tepat di kepalan
+                const k = sm((t - T_REACH) / 0.25);
+                fi.mesh.position.copy(e.from.p).lerp(holdPos, k);
+                fi.mesh.quaternion.copy(e.from.q).slerp(qFish, k);
+                fi.mesh.scale.setScalar(Ls);
+            }
+
+            if (t >= T_END) this.endEat(e, false);
+        },
+
+        // Titik di tengah kepalan relatif pergelangan (sama dengan genggaman joran: 0.6 telapak + 2.7 cm ke sisi telapak).
+        // dir = 1: pergelangan -> titik genggam; dir = -1: titik genggam -> pergelangan
+        palmGrip(hand, qWorld, from, dir, out) {
+            const q = this._q3.copy(qWorld).multiply(hand.qB);
+            const F = this._v14.set(1, 0, 0).applyQuaternion(q);
+            const L = this._v7b.set(0, 1, 0).applyQuaternion(q);
+            const N = this._v8b.crossVectors(L, F);
+            return out.copy(from).addScaledVector(F, dir * hand.palmLen * 0.6).addScaledVector(N, dir * 0.027).addScaledVector(L, dir * 0.004);
+        },
+
+        // Profil genggam model ikan (lokal, sumbu +z = kepala): ped = pangkal ekor tersempit sebelum sirip,
+        // bite = bagian badan yang digigit. Dihitung sekali per geometri.
+        fishGripProfile(geo) {
+            if (!geo) return { ped: -0.4, bite: 0.05 };
+            if (geo.userData.gripProf) return geo.userData.gripProf;
+            const p = geo.attributes && geo.attributes.position;
+            let ped = -0.4;
+            if (p && p.count) {
+                if (!geo.boundingBox) geo.computeBoundingBox();
+                const z0 = geo.boundingBox.min.z, z1 = geo.boundingBox.max.z, N = 24, h = new Float32Array(N);
+                for (let i = 0; i < p.count; i++) {
+                    const k = Math.min(N - 1, Math.max(0, Math.floor((p.getZ(i) - z0) / (z1 - z0) * N)));
+                    h[k] = Math.max(h[k], Math.abs(p.getY(i)));
+                }
+                let hMax = 0;
+                for (let k = 0; k < N; k++) hMax = Math.max(hMax, h[k]);
+                // separuh belakang: irisan tersempit yang masih berisi badan (bukan ujung runcing / irisan kosong)
+                let best = -1;
+                for (let k = 1; k < N * 0.45; k++) {
+                    if (h[k] < hMax * 0.12) continue;
+                    if (best < 0 || h[k] < h[best]) best = k;
+                }
+                if (best >= 0) ped = z0 + (best + 0.5) / N * (z1 - z0);
+            }
+            return (geo.userData.gripProf = { ped, bite: 0.05 });
+        },
+
+        // Posisi mulut relatif tulang kepala (meter pada tinggi bahu 1.45, dikali skala karakter).
+        // Tulang kepala rig manusia ada di pangkal tengkorak (setinggi rahang); rubah bermoncong panjang.
+        mouthOffset(inst) {
+            const key = String((inst && (inst.speciesKey || inst.charKey || (inst.userData && inst.userData.charKey))) || '').toLowerCase();
+            if (this._mouthKey === key && this._mouth) return this._mouth;
+            const muzzle = /fox|^red/.test(key);
+            this._mouthKey = key;
+            this._mouth = muzzle ? { f: 0.2, u: -0.05 } : { f: 0.19, u: 0.07 };
+            return this._mouth;
+        },
+
+        // suara efek: pemain lain terdengar mengecil sesuai jarak
+        fxSound(e, vol) {
+            const F = window.PandoraFishing;
+            if (!F || !F.sound) return;
+            if (!e.local) {
+                const me = window.wolfCharacter && wolfCharacter.root ? wolfCharacter.root.position : null;
+                if (!me) return;
+                const d = Math.hypot(me.x - e.camp.x, me.z - e.camp.z);
+                if (d > 12) return;
+                vol *= Math.max(0.15, 1 - d / 12);
+            }
+            F.sound('plop', vol);
+        },
+
+        biteFx(e, mouth) {
+            this.fxSound(e, 0.28);
+            if (e.local && navigator.vibrate) navigator.vibrate(8);
+            if (window.PandoraVitals) PandoraVitals.crumbs(mouth);
+        },
+
+        finishEat(e) {
+            e.healed = true;
+            const fi = e.fish;
+            fi.mesh.visible = false;
+            if (!e.local) return;      // HP & pesan hanya untuk yang makan
+            const gain = this.eatValue(fi);
+            if (typeof PlayerHealthState !== 'undefined') {
+                if (PlayerHealthState.isDead) return;
+                PlayerHealthState.heal(gain);
+            }
+            if (window.PandoraVitals) PandoraVitals.onHeal(gain);
+            const F = window.PandoraFishing;
+            const info = FISH_SPECIES_INFO[fi.sp];
+            const st = this.doneState(fi.done);
+            if (F && F.toast) {
+                const tone = st.key === 'burnt' || st.key === 'half' ? 'warn' : 'good';
+                F.toast('Makan ' + (info ? info.name : fi.sp) + ' · ' + st.label, '+' + gain + ' HP', tone);
+            }
+        },
+
+        // ---------- Rak memudar jadi partikel bara & debu mengikuti bentuk 3D (semua di GPU) ----------
+        startDissolve(c, delay) {
+            if (!c || c.dissolving || this.camps.indexOf(c) < 0) return;
+            const tpl = c.tpl;
+            const uDis = { value: 0 };
+            const state = { t: -(delay || 0), uDis, mats: [], dust: null, rackMesh: null };
+            c.dissolving = state;
+            c.group.traverse((o) => {
+                if (!state.rackMesh && o.isMesh && o.material && o.material.userData && o.material.userData.fireLit && o.material.onBeforeCompile === rackShaderHook) {
+                    state.rackMesh = o;
+                }
+            });
+            if (state.rackMesh) {
+                const dm = makeRackDissolveMat(state.rackMesh.material);
+                dm.userData.uDis = uDis;
+                state.rackMesh.material = dm;
+                state.mats.push(dm);
+                if (tpl.dustGeo) {
+                    const pm = makeDustMat(uDis, tpl.dustScale || 1);
+                    const pts = new THREE.Points(tpl.dustGeo, pm);
+                    pts.frustumCulled = false;
+                    pts.renderOrder = 16;
+                    pts.raycast = () => {};
+                    state.rackMesh.add(pts);
+                    state.dust = pts;
+                    state.mats.push(pm);
+                }
+            }
+            if (c.barEl) c.barEl.classList.remove('on');
+        },
+
+        updateDissolve(c, dt) {
+            const s = c.dissolving;
+            s.t += dt;
+            const t = Math.max(0, s.t);
+            // api mengecil & padam lebih dulu
+            const fk = Math.max(0, 1 - t / 0.7);
+            c.fire.group.scale.setScalar(Math.max(0.001, fk));
+            c.fire.group.visible = fk > 0.01;
+            s.uDis.value = Math.min(1, t / DIS_DUR);
+            const u = s.uDis.value;
+            c.group.traverse((o) => {
+                if (o.name === 'CookBarLash' || o.name === 'CookFishRope') o.visible = u < 0.45;
+                else if (o.name === 'WoodCookBakedShadow') o.visible = u < 0.8;
+            });
+            if (c.fish && c.fish.mesh && !c.fish.taken) c.fish.mesh.visible = u < 0.5;
+            return s.t >= DIS_DUR + 0.25;
+        },
+
+        // ---------- Spawn rak: satu muatan GLB bersama + antrian 1 rak per frame (tidak tersendat saat banyak pemain) ----------
+        buildCampNow(opts) {
+            const tpl = this.template;
+            if (!tpl || typeof scene === 'undefined') return null;
+            const ex = this.camps.find(c => c.id === opts.id);
+            if (ex) {
+                if (opts.sp && (!ex.fish || ex.fish.sp !== opts.sp)) this.attachFish(ex, opts.sp, opts.cm || 35, opts.kg, opts.ck);
+                return ex;
+            }
+            // Batas total rak di dunia: rak pemain lain paling lama dibuang dulu agar tetap ringan
+            if (this.camps.length >= COOK_MAX_TOTAL) {
+                const old = this.camps.find(c => c.owner !== 'local' && !c.dissolving && !this.eatOf(c)) || this.camps.find(c => !c.dissolving && !this.eatOf(c));
+                if (old) this.removeCamp(old);
+            }
 
             const group = new THREE.Group();
             group.name = 'WoodCookCamp_' + opts.id;
+            // clone(true) berbagi geometri & material dengan template -> tidak ada muat / unggah GPU ulang
             const rack = tpl.wrap.clone(true);
             rack.rotation.y = tpl.rotBaseY;
             group.add(rack);
+
+            // Lilitan tali + simpul di palang atas (geometri dibagi semua rak)
+            const lash = new THREE.Mesh(tpl.lashGeo, getRopeMat());
+            lash.name = 'CookBarLash';
+            lash.receiveShadow = true;
+            lash.raycast = () => {};
+            group.add(lash);
 
             const fire = this.buildFire(tpl.fireBaseY);
             group.add(fire.group);
@@ -1163,6 +2481,7 @@
 
             const camp = {
                 id: opts.id,
+                tpl,
                 group,
                 x: opts.x, y: opts.y, z: opts.z, ry: opts.ry || 0,
                 topBarY: tpl.topBarY,
@@ -1174,9 +2493,28 @@
                 fish: null,
                 owner: opts.owner || 'local'
             };
-            if (opts.sp) this.attachFish(camp, opts.sp, opts.cm || 35);
+            if (opts.sp) this.attachFish(camp, opts.sp, opts.cm || 35, opts.kg, opts.ck);
             this.camps.push(camp);
             return camp;
+        },
+
+        async spawnCamp(opts) {
+            if (typeof scene === 'undefined') return null;
+            const tpl = await this.preload();
+            if (!tpl) return null;
+            return this.buildCampNow(opts);
+        },
+
+        // Rak dari jaringan masuk antrian (dedup per id) lalu dibangun bertahap di update()
+        queueCamp(opts) {
+            if (!opts || !opts.id) return;
+            const ex = this.camps.find(c => c.id === opts.id);
+            if (ex) {
+                if (opts.sp && (!ex.fish || ex.fish.sp !== opts.sp)) this.attachFish(ex, opts.sp, opts.cm || 35, opts.kg, opts.ck);
+                return;
+            }
+            this.pending.set(opts.id, opts);   // event berulang untuk id yang sama hanya menimpa, tidak menggandakan
+            if (!this.template) this.preload();
         },
 
         // Tinggi permukaan tanah / objek 3D padat di (x, z)
@@ -1192,7 +2530,10 @@
             const w = window.wolfCharacter;
             if (!w || !w.root) return { ok: false, reason: 'Karakter belum siap.' };
             const p = w.root.position;
-            const near = this.camps.find(c => c.owner === 'local' && Math.hypot(c.x - p.x, c.z - p.z) < 3.8);
+            if ((typeof foxInWaterState !== 'undefined' && foxInWaterState) || this.isWetAt(p.x, p.z)) {
+                return { ok: false, nearWater: true, reason: 'Tidak bisa memasak di dalam atau di dekat air. Menjauhlah ke tanah kering terlebih dahulu.' };
+            }
+            const near = this.camps.find(c => c.owner === 'local' && !c.dissolving && (!c.fish || !c.fish.taken) && Math.hypot(c.x - p.x, c.z - p.z) < 3.8);
             if (near) return { ok: true, reuse: near };
             const yaw = w.root.rotation.y || 0;
             const fx = Math.sin(yaw), fz = Math.cos(yaw);
@@ -1200,7 +2541,7 @@
                 const tx = p.x + fx * d, tz = p.z + fz * d;
                 if (this.isDrySpot(tx, tz)) return { ok: true, x: tx, z: tz };
             }
-            return { ok: false, reason: 'Area terlalu dekat air / sungai. Pindah ke tempat kering terlebih dahulu.' };
+            return { ok: false, nearWater: true, reason: 'Area ini terlalu dekat dengan air atau sungai. Menjauhlah ke tanah kering terlebih dahulu untuk menyalakan api unggun.' };
         },
 
         // Dipanggil dari tab Tas saat player memilih "Masak" pada ikan
@@ -1213,35 +2554,40 @@
                 if (F && F.toast) F.toast('Area terlalu dekat air', 'Cari tempat kering yang jauh dari sungai untuk memasak', 'warn');
                 return false;
             }
+            // memasak = tangan kosong: joran disimpan dulu (mode hand), seperti saat makan
+            if (F && F.state && F.state !== 'none' && F.unequip) F.unequip(true);
             const yaw = w.root.rotation.y || 0;
             const p = w.root.position;
 
             // Jika sudah ada rak masak milik pemain dalam radius 3.8 m, langsung gantung ikan di sana
             if (chk.reuse) {
-                this.attachFish(chk.reuse, item.sp, item.cm);
+                this.attachFish(chk.reuse, item.sp, item.cm, item.kg, 0);
                 if (F && F.sound) F.sound('plop', 0.45);
                 if (F && F.toast) {
                     const info = FISH_SPECIES_INFO[item.sp];
                     F.toast('Memasak ikan', (info ? info.name : item.sp) + ' digantung di atas api unggun', 'good');
                 }
-                this.broadcast(chk.reuse, item.sp, item.cm);
+                this.broadcast(chk.reuse);
                 return true;
             }
 
             const tx = chk.x, tz = chk.z;
             const ty = this.groundAt(tx, tz, p.y);
             // Batasi jumlah rak lokal agar tetap ringan (sinkron hapus ke pemain lain juga)
-            const locals = this.camps.filter(c => c.owner === 'local');
+            const locals = this.camps.filter(c => c.owner === 'local' && !c.dissolving);
             if (locals.length >= COOK_MAX_LOCAL) {
-                const old = locals[0];
-                this.removeCamp(old);
-                if (isOnline()) PandoraNet.sendEvent('fcrm', { id: old.id, st: window.currentStageId || null });
+                const old = locals.find(c => !this.eatOf(c));
+                if (old) {
+                    this.removeCamp(old);
+                    if (isOnline()) PandoraNet.sendEvent('fcrm', { cid: old.id, st: window.currentStageId || null });
+                }
             }
 
-            const id = 'cook_' + (this.seq++) + '_' + Math.random().toString(36).slice(2, 6);
+            const me = (window.PandoraNet && PandoraNet.myId) ? String(PandoraNet.myId).slice(-6) : 'l';
+            const id = 'cook_' + me + '_' + (this.seq++) + '_' + Math.random().toString(36).slice(2, 6);
             const ry = yaw;
-            this.spawnCamp({ id, x: tx, y: ty, z: tz, ry, sp: item.sp, cm: item.cm, owner: 'local' }).then((camp) => {
-                if (camp) this.broadcast(camp, item.sp, item.cm);
+            this.spawnCamp({ id, x: tx, y: ty, z: tz, ry, sp: item.sp, cm: item.cm, kg: item.kg, owner: 'local' }).then((camp) => {
+                if (camp) this.broadcast(camp);
             });
             if (F && F.toast) {
                 const info = FISH_SPECIES_INFO[item.sp];
@@ -1250,15 +2596,23 @@
             return true;
         },
 
-        broadcast(camp, sp, cm) {
-            if (window.PandoraNet && PandoraNet.inGame && PandoraNet.room && PandoraNet.sendEvent) {
-                PandoraNet.sendEvent('fcook', {
-                    id: camp.id,
-                    x: +camp.x.toFixed(2), y: +camp.y.toFixed(2), z: +camp.z.toFixed(2),
-                    ry: +camp.ry.toFixed(2),
-                    sp, cm: Math.round(+cm || 35),
-                    st: window.currentStageId || null
-                });
+        campPayload(c) {
+            const fi = c.fish && !c.fish.taken ? c.fish : null;
+            return {
+                cid: c.id,
+                x: +c.x.toFixed(2), y: +c.y.toFixed(2), z: +c.z.toFixed(2),
+                ry: +c.ry.toFixed(2),
+                sp: fi ? fi.sp : null,
+                cm: fi ? Math.round(+fi.cm || 35) : 35,
+                kg: fi ? +(+fi.kg).toFixed(2) : 0,
+                ck: fi ? +fi.done.toFixed(2) : 0
+            };
+        },
+
+        // Catatan: server menimpa field "id" dengan id pengirim, jadi id rak dikirim lewat "cid"
+        broadcast(camp) {
+            if (isOnline()) {
+                PandoraNet.sendEvent('fcook', Object.assign(this.campPayload(camp), { st: window.currentStageId || null }));
             }
         },
 
@@ -1269,7 +2623,7 @@
             const r = Math.max(0.22, radius || 0.36);
             for (let i = 0; i < this.camps.length; i++) {
                 const c = this.camps[i];
-                if (!c || !c.group || !c.group.visible) continue;
+                if (!c || !c.group || !c.group.visible || c.dissolving) continue;
                 // Lewati jika pemain jauh di atas atau di bawah rak masak
                 if (pos.y > c.y + c.height - 0.08 || pos.y + 1.65 < c.y) continue;
                 const dx = pos.x - c.x, dz = pos.z - c.z;
@@ -1315,74 +2669,164 @@
             const ev = msg.ev;
             const myStage = window.currentStageId || null;
             if (ev === 'fcreq') {
-                // Host / pemilik rak mengirim daftar seluruh rak masak aktif ke pemain yang baru bergabung
-                if (!isOnline() || !this.camps.length) return;
-                const list = this.camps.map(c => ({
-                    id: c.id,
-                    x: +c.x.toFixed(2), y: +c.y.toFixed(2), z: +c.z.toFixed(2),
-                    ry: +c.ry.toFixed(2),
-                    sp: c.fish ? c.fish.sp : null,
-                    cm: c.fish ? Math.round(+c.fish.cm || 35) : 35
-                }));
-                PandoraNet.sendEvent('fcsync', { list, st: myStage }, msg.id);
+                // Kirim daftar rak MILIK SENDIRI ke pemain yang baru bergabung (tiap pemain mengirim miliknya -> tanpa duplikasi)
+                if (!isOnline()) return;
+                const list = this.camps.filter(c => c.owner === 'local' && !c.dissolving).map(c => this.campPayload(c));
+                if (list.length) PandoraNet.sendEvent('fcsync', { list, st: myStage }, msg.id);
                 return;
             }
             if ((msg.st || null) !== myStage) return;
             if (ev === 'fcsync' && Array.isArray(msg.list)) {
                 msg.list.forEach((item) => {
-                    if (!item || !item.id) return;
-                    const ex = this.camps.find(c => c.id === item.id);
-                    if (ex) { if (item.sp) this.attachFish(ex, item.sp, item.cm || 35); return; }
-                    this.spawnCamp({
-                        id: item.id, x: +item.x || 0, y: +item.y || 0, z: +item.z || 0, ry: +item.ry || 0,
-                        sp: item.sp || null, cm: +item.cm || 35, owner: item.id
+                    const cid = item && (item.cid || item.id);
+                    if (!cid) return;
+                    this.queueCamp({
+                        id: cid, x: +item.x || 0, y: +item.y || 0, z: +item.z || 0, ry: +item.ry || 0,
+                        sp: item.sp || null, cm: +item.cm || 35, kg: +item.kg || 0, ck: +item.ck || 0, owner: msg.id || 'remote'
                     });
                 });
                 return;
             }
+            const cid = msg.cid || msg.id;
+            if (!cid) return;
             if (ev === 'fcrm') {
-                const ex = this.camps.find(c => c.id === msg.id);
+                this.pending.delete(cid);
+                const ex = this.camps.find(c => c.id === cid);
                 if (ex) this.removeCamp(ex);
                 return;
             }
-            if (!msg.id) return;
-            const ex = this.camps.find(c => c.id === msg.id);
-            if (ex) {
-                if (msg.sp) this.attachFish(ex, msg.sp, msg.cm || 35);
+            if (ev === 'fceatreq') {
+                // Saya wasit: pemain msg.id minta memakan ikan di rak ini
+                const ex = this.camps.find(c => c.id === cid);
+                const mine = this.eat && this.eat.camp === ex;
+                const free = ex && ex.fish && !ex.dissolving && !ex.claimedBy && !mine && !this.eatOf(ex);
+                if (!free) {
+                    PandoraNet.sendEvent('fceatno', { cid, by: (ex && ex.claimedBy) || (mine ? PandoraNet.myId : '') }, msg.id);
+                    return;
+                }
+                ex.claimedBy = msg.id;
+                const ck = msg.ck != null && isFinite(+msg.ck) ? +msg.ck : +ex.fish.done.toFixed(2);
+                PandoraNet.sendEvent('fceat', { cid, eid: msg.id, ck, st: myStage });
+                this.applyRemoteEat(ex, msg.id, ck);      // siaran sendiri tidak kembali ke pengirim
                 return;
             }
-            this.spawnCamp({
-                id: msg.id,
-                x: +msg.x || 0, y: +msg.y || 0, z: +msg.z || 0, ry: +msg.ry || 0,
-                sp: msg.sp || null, cm: +msg.cm || 35,
-                owner: msg.id
-            });
+            if (ev === 'fceatno') {
+                // kalah cepat: tangan ditarik kembali sebelum mengambil ikan
+                const e = this.eat;
+                if (e && e.camp && e.camp.id === cid && !e.grabbed) {
+                    e.denied = true;
+                    this.endEat(e, true);
+                    const F = window.PandoraFishing;
+                    if (F && F.toast) F.toast('Ikan sudah diambil', 'Ikan ini sedang dimakan ' + this.playerName(msg.by), 'warn');
+                }
+                return;
+            }
+            if (ev === 'fceatx') {
+                // pemain itu batal makan sebelum mengambil ikan: lepaskan klaimnya
+                const ex = this.camps.find(c => c.id === cid);
+                if (!ex) return;
+                const re = this.remoteEats.get(msg.id);
+                if (re && re.camp === ex && !re.grabbed) { re.cancelled = true; this.endEat(re, true); }
+                if (ex.claimedBy === msg.id) ex.claimedBy = null;
+                if (ex.fish && !ex.dissolving && !this.eatOf(ex)) {
+                    ex.fish.taken = false;
+                    ex.fish.mesh.visible = true;
+                    if (ex.fish.rope) ex.fish.rope.visible = true;
+                }
+                return;
+            }
+            if (ev === 'fceat') {
+                // Ikan di rak ini resmi dimakan pemain eid: animasi makan diputar di karakternya, lalu rak memudar
+                this.pending.delete(cid);
+                const eid = msg.eid || msg.id;
+                const ex = this.camps.find(c => c.id === cid);
+                if (!ex) return;
+                if (window.PandoraNet && eid === PandoraNet.myId) {
+                    // persetujuan untuk saya
+                    if (this.eat && this.eat.camp === ex) this.eat.pending = false;
+                    ex.claimedBy = eid;
+                    return;
+                }
+                // saya ikut meminta ikan yang sama tapi kalah cepat
+                const e = this.eat;
+                if (e && e.camp === ex) {
+                    if (e.grabbed) return;      // (tidak terjadi dengan wasit; jaga-jaga)
+                    e.denied = true;
+                    this.endEat(e, true);
+                    const F = window.PandoraFishing;
+                    if (F && F.toast) F.toast('Ikan sudah diambil', 'Ikan ini dimakan ' + this.playerName(eid), 'warn');
+                }
+                this.applyRemoteEat(ex, eid, msg.ck);
+                return;
+            }
+            if (ev === 'fcck' && Array.isArray(msg.list)) {
+                // kematangan dari pemilik rak (sumber kebenaran): semua pemain melihat bar & warna yang sama
+                for (const it of msg.list) {
+                    if (!Array.isArray(it)) continue;
+                    const c = this.camps.find(x => x.id === it[0]);
+                    if (!c || !c.fish || c.fish.taken || c.dissolving) continue;
+                    const v = +it[1];
+                    if (isFinite(v)) c.fish.doneNet = Math.min(COOK_BAR_MAX, v);
+                }
+                return;
+            }
+            if (ev === 'fcook') {
+                this.queueCamp({
+                    id: cid,
+                    x: +msg.x || 0, y: +msg.y || 0, z: +msg.z || 0, ry: +msg.ry || 0,
+                    sp: msg.sp || null, cm: +msg.cm || 35, kg: +msg.kg || 0, ck: +msg.ck || 0,
+                    owner: msg.id || 'remote'
+                });
+            }
+        },
+
+        // Rak ini dimakan pemain lain (eid): putar animasinya di karakter itu, lalu rak memudar
+        applyRemoteEat(ex, eid, ck) {
+            ex.claimedBy = eid;
+            if (this.eatOf(ex) || ex.dissolving) return;
+            if (ex.fish) {
+                if (ck != null && isFinite(+ck)) ex.fish.done = +ck;
+                ex.fish.taken = true;
+                if (this.startRemoteEat(ex, eid)) return;
+                // karakter pemain itu tidak terlihat / jauh: ikan hilang saja
+                ex.fish.mesh.visible = false;
+                if (ex.fish.rope) ex.fish.rope.visible = false;
+            }
+            this.startDissolve(ex, 1.2);
+        },
+
+        // animasi makan (lokal / pemain lain) yang sedang memakai rak ini
+        eatOf(camp) {
+            if (this.eat && this.eat.camp === camp) return this.eat;
+            if (this.remoteEats.size) for (const e of this.remoteEats.values()) if (e.camp === camp) return e;
+            return null;
         },
 
         removeCamp(camp) {
             const idx = this.camps.indexOf(camp);
             if (idx >= 0) this.camps.splice(idx, 1);
+            const eat = this.eatOf(camp);
+            if (eat && !eat.grabbed) this.endEat(eat, true);
             if (camp && camp.group && typeof scene !== 'undefined') {
                 scene.remove(camp.group);
-                camp.group.traverse((o) => {
-                    if (o.parent === camp.fire.group && (o.isMesh || o.isPoints)) {
-                        if (o.geometry) o.geometry.dispose();
-                        if (o.material && o.material.dispose) o.material.dispose();
-                    }
-                });
-                if (camp.fish && camp.fish.mesh) {
-                    if (camp.fish.mesh.geometry) camp.fish.mesh.geometry.dispose();
-                    if (camp.fish.mesh.material && camp.fish.mesh.material.dispose) camp.fish.mesh.material.dispose();
-                }
+                // Material api, rak, tali & lilitan palang dibagi bersama: hanya milik rak ini yang dibuang
+                if (camp.fire && camp.fire.geos) camp.fire.geos.forEach(g => g.dispose());
+                if (camp.dissolving) camp.dissolving.mats.forEach(m => m.dispose());
+                const eatNow = this.eatOf(camp);
+                if (camp.fish && !(eatNow && eatNow.fish === camp.fish)) this.disposeFish(camp);
+                if (camp.barEl) { camp.barEl.remove(); camp.barEl = null; }
             }
         },
 
         clear() {
             while (this.camps.length) this.removeCamp(this.camps[0]);
+            this.pending.clear();
             this.syncedRoom = '';
         },
 
-        // Preload wood-cook.glb + burn/kompilasi seluruh shader (rak, bayangan panggang, api GLSL, bara, percikan, asap) di awal game
+        // Preload wood-cook.glb + bake noise api & partikel + burn/kompilasi seluruh shader (rak ber-cahaya-api,
+        // varian dissolve, debu, bayangan panggang, lidah api, bara, pendar tanah, percikan, asap, tali, ikan matang)
+        // di awal game agar tidak ada patah frame saat api dinyalakan, ikan dimakan, atau rak memudar
         async warmup() {
             if (this._warmed) return;
             const tpl = await this.preload();
@@ -1392,9 +2836,40 @@
             const rack = tpl.wrap.clone(true);
             rack.rotation.y = tpl.rotBaseY;
             const fire = this.buildFire(tpl.fireBaseY);
-            const cord = new THREE.Mesh(cordGeo, cordMat);
-            const knot = new THREE.Mesh(knotGeo, cordMat);
-            tmp.add(rack, fire.group, cord, knot);
+            const lash = new THREE.Mesh(tpl.lashGeo, getRopeMat());
+            tmp.add(rack, fire.group, lash);
+            const extraMats = [];
+            if (tpl.rackMesh) {
+                const dm = makeRackDissolveMat(tpl.rackMesh.material);
+                const dis = new THREE.Mesh(tpl.rackMesh.geometry, dm);
+                dis.scale.setScalar(tpl.dustScale || 1);
+                tmp.add(dis);
+                extraMats.push(dm);
+                if (tpl.dustGeo) {
+                    const pm = makeDustMat({ value: 0.5 }, tpl.dustScale || 1);
+                    dis.add(new THREE.Points(tpl.dustGeo, pm));
+                    extraMats.push(pm);
+                }
+            }
+            let fishMesh = null;
+            try {
+                const F = window.PandoraFishing;
+                if (F && F.buildCatchMesh) {
+                    // ikan matang (klon material) versi Terra Paint bila tersedia, juga versi cadangan
+                    const ki = speciesIndex('Mas');
+                    [ki >= 0 ? ki : null, null].forEach((k, i) => {
+                        if (i === 1 && ki < 0) return;
+                        const fm = F.buildCatchMesh(k, 'Mas');
+                        if (fm.material && fm.material.clone) { fm.material = fm.material.clone(); extraMats.push(fm.material); }
+                        tmp.add(fm);
+                        if (!fishMesh) fishMesh = fm;
+                    });
+                }
+            } catch (_) { fishMesh = null; }
+            if (window.PandoraVitals && PandoraVitals.ensureCrumbs) {
+                const cr = PandoraVitals.ensureCrumbs();
+                if (cr) { cr.removeFromParent && cr.removeFromParent(); tmp.add(cr); }
+            }
             tmp.position.set(0, -500, 0);
             tmp.traverse((o) => { o.frustumCulled = false; });
             scene.add(tmp);
@@ -1402,12 +2877,11 @@
                 renderer.compile(scene, camera);
             } catch (_) {}
             scene.remove(tmp);
-            tmp.traverse((o) => {
-                if ((o.isMesh || o.isPoints) && o.geometry && o.geometry !== cordGeo && o.geometry !== knotGeo && o.geometry !== cookShadowGeo) {
-                    if (o.parent === fire.group) o.geometry.dispose();
-                }
-                if (o.material && o.material !== cordMat && o.parent === fire.group && o.material.dispose) o.material.dispose();
-            });
+            if (window.PandoraVitals && PandoraVitals.crumbsPts && PandoraVitals.crumbsPts.parent) PandoraVitals.crumbsPts.parent.remove(PandoraVitals.crumbsPts);
+            fire.geos.forEach(g => g.dispose());
+            // Material warmup TIDAK di-dispose: Three.js membuang program shader begitu material terakhir pemakainya
+            // di-dispose, sehingga burn jadi sia-sia. Disimpan agar program dissolve / debu / ikan matang tetap hidup.
+            this._keepMats = extraMats;
             this._warmed = true;
         },
 
@@ -1422,62 +2896,358 @@
             } else {
                 this.syncedRoom = '';
             }
-            if (!this.camps.length) return;
             const dt = Math.min(Math.max(delta || 0.016, 1e-4), 0.05);
-            for (let i = 0; i < this.camps.length; i++) {
-                const c = this.camps[i];
-                const f = c.fire;
-                f.uTime.value += dt;
-                const t = f.uTime.value;
 
-                // Kedip cahaya hangat api unggun yang organik
-                const fl = Math.sin(t * 11.3 + f.seed) * 0.22 + Math.sin(t * 23.7 + f.seed * 1.9) * 0.12 + Math.cos(t * 6.1 + f.seed) * 0.14;
-                f.light.intensity = 2.15 + fl;
-                f.light.position.x = Math.sin(t * 8.4 + f.seed) * 0.025;
-                f.light.position.z = Math.cos(t * 7.2 + f.seed) * 0.025;
+            // Antrian rak dari jaringan: maksimal satu rak dibangun per frame setelah GLB siap (sekali muat untuk semua)
+            if (this.pending.size && this.template) {
+                const it = this.pending.entries().next().value;
+                this.pending.delete(it[0]);
+                this.buildCampNow(it[1]);
+            }
 
-                // Percikan bara naik & berputar halus
-                const sp = f.sparkPos, sd = f.sparkData;
-                for (let j = 0; j < sd.length; j++) {
-                    const d = sd[j];
-                    d.ph = (d.ph + dt * d.spd) % 1;
-                    const y = f.fireBaseY + 0.08 + d.ph * 1.15;
-                    const rad = d.r * (1 + d.ph * 1.2);
-                    const ang = d.a + t * d.sw;
-                    sp[j * 3] = Math.cos(ang) * rad;
-                    sp[j * 3 + 1] = y;
-                    sp[j * 3 + 2] = Math.sin(ang) * rad;
-                }
-                f.sparkGeo.attributes.position.needsUpdate = true;
+            this.updateEats(dt);
+            if (!this.camps.length) { this.updateEatPrompt(null); return; }
 
-                // Asap / uap masakan naik perlahan melewati ikan
-                const sm = f.smokePos, smd = f.smokeData;
-                for (let j = 0; j < smd.length; j++) {
-                    const d = smd[j];
-                    d.ph = (d.ph + dt * d.spd) % 1;
-                    const y = f.fireBaseY + 0.36 + d.ph * 1.35;
-                    const rad = d.r * (0.8 + d.ph * 2.1);
-                    const ang = d.a + t * 0.8;
-                    sm[j * 3] = Math.cos(ang) * rad;
-                    sm[j * 3 + 1] = y;
-                    sm[j * 3 + 2] = Math.sin(ang) * rad;
-                }
-                f.smokeGeo.attributes.position.needsUpdate = true;
-
-                // Ayunan hangat + perubahan warna matang pada ikan yang menggantung
-                if (c.fish) {
-                    const fi = c.fish;
-                    fi.cookT = Math.min(1, fi.cookT + dt / 14);
-                    fi.pivot.rotation.z = Math.sin(t * 1.7 + fi.swayPh) * 0.045;
-                    fi.pivot.rotation.x = Math.cos(t * 1.3 + fi.swayPh) * 0.03;
-                    fi.pivot.rotation.y = Math.sin(t * 0.75 + fi.swayPh) * 0.28;
-                    if (fi.mesh.material && fi.mesh.material.emissive) {
-                        fi.mesh.material.emissive.setRGB(0.14 + fi.cookT * 0.16, 0.045 + fi.cookT * 0.045, 0.008);
-                    }
+            // pemilik rak mengirim kematangan berkala, pemain lain menyamakan diri (koreksi halus, tanpa loncat)
+            this.ckSendT = (this.ckSendT || 0) - dt;
+            if (this.ckSendT <= 0) {
+                this.ckSendT = 3;
+                if (isOnline()) {
+                    const list = [];
+                    for (const c of this.camps) if (c.owner === 'local' && c.fish && !c.fish.taken && !c.dissolving) list.push([c.id, +c.fish.done.toFixed(3)]);
+                    if (list.length) PandoraNet.sendEvent('fcck', { list, st: window.currentStageId || null });
                 }
             }
+
+            // Seluruh animasi api berjalan di GPU: CPU hanya memajukan waktu & satu nilai kedip bersama
+            FIRE_FX.uTime.value = (FIRE_FX.uTime.value + dt) % 1000;
+            const t = FIRE_FX.uTime.value;
+            const fl = Math.sin(t * 11.3) * 0.09 + Math.sin(t * 23.7) * 0.05 + Math.cos(t * 6.1) * 0.07;
+            FIRE_FX.uGlow.value = 0.92 + fl;
+            let vw = window.innerWidth, vh = window.innerHeight;
+            if (typeof renderer !== 'undefined' && renderer.domElement) {
+                FIRE_FX.uViewH.value = renderer.domElement.height || 800;
+                const r = renderer.domElement.getBoundingClientRect();
+                vw = r.width || vw; vh = r.height || vh;
+            }
+            const cam = typeof camera !== 'undefined' ? camera : null;
+            const play = typeof isPlayMode !== 'undefined' && isPlayMode;
+            const bagOpen = !!(window.PandoraFishBag && PandoraFishBag.isOpen);
+            const far2 = COOK_FX_FAR * COOK_FX_FAR, rackFar2 = COOK_RACK_FAR * COOK_RACK_FAR;
+
+            for (let i = this.camps.length - 1; i >= 0; i--) {
+                const c = this.camps[i];
+                if (c.dissolving) {
+                    if (this.updateDissolve(c, dt)) { this.removeCamp(c); continue; }
+                } else if (cam) {
+                    // Rak jauh disembunyikan seluruhnya (mesh rak padat), efek api lebih dulu (hemat fill-rate)
+                    const dx = cam.position.x - c.x, dz = cam.position.z - c.z;
+                    const d2 = dx * dx + dz * dz;
+                    c.group.visible = d2 < rackFar2;
+                    c.fire.group.visible = d2 < far2;
+                }
+
+                // Ikan menggantung: ayunan halus, kematangan bertambah, warna matang -> gosong
+                const fi = c.fish;
+                if (fi && !fi.taken) {
+                    if (!c.dissolving) {
+                        fi.done = Math.min(COOK_BAR_MAX, fi.done + dt / COOK_SECS);
+                        if (fi.doneNet != null) {
+                            fi.doneNet = Math.min(COOK_BAR_MAX, fi.doneNet + dt / COOK_SECS);
+                            const err = fi.doneNet - fi.done;
+                            fi.done += Math.abs(err) > 0.15 ? err : err * Math.min(1, dt * 2);
+                        }
+                    }
+                    fi.pivot.rotation.z = Math.sin(t * 1.7 + fi.swayPh) * 0.035;
+                    fi.pivot.rotation.x = Math.cos(t * 1.3 + fi.swayPh) * 0.025;
+                    fi.pivot.rotation.y = Math.sin(t * 0.6 + fi.swayPh) * 0.22;
+                    this.shadeFish(fi);
+                    if (fi.mesh.material && fi.mesh.material.emissive) {
+                        const g = FIRE_FX.uGlow.value * (1 - Math.min(1, Math.max(0, fi.done - COOK_PERFECT_END) * 2.2));
+                        fi.mesh.material.emissive.setRGB(0.12 * g, 0.04 * g, 0.006);
+                    }
+                }
+                this.updateBar(c, play && !bagOpen ? cam : null, vw, vh);
+            }
+            this.updateEatPrompt(this.nearestEdible());
         }
     };
+    PandoraFishCook.pending = new Map();
+    PandoraFishCook.remoteEats = new Map();
+    PandoraFishCook._up = new THREE.Vector3(0, 1, 0);
+    ['_v1', '_v2', '_v3', '_v4', '_v5', '_v6', '_v7', '_v8', '_v9', '_v10', '_v11', '_v12', '_v13', '_v14', '_v15'].forEach(k => { PandoraFishCook[k] = new THREE.Vector3(); });
+    PandoraFishCook._q1 = new THREE.Quaternion();
+    PandoraFishCook._q2 = new THREE.Quaternion();
+    PandoraFishCook._q3 = new THREE.Quaternion();
+    PandoraFishCook._v7b = new THREE.Vector3();
+    PandoraFishCook._v8b = new THREE.Vector3();
+    PandoraFishCook._m1 = new THREE.Matrix4();
 
     window.PandoraFishCook = PandoraFishCook;
+
+    /* =========================================================
+       HP PEMAIN (bar tengah bawah, senada HUD memancing)
+       - Memakai PlayerHealthState yang sama dengan sistem combat (heal / damage tetap tersambung).
+       - HP berkurang perlahan seiring waktu (lapar); makan ikan bakar memulihkannya sesuai bobot ikan.
+       - Tidak mematikan: HP lapar berhenti di 1 (bar berdenyut merah sebagai peringatan).
+       - DOM hanya diperbarui saat nilainya berubah (ringan).
+       ========================================================= */
+    const VITAL_DRAIN = 100 / 1500;  // lapar perlahan: 100 HP habis dalam ~25 menit tanpa makan
+    const VITAL_FLOOR = 1;
+    const VITAL_BLUR_HP = 15;        // di bawah ini pandangan sering rabun
+    const VITAL_BLUR_PX = 4;         // kabur maksimum (px pada layar setinggi 900); bekas bayangan menambah kesan rabun
+    const PandoraVitals = {
+        el: null, fill: null, ghost: null, val: null, pop: null,
+        shownPct: -1, shownVal: -1, warned: false, ghostT: 0, ghostPct: 100,
+        crumbsPts: null, crumbsData: null, crumbsT: 0,
+
+        build() {
+            if (this.el) return;
+            const el = document.createElement('div');
+            el.id = 'vital-hp';
+            el.innerHTML =
+                '<span class="vh-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7.5-4.6-9.6-9.2C.9 8.4 3 4.5 6.9 4.5c2.1 0 3.6 1.1 5.1 2.9 1.5-1.8 3-2.9 5.1-2.9 3.9 0 6 3.9 4.5 7.3C19.5 16.4 12 21 12 21z"/></svg></span>' +
+                '<div class="vh-track"><i class="vh-ghost"></i><i class="vh-fill"></i><i class="vh-notch"></i></div>' +
+                '<span class="vh-val"><b>100</b><em>/100</em></span>' +
+                '<span class="vh-pop"></span>';
+            document.body.appendChild(el);
+            this.el = el;
+            this.fill = el.querySelector('.vh-fill');
+            this.ghost = el.querySelector('.vh-ghost');
+            this.val = el.querySelector('.vh-val b');
+            this.max = el.querySelector('.vh-val em');
+            this.pop = el.querySelector('.vh-pop');
+            this.ensureTrail();
+        },
+
+        // ---------- Bekas bayangan saat rabun (afterimage) ----------
+        // Frame sebelumnya disimpan ke tekstur lalu dicampur ke frame berikutnya: objek meninggalkan bekas di posisi
+        // lamanya yang memanjang saat kamera / pemain bergerak. Hanya aktif selama episode rabun (HP < 15).
+        ensureTrail() {
+            if (this.trail || typeof renderer === 'undefined') return this.trail;
+            const mat = new THREE.ShaderMaterial({
+                uniforms: { tHist: { value: null }, uK: { value: 0 }, uZoom: { value: 1 } },
+                vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+                // tanpa tonemapping/encoding: isi tekstur sudah warna akhir layar
+                fragmentShader: 'uniform sampler2D tHist; uniform float uK, uZoom; varying vec2 vUv;' +
+                    'void main(){ vec2 uv = (vUv - 0.5) / uZoom + 0.5; gl_FragColor = vec4(texture2D(tHist, uv).rgb, uK); }',
+                transparent: true, depthTest: false, depthWrite: false, toneMapped: false
+            });
+            const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat);
+            quad.frustumCulled = false;
+            const sc = new THREE.Scene();
+            sc.add(quad);
+            const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+            this.trail = { mat, scene: sc, cam, tex: null, w: 0, h: 0, valid: false, pos: new THREE.Vector2(), size: new THREE.Vector2() };
+            try { renderer.compile(sc, cam); } catch (e) { /* dikompilasi saat pertama dipakai */ }
+            return this.trail;
+        },
+
+        // Dipanggil render loop setelah frame permainan tergambar ke layar
+        afterRender(dt) {
+            const amt = this.blur ? this.blur.amt : 0;
+            const T = this.trail;
+            if (!T) return;
+            if (!(amt > 0.03)) { T.valid = false; return; }
+            const sz = renderer.getDrawingBufferSize(T.size);
+            if (!T.tex || T.w !== sz.x || T.h !== sz.y) {
+                if (T.tex) T.tex.dispose();
+                T.tex = new THREE.DataTexture(null, sz.x, sz.y, THREE.RGBFormat);
+                T.tex.minFilter = T.tex.magFilter = THREE.LinearFilter;
+                T.tex.generateMipmaps = false;
+                T.tex.needsUpdate = true;
+                T.w = sz.x; T.h = sz.y;
+                T.valid = false;
+                T.mat.uniforms.tHist.value = T.tex;
+            }
+            if (T.valid) {
+                // bobot bekas per frame, tidak bergantung FPS: makin rabun makin panjang bekasnya
+                const k60 = Math.min(0.9, 0.64 + amt * 0.26) * Math.min(1, amt / 0.25);
+                const d = Math.min(Math.max(dt || 0.016, 0.004), 0.1);
+                T.mat.uniforms.uK.value = Math.pow(k60, d * 60);
+                T.mat.uniforms.uZoom.value = 1 + amt * 0.004;      // bekas sedikit "mengembang", kesan pandangan berenang
+                renderer.setRenderTarget(null);
+                const ac = renderer.autoClear;
+                renderer.autoClear = false;
+                renderer.render(T.scene, T.cam);
+                renderer.autoClear = ac;
+            }
+            renderer.copyFramebufferToTexture(T.pos, T.tex);
+            T.valid = true;
+        },
+
+        // Tombol jeda (layar sentuh) terlihat: bar HP diletakkan tepat di kirinya, sejajar tengah -> [ BAR HP ] [ || ]
+        // Diukur dari posisi tombol sebenarnya, jadi tidak bergantung media query (tablet / layar hibrida / safe-area)
+        dock() {
+            const el = this.el, pb = document.getElementById('btn-game-pause');
+            let r = null;
+            if (pb && getComputedStyle(pb).display !== 'none') {
+                r = pb.getBoundingClientRect();
+                if (!(r.width > 0)) r = null;
+            }
+            const key = r ? Math.round(r.left) + ',' + Math.round(r.top) + ',' + Math.round(r.height) + ',' + window.innerWidth + ',' + el.offsetHeight : '';
+            if (key === this.dockKey) return;
+            this.dockKey = key;
+            if (!r) { el.style.right = el.style.top = ''; return; }
+            const vw = document.documentElement.clientWidth || window.innerWidth;
+            el.style.right = Math.max(0, Math.round(vw - r.left + 8)) + 'px';
+            el.style.top = Math.round(r.top + (r.height - (el.offsetHeight || 22)) / 2) + 'px';
+        },
+
+        update(dt) {
+            const H = typeof PlayerHealthState !== 'undefined' ? PlayerHealthState : null;
+            const play = typeof isPlayMode !== 'undefined' && isPlayMode;
+            if (!H) return;
+            if (!this.el) { if (!play) return; this.build(); }
+            document.body.classList.toggle('vital-hp-on', play);
+            if (!play) { this.warned = false; this.updateBlur(0, null, false); return; }
+            dt = Math.min(Math.max(dt || 0.016, 0), 0.1);
+            this.dockT = (this.dockT || 0) - dt;
+            if (this.dockT <= 0) { this.dockT = 0.25; this.dock(); }
+
+            const cine = (typeof CinematicManager !== 'undefined' && CinematicManager.isPlaying) || document.body.classList.contains('boss-kill-cam');
+            if (!H.isDead && !cine && H.current > VITAL_FLOOR) {
+                H.current = Math.max(VITAL_FLOOR, H.current - VITAL_DRAIN * dt);
+            }
+            const pct = Math.max(0, Math.min(100, H.current / H.max * 100));
+            const v = Math.ceil(H.current);
+            if (v !== this.shownVal) {
+                this.shownVal = v;
+                this.val.textContent = String(H.isDead ? 0 : v);
+                this.max.textContent = '/' + Math.round(H.max);
+            }
+            if (Math.abs(pct - this.shownPct) > 0.05) {
+                const drop = pct < this.shownPct;
+                this.shownPct = pct;
+                this.fill.style.transform = 'scaleX(' + (pct / 100).toFixed(4) + ')';
+                this.el.classList.toggle('low', pct <= 30);
+                this.el.classList.toggle('crit', pct <= 12);
+                // bar bayangan menyusul pelan setelah HP turun mendadak (kena pukul)
+                if (!drop || pct > this.ghostPct) { this.ghostPct = pct; this.ghost.style.transform = 'scaleX(' + (pct / 100).toFixed(4) + ')'; }
+                else this.ghostT = 0.45;
+            }
+            if (this.ghostT > 0) {
+                this.ghostT -= dt;
+                if (this.ghostT <= 0 || this.ghostPct - pct < 0.6) {
+                    this.ghostPct = pct;
+                    this.ghost.style.transform = 'scaleX(' + (pct / 100).toFixed(4) + ')';
+                }
+            } else if (this.ghostPct > pct + 0.6) {
+                this.ghostT = 0.45;
+            }
+            if (pct <= 25 && !this.warned) {
+                this.warned = true;
+                const F = window.PandoraFishing;
+                if (F && F.toast) F.toast('Kamu mulai lapar', 'Masak ikan di api unggun lalu makan untuk memulihkan HP', 'warn');
+            } else if (pct > 40) this.warned = false;
+            this.updateBlur(dt, H, !cine);
+            this.updateCrumbs(dt);
+        },
+
+        // HP di bawah 15: pandangan tiba-tiba rabun lalu jernih lagi, berulang sampai makan (HP >= 15).
+        // Hanya kanvas 3D yang dikaburkan (sudut pandang pemain); HUD & teks tetap tajam.
+        updateBlur(dt, H, allowed) {
+            const B = this.blur || (this.blur = { amt: 0, shown: -1, next: 1.2, ep: null, ph: 0 });
+            const canvas = typeof renderer !== 'undefined' && renderer.domElement ? renderer.domElement : null;
+            const hp = H ? H.current : 100;
+            const weak = !!(H && allowed && !H.isDead && hp < VITAL_BLUR_HP);
+            let want = 0;
+            if (weak) {
+                const sev = Math.min(1, (VITAL_BLUR_HP - hp) / VITAL_BLUR_HP);      // 0 di HP 15, 1 di HP 0
+                if (!B.ep) {
+                    B.next -= dt;
+                    if (B.next <= 0) {
+                        // episode rabun: makin rendah HP makin sering, lama & pekat
+                        B.ep = { t: 0, dur: 1.3 + Math.random() * 1.1 + sev * 0.9, peak: 0.65 + Math.random() * 0.35 };
+                    }
+                }
+                if (B.ep) {
+                    const e = B.ep;
+                    e.t += dt;
+                    const inK = Math.min(1, e.t / 0.38), outK = Math.min(1, Math.max(0, (e.dur - e.t) / 0.7));
+                    const env = inK * inK * (3 - 2 * inK) * outK * outK * (3 - 2 * outK);
+                    B.ph += dt;
+                    const hunt = 0.82 + 0.18 * Math.sin(B.ph * 7.3) * Math.sin(B.ph * 2.9 + 1.1);  // fokus mata "mencari"
+                    want = env * e.peak * hunt * (0.55 + 0.45 * sev);
+                    if (e.t >= e.dur) {
+                        B.ep = null;
+                        B.next = (2.6 + Math.random() * 3.6) * (1 - sev * 0.45);
+                    }
+                }
+            } else {
+                B.ep = null;
+                B.next = 0.8 + Math.random() * 1.2;
+            }
+            // tidak lagi lemah: kabur memudar cepat
+            B.amt = weak ? want : H ? Math.max(0, B.amt - dt * 2.5) : 0;
+            if (!canvas) return;
+            const scale = Math.max(0.6, Math.min(1.2, (window.innerHeight || 800) / 900));
+            const px = Math.round(B.amt * VITAL_BLUR_PX * scale * 4) / 4;       // langkah 0.25 px: gaya CSS jarang berubah
+            if (px === B.shown) return;
+            B.shown = px;
+            canvas.style.filter = px > 0
+                ? 'blur(' + px + 'px) brightness(' + (1 - B.amt * 0.16).toFixed(3) + ') saturate(' + (1 - B.amt * 0.35).toFixed(3) + ')'
+                : '';
+            document.body.classList.toggle('vital-dizzy', px > 0);
+            const vg = this.vignette || (this.vignette = (() => {
+                const d = document.createElement('div');
+                d.id = 'vital-vignette';
+                document.body.appendChild(d);
+                return d;
+            })());
+            vg.style.opacity = (B.amt * 0.85).toFixed(3);
+        },
+
+        onHeal(gain) {
+            if (!this.el) this.build();
+            this.pop.textContent = '+' + gain + ' HP';
+            this.el.classList.remove('heal');
+            void this.el.offsetWidth;  // ulang animasi
+            this.el.classList.add('heal');
+        },
+
+        // Remah kecil saat menggigit: 18 titik bersama, CPU hanya berjalan ~0.6 detik setelah gigitan
+        ensureCrumbs() {
+            const N = 18;
+            if (!this.crumbsPts) {
+                const g = new THREE.BufferGeometry();
+                g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(N * 3), 3));
+                const m = new THREE.PointsMaterial({ color: 0xc8955a, size: 0.016, sizeAttenuation: true, transparent: true, depthWrite: false });
+                this.crumbsPts = new THREE.Points(g, m);
+                this.crumbsPts.frustumCulled = false;
+                this.crumbsPts.raycast = () => {};
+                this.crumbsData = new Float32Array(N * 3);
+            }
+            return this.crumbsPts;
+        },
+
+        crumbs(pos) {
+            if (typeof scene === 'undefined' || !pos) return;
+            const N = 18;
+            this.ensureCrumbs();
+            const p = this.crumbsPts.geometry.attributes.position.array, v = this.crumbsData;
+            for (let i = 0; i < N; i++) {
+                p[i * 3] = pos.x; p[i * 3 + 1] = pos.y; p[i * 3 + 2] = pos.z;
+                v[i * 3] = (Math.random() - 0.5) * 0.7; v[i * 3 + 1] = Math.random() * 0.6; v[i * 3 + 2] = (Math.random() - 0.5) * 0.7;
+            }
+            this.crumbsPts.geometry.attributes.position.needsUpdate = true;
+            this.crumbsPts.material.opacity = 1;
+            if (!this.crumbsPts.parent) scene.add(this.crumbsPts);
+            this.crumbsT = 0.6;
+        },
+
+        updateCrumbs(dt) {
+            if (!(this.crumbsT > 0) || !this.crumbsPts) return;
+            this.crumbsT -= dt;
+            const p = this.crumbsPts.geometry.attributes.position.array, v = this.crumbsData;
+            for (let i = 0; i < v.length; i += 3) {
+                v[i + 1] -= 9.8 * dt;
+                p[i] += v[i] * dt; p[i + 1] += v[i + 1] * dt; p[i + 2] += v[i + 2] * dt;
+            }
+            this.crumbsPts.geometry.attributes.position.needsUpdate = true;
+            this.crumbsPts.material.opacity = Math.max(0, this.crumbsT / 0.6);
+            if (this.crumbsT <= 0 && this.crumbsPts.parent) this.crumbsPts.parent.remove(this.crumbsPts);
+        }
+    };
+    window.PandoraVitals = PandoraVitals;
 })();

@@ -1,6 +1,6 @@
 {
     "success": true,
-    "updatedAt": "2026-12-09T09:57:19+00:00",
+    "updatedAt": "2026-12-09T17:32:40+00:00",
     "general": {
         "basePath": "hero\/general\/",
         "files": [
@@ -132,6 +132,7 @@
                 "idle2.fbx",
                 "idle3.fbx",
                 "square.fbx",
+                "stand-to-sitting-old.fbx",
                 "stand-to-sitting.fbx",
                 "swimming.fbx",
                 "throw-object.fbx",
@@ -149,6 +150,7 @@
             "extraClips": {
                 "circle": "circle.fbx",
                 "square": "square.fbx",
+                "stand_to_sitting_old": "stand-to-sitting-old.fbx",
                 "stand_to_sitting": "stand-to-sitting.fbx",
                 "triangle": "triangle.fbx"
             }

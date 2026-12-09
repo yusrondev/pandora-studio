@@ -23,6 +23,11 @@ if ($method === 'POST') {
         exit;
     }
 
+    $existing = is_file($projectFile) ? (json_decode((string) file_get_contents($projectFile), true) ?: []) : [];
+    $rawTheme = array_key_exists('titleTheme', $payload) ? $payload['titleTheme'] : ($existing['titleTheme'] ?? 'classic');
+    $rawTitleLogo = array_key_exists('titleLogo', $payload) ? (string) $payload['titleLogo'] : (string) ($existing['titleLogo'] ?? '');
+    $rawStudioLogo = array_key_exists('studioLogo', $payload) ? (string) $payload['studioLogo'] : (string) ($existing['studioLogo'] ?? '');
+
     $project = [
         'name' => trim((string) ($payload['name'] ?? 'Pandora Game')) ?: 'Pandora Game',
         'startStageId' => (string) ($payload['startStageId'] ?? ''),
@@ -35,10 +40,10 @@ if ($method === 'POST') {
         'titleBackgroundDim' => max(0, min(90, (int) ($payload['titleBackgroundDim'] ?? 45))),
         'titleBackgroundPos' => in_array($payload['titleBackgroundPos'] ?? '', ['center', 'left', 'right', 'top', 'bottom'], true) ? $payload['titleBackgroundPos'] : 'center',
         // gaya layar judul build: 'classic' (judul teks) / 'wood' (logo gambar + tombol papan kayu)
-        'titleTheme' => in_array($payload['titleTheme'] ?? '', ['classic', 'wood'], true) ? $payload['titleTheme'] : 'classic',
+        'titleTheme' => in_array($rawTheme, ['classic', 'wood'], true) ? $rawTheme : 'classic',
         // logo judul & logo studio (splash pembuka), gambar di assets/ui
-        'titleLogo' => preg_match('#^assets/ui/[A-Za-z0-9_-]+\.(jpg|png|webp)$#', (string) ($payload['titleLogo'] ?? '')) ? (string) $payload['titleLogo'] : '',
-        'studioLogo' => preg_match('#^assets/ui/[A-Za-z0-9_-]+\.(jpg|png|webp)$#', (string) ($payload['studioLogo'] ?? '')) ? (string) $payload['studioLogo'] : ''
+        'titleLogo' => preg_match('#^assets/ui/[A-Za-z0-9_-]+\.(jpg|png|webp)$#', $rawTitleLogo) ? $rawTitleLogo : '',
+        'studioLogo' => preg_match('#^assets/ui/[A-Za-z0-9_-]+\.(jpg|png|webp)$#', $rawStudioLogo) ? $rawStudioLogo : ''
     ];
     $saved = file_put_contents($projectFile, json_encode($project, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
     echo json_encode(['success' => $saved !== false, 'project' => $project], JSON_UNESCAPED_UNICODE);

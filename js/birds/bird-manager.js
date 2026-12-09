@@ -36,11 +36,85 @@
         const pos = [], col = [], wing = [], idx = [];
         const push = (x, y, z, c, w) => { pos.push(x, y, z); col.push(c.r, c.g, c.b); wing.push(w || 0); return pos.length / 3 - 1; };
 
-        const back = lin('#6b4a2f'), belly = lin('#d8c3a0'), cap = lin('#4a3424'), cheek = lin('#e6d8bf');
-        const beak = lin('#3a3330'), eye = lin('#111111'), tailC = lin('#4d3523');
-        const covert = lin('#7a5636'), primary = lin('#3e2d20'), bar = lin('#d9c7a4');
+        const back = lin('#6b4a2f'), backDk = lin('#3f2b1c'), belly = lin('#ddcaa6'), flank = lin('#c9ab80');
+        const cap = lin('#4a3424'), brow = lin('#e3d4b6'), eyeLine = lin('#2e221a'), throat = lin('#ece2cc');
+        const beakC = lin('#3a3330'), beakLo = lin('#5a4d44'), eye = lin('#0b0b0b'), ring = lin('#cdbd9e');
+        const tailC = lin('#4d3523'), covert = lin('#7a5636'), primary = lin('#3e2d20'), bar = lin('#d9c7a4'), edge = lin('#8a6a48');
+        const mix = (a, b, t) => new THREE.Color().copy(a).lerp(b, clamp(t, 0, 1));
 
-        // elipsoid berwarna (punggung gelap, perut terang)
+        // ---- tubuh satu kesatuan: irisan elips sepanjang sumbu Z (tunggir -> dada -> leher -> kepala -> pangkal paruh)
+        // [z, pusat y, setengah lebar, setengah tinggi]
+        const PR = [
+            [-0.080, 0.014, 0.010, 0.008],
+            [-0.066, 0.008, 0.022, 0.019],
+            [-0.046, 0.002, 0.034, 0.031],
+            [-0.020, -0.002, 0.043, 0.041],
+            [0.008, -0.001, 0.046, 0.045],
+            [0.034, 0.004, 0.043, 0.043],
+            [0.056, 0.015, 0.034, 0.035],
+            [0.072, 0.026, 0.028, 0.029],
+            [0.086, 0.034, 0.030, 0.031],
+            [0.101, 0.037, 0.030, 0.030],
+            [0.114, 0.035, 0.025, 0.025],
+            [0.124, 0.031, 0.016, 0.017],
+            [0.130, 0.029, 0.007, 0.008]
+        ];
+        // interpolasi halus (Catmull-Rom) supaya siluet tidak bersudut
+        const cr = (a, b, c, d, t) => 0.5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t * t * t);
+        const rings = [];
+        const SUB = 3;
+        for (let i = 0; i < PR.length - 1; i++) {
+            for (let k = 0; k < SUB; k++) {
+                const t = k / SUB, a = PR[Math.max(0, i - 1)], b = PR[i], c = PR[i + 1], d = PR[Math.min(PR.length - 1, i + 2)];
+                rings.push([0, 1, 2, 3].map(j => cr(a[j], b[j], c[j], d[j], t)));
+            }
+        }
+        rings.push(PR[PR.length - 1]);
+        const SEG = 14;
+        const bodyColor = (z, nx, ny) => {
+            const ax = Math.abs(nx);
+            if (z > 0.074) {                                         // kepala
+                if (ny > 0.55) return cap.clone();
+                if (ny > 0.28 && ax > 0.35) return brow.clone();     // alis pucat
+                if (ny > 0.02 && ny <= 0.28 && ax > 0.55) return eyeLine.clone(); // garis mata
+                if (ny < -0.25) return throat.clone();
+                return mix(brow, back, 0.25);                        // pipi
+            }
+            if (ny < -0.35 && z > 0.045) return throat.clone();      // tenggorokan
+            const top = clamp(ny * 1.5 + 0.35, 0, 1);
+            let c = mix(mix(belly, flank, ax * 0.7), back, top);
+            // coretan gelap di punggung (pipit / jalak)
+            if (top > 0.6 && z < 0.06) {
+                const st = Math.sin(z * 260 + nx * 7) * Math.sin(nx * 31 + z * 40);
+                if (st > 0.35) c = mix(c, backDk, 0.75);
+            }
+            // bercak halus di dada
+            if (ny < 0 && ny > -0.6 && z > -0.01 && z < 0.05 && Math.sin(z * 300 + nx * 23) > 0.75) c = mix(c, flank, 0.6);
+            return c;
+        };
+        const ringStart = [];
+        for (const [z, cy, rx, ry] of rings) {
+            ringStart.push(pos.length / 3);
+            for (let j = 0; j <= SEG; j++) {
+                const a = j / SEG * Math.PI * 2;
+                const nx = Math.sin(a), ny = Math.cos(a);
+                // perut sedikit rata, punggung membulat
+                const yy = ny < 0 ? ny * 0.94 : ny;
+                push(nx * rx, cy + yy * ry, z, bodyColor(z, nx, ny));
+            }
+        }
+        for (let i = 0; i < rings.length - 1; i++) for (let j = 0; j < SEG; j++) {
+            const a = ringStart[i] + j, b = ringStart[i + 1] + j;
+            idx.push(a, b, a + 1, a + 1, b, b + 1);
+        }
+        // tutup belakang (tunggir) & depan (tertutup paruh)
+        {
+            const r0 = rings[0], c0 = push(0, r0[1], r0[0] - 0.004, tailC);
+            for (let j = 0; j < SEG; j++) idx.push(c0, ringStart[0] + j + 1, ringStart[0] + j);
+            const rl = rings[rings.length - 1], cl = push(0, rl[1], rl[0] + 0.003, beakC), s0 = ringStart[rings.length - 1];
+            for (let j = 0; j < SEG; j++) idx.push(cl, s0 + j, s0 + j + 1);
+        }
+
         const ellipsoid = (cx, cy, cz, rx, ry, rz, lat, lon, colorFn) => {
             const base = pos.length / 3;
             for (let i = 0; i <= lat; i++) {
@@ -56,32 +130,43 @@
                 idx.push(a, a + 1, b, a + 1, b + 1, b);
             }
         };
-        // tubuh: sedikit membulat di dada
-        ellipsoid(0, 0, 0, 0.045, 0.043, 0.088, 9, 12, (nx, ny, nz) => {
-            const t = clamp(ny * 1.4 + 0.45 - Math.max(0, nz) * 0.25, 0, 1);
-            return new THREE.Color().copy(belly).lerp(back, t);
-        });
-        // kepala
-        ellipsoid(0, 0.035, 0.085, 0.032, 0.031, 0.034, 8, 10, (nx, ny, nz) => {
-            if (ny > 0.35) return cap.clone();
-            if (Math.abs(nx) > 0.55 && ny > -0.4) return cheek.clone();
-            return new THREE.Color().copy(belly).lerp(back, clamp(ny + 0.5, 0, 1) * 0.6);
-        });
-        // mata
-        for (const s of [-1, 1]) ellipsoid(s * 0.027, 0.043, 0.1, 0.0065, 0.0065, 0.0065, 4, 6, () => eye.clone());
-        // paruh kerucut pendek (pemakan biji)
-        {
-            const bx = 0, by = 0.03, bz = 0.112, L = 0.032, r = 0.011;
-            const tip = push(bx, by - 0.004, bz + L, beak);
-            const ring = [];
-            for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2; ring.push(push(bx + Math.cos(a) * r, by + Math.sin(a) * r * 0.85, bz, beak)); }
-            for (let i = 0; i < 6; i++) idx.push(ring[i], ring[(i + 1) % 6], tip);
+        // mata: bola hitam mengilap dengan lingkar pucat tipis
+        for (const s of [-1, 1]) {
+            ellipsoid(s * 0.0262, 0.0435, 0.1045, 0.0072, 0.0072, 0.0068, 5, 8, (nx) => (Math.abs(nx) < 0.55 ? ring.clone() : eye.clone()));
         }
-        // ekor: kipas pipih dua sisi
+        // paruh kerucut pemakan biji: rahang atas sedikit melengkung turun, rahang bawah lebih pendek
         {
-            const r0 = push(-0.016, 0.012, -0.07, tailC), r1 = push(0.016, 0.012, -0.07, tailC);
-            const t0 = push(-0.034, 0.028, -0.175, primary), t1 = push(0.034, 0.028, -0.175, primary), tm = push(0, 0.026, -0.168, primary);
-            idx.push(r0, r1, tm, r0, tm, t0, r1, t1, tm);
+            const z0 = 0.122, L = 0.027;
+            const up = [], lo = [];
+            const N = 6;
+            for (let i = 0; i <= N; i++) {
+                const a = Math.PI * i / N;                           // setengah lingkaran atas
+                up.push(push(Math.cos(a) * 0.0105, 0.031 + Math.sin(a) * 0.0085, z0, beakC));
+                lo.push(push(Math.cos(a) * 0.0095, 0.030 - Math.sin(a) * 0.0068, z0, beakLo));
+            }
+            const tipU = push(0, 0.0265, z0 + L, beakC), tipL = push(0, 0.0262, z0 + L * 0.82, beakLo);
+            for (let i = 0; i < N; i++) { idx.push(up[i], up[i + 1], tipU); idx.push(lo[i + 1], lo[i], tipL); }
+            // garis mulut: tutup celah antar rahang
+            idx.push(up[0], tipL, tipU, up[N], tipU, tipL);
+        }
+        // ekor: dua lapis bulu (atas gelap, bawah pucat) dengan ujung bulu bergerigi & takik di tengah
+        {
+            const fan = (yOff, c0, c1, flip) => {
+                const root = [], tip = [];
+                const NF = 6;
+                for (let k = 0; k <= NF; k++) {
+                    const f = k / NF * 2 - 1;                        // -1 .. 1 melintang
+                    root.push(push(f * 0.013, 0.012 + yOff, -0.072, c0));
+                    const len = 0.11 - Math.abs(f) * 0.012 + (Math.abs(f) < 0.2 ? -0.008 : 0) + (k % 2 ? 0.006 : 0);
+                    tip.push(push(f * 0.034, 0.024 + yOff - Math.abs(f) * 0.004, -0.072 - len, k % 2 ? c1 : mix(c1, edge, 0.35)));
+                }
+                for (let k = 0; k < NF; k++) {
+                    if (!flip) idx.push(root[k], tip[k], root[k + 1], root[k + 1], tip[k], tip[k + 1]);
+                    else idx.push(root[k], root[k + 1], tip[k], root[k + 1], tip[k + 1], tip[k]);
+                }
+            };
+            fan(0.0025, tailC, primary, false);
+            fan(-0.0015, flank, mix(belly, tailC, 0.5), true);
         }
         // kaki & cakar kecil (telapak cakar tepat di y = -0.066 agar pijakan di ujung joran / topi presisi tanpa melayang)
         {
@@ -95,32 +180,36 @@
             };
             for (const s of [-1, 1]) {
                 const lx = s * 0.015;
-                // betis -> pergelangan kaki -> cakar di y = -0.066
-                seg(lx, -0.032, -0.004, lx, -0.052, -0.008, 0.0032);
+                seg(lx, -0.03, -0.004, lx, -0.052, -0.008, 0.0034);
                 seg(lx, -0.052, -0.008, lx, -0.066, 0.003, 0.0026);
-                // jari depan (2) & jari belakang (1) mencengkeram tepat di y = -0.066
-                seg(lx, -0.066, 0.003, lx + s * 0.006, -0.066, 0.020, 0.0020);
-                seg(lx, -0.066, 0.003, lx - s * 0.004, -0.066, 0.021, 0.0020);
-                seg(lx, -0.066, 0.003, lx, -0.066, -0.014, 0.0020);
+                // tiga jari depan menyebar & satu jari belakang (hallux), semuanya di y = -0.066
+                seg(lx, -0.066, 0.003, lx + s * 0.008, -0.066, 0.019, 0.0019);
+                seg(lx, -0.066, 0.003, lx, -0.066, 0.022, 0.0019);
+                seg(lx, -0.066, 0.003, lx - s * 0.006, -0.066, 0.019, 0.0019);
+                seg(lx, -0.066, 0.003, lx, -0.066, -0.015, 0.0019);
             }
         }
-        // sayap: stasiun sepanjang bentang, warna: penutup sayap -> garis sayap pucat -> bulu primer gelap
-        const ST = [0.026, 0.07, 0.115, 0.16, 0.2];
-        const LE = [0.04, 0.042, 0.032, 0.012, -0.022];
-        const TE = [-0.052, -0.07, -0.08, -0.085, -0.066];
+        // sayap: stasiun sepanjang bentang. Penutup sayap -> garis sayap pucat -> bulu sekunder -> bulu primer
+        // dengan ujung terpisah (jari-jari bulu) di bagian luar
+        const ST = [0.026, 0.05, 0.075, 0.1, 0.122, 0.143, 0.162, 0.18, 0.196, 0.208];
+        const LE = [0.04, 0.044, 0.043, 0.038, 0.03, 0.02, 0.008, -0.006, -0.022, -0.04];
+        const TE = [-0.05, -0.066, -0.074, -0.08, -0.086, -0.078, -0.084, -0.07, -0.074, -0.056];
         for (const s of [-1, 1]) {
             const rows = [];
             for (let i = 0; i < ST.length; i++) {
                 const row = [];
-                const N = 4;
+                const N = 5;
+                const span = ST[i];
                 for (let k = 0; k <= N; k++) {
                     const f = k / N;
                     const z = LE[i] + (TE[i] - LE[i]) * f;
-                    const span = ST[i];
-                    let c = covert.clone();
-                    if (span > 0.1 || f > 0.6) c = primary.clone().lerp(covert, clamp(0.15 - (span - 0.1), 0, 0.15) * 4);
-                    if (f > 0.3 && f < 0.48 && span < 0.13) c = bar.clone();
-                    const y = 0.022 - f * 0.006 - (span - 0.026) * 0.03;
+                    let c;
+                    if (f < 0.28) c = span < 0.11 ? covert.clone() : mix(covert, primary, 0.5);      // penutup sayap
+                    else if (f < 0.42 && span < 0.13) c = bar.clone();                               // garis sayap pucat
+                    else c = span > 0.12 ? primary.clone() : mix(primary, covert, 0.35);            // bulu terbang
+                    if (k === N && i % 2 === 0) c = mix(c, edge, 0.5);                               // tepi bulu terang
+                    // sayap sedikit melengkung (camber): tengah tali busur sedikit naik
+                    const y = 0.022 + Math.sin(f * Math.PI) * 0.004 - f * 0.005 - (span - 0.026) * 0.03;
                     row.push(push(s * span, y, z, c, s * span));
                 }
                 rows.push(row);
@@ -128,6 +217,14 @@
             for (let i = 0; i < rows.length - 1; i++) for (let k = 0; k < rows[i].length - 1; k++) {
                 const a = rows[i][k], b = rows[i][k + 1], c = rows[i + 1][k], d = rows[i + 1][k + 1];
                 if (s > 0) idx.push(a, c, b, b, c, d); else idx.push(a, b, c, b, d, c);
+            }
+            // ujung bulu primer terpisah: segitiga runcing menjulur dari tepi luar
+            for (let p = 0; p < 4; p++) {
+                const sp = 0.168 + p * 0.012, zb = -0.03 - p * 0.012;
+                const a = push(s * (sp - 0.006), 0.017 - (sp - 0.026) * 0.03, zb + 0.012, primary, s * sp);
+                const b = push(s * (sp + 0.006), 0.017 - (sp - 0.026) * 0.03, zb - 0.012, primary, s * sp);
+                const t = push(s * (sp + 0.03 - p * 0.003), 0.015 - (sp - 0.026) * 0.03, zb - 0.02 - p * 0.004, primary, s * Math.min(0.24, sp + 0.03));
+                if (s > 0) idx.push(a, t, b); else idx.push(a, b, t);
             }
         }
         const geo = new THREE.BufferGeometry();
@@ -148,11 +245,15 @@ attribute float aWing;
 attribute vec2 aBird; // x = sudut kepak (rad), y = lipat (0 terbuka .. 1 terlipat)
 vec3 birdWing(vec3 p, float ang) {
     float s = sign(aWing), ax = abs(aWing);
-    float rootX = 0.026 * s;
     float fold = aBird.y;
-    float lx = (p.x - rootX) * mix(1.0, 0.22, fold);
-    p.z -= fold * (ax - 0.026) * 0.62;
-    p.y += fold * 0.014;
+    float d = ax - 0.026;
+    // terlipat: pangkal pindah ke sisi badan, bentang memendek & mengarah ke belakang, tali busur ditegakkan
+    // sehingga sayap menempel di sisi badan (bukan garis tipis yang menjulur melewati ekor)
+    float rootX = mix(0.026, 0.037, fold) * s;
+    float lx = (p.x - 0.026 * s) * mix(1.0, 0.13, fold);
+    float zc = p.z;
+    p.z -= fold * d * 0.3;
+    p.y += fold * (0.004 + (zc + 0.015) * 0.3 + d * 0.02);
     // bulu ujung tertekuk lebih jauh dari pangkal
     float a = ang * s * (1.0 + 0.55 * smoothstep(0.09, 0.2, ax));
     float c = cos(a), sn = sin(a), py = p.y - 0.022;
@@ -166,6 +267,8 @@ if (aWing != 0.0) {
     float a0 = aBird.x * s0 * (1.0 + 0.55 * smoothstep(0.09, 0.2, abs(aWing)));
     float c0 = cos(a0), n0 = sin(a0);
     objectNormal = vec3(objectNormal.x * c0 - objectNormal.y * n0, objectNormal.x * n0 + objectNormal.y * c0, objectNormal.z);
+    // sayap terlipat menghadap ke samping
+    objectNormal = normalize(mix(objectNormal, vec3(s0, 0.25, 0.0), aBird.y));
 }`)
                 .replace('#include <begin_vertex>', `#include <begin_vertex>
 if (aWing != 0.0) transformed = birdWing(transformed, aBird.x);`);
@@ -178,7 +281,7 @@ if (aWing != 0.0) transformed = birdWing(transformed, aBird.x);`);
     const TINTS = [[1, 1, 1], [0.42, 0.4, 0.44], [0.85, 0.95, 0.66], [0.82, 0.82, 0.88], [1.08, 0.92, 0.78]];
 
     const BIRD_FOOT_Y = 0.066; // jarak pusat badan ke telapak cakar (meter lokal)
-    const MESH_CAP = MAX_BIRDS + 2;
+    const MESH_CAP = MAX_BIRDS + 24;
     let mesh = null, birdAttr = null;
     function ensureMesh() {
         if (mesh) return mesh;
@@ -236,6 +339,8 @@ if (aWing != 0.0) transformed = birdWing(transformed, aBird.x);`);
                 const u = m && m.userData;
                 if (!u || typeof u.posX !== 'number' || Math.hypot(u.posX - f.x, u.posZ - f.z) > NEAR_R) continue;
                 const rad = u.radius || 1.5;
+                if (TP && TP.dryAt && !TP.dryAt(u.posX, u.posZ, rad * 0.5)) continue;   // semak di dalam air
+                if (wetAt(u.posX, u.posZ)) continue;
                 out.push({ x: u.posX, z: u.posZ, y: u.posY || 0, h: rad * (u.hy || 0.72) * 1.6, r: rad, kind: 'bush' });
             }
         }
@@ -650,9 +755,10 @@ if (aWing != 0.0) transformed = birdWing(transformed, aBird.x);`);
         calmT: 0,
         lastSteer: 0,
         lastYaw: 0,
-        bird: null, // { mode: 'approach'|'perched'|'leave', spot: 'rod'|'head', pos, from, to, t, dur, yaw, targetYaw, lookT, stayT, chirpT, pitch, roll, flap, fold, scale, tint, phase }
+        bird: null, // { mode: 'approach'|'perched'|'leave', spot: 'rod'|'head', pos, from, to, t, dur, yaw, targetYaw, lookT, stayT, chirpT, pitch, roll, flap, fold, scale, tint, tintIdx, phase }
         slotIndex: -1
     };
+    const remotePerches = new Map(); // playerId -> bird state untuk pemain online lain
 
     // Ukur titik puncak kepala / topi dalam RUANG LOKAL tulang Head (sekali per model karakter)
     // sehingga saat kepala menoleh, menunduk, atau miring, posisi X/Y/Z burung ikut bergerak presisi mengikuti topi.
@@ -689,17 +795,15 @@ if (aWing != 0.0) transformed = birdWing(transformed, aBird.x);`);
         return w._birdHeadLocalAnchor;
     }
 
-    // Hitung titik pijakan dunia yang presisi (ujung joran atau titik terkunci di tulang Head)
-    function computePlayerPerchPoint(spot, out) {
-        const w = typeof wolfCharacter !== 'undefined' ? wolfCharacter : window.wolfCharacter;
+    // Hitung titik pijakan dunia yang presisi (ujung joran atau titik terkunci di tulang Head) untuk pemain mana saja (lokal / online)
+    function computePerchPointFor(w, rod, spot, out) {
         if (!w || !w.root || !w.root.visible) return false;
-        const F = window.PandoraFishing;
         if (spot === 'rod') {
-            if (!F || !F.equipped || !F.rod || !F.rod.tip || !F.rod.group || !F.rod.group.visible) return false;
-            F.rod.group.updateMatrixWorld(true);
-            F.rod.tip.getWorldPosition(_pv1);
+            if (!rod || !rod.tip || !rod.group || !rod.group.visible) return false;
+            rod.group.updateMatrixWorld(true);
+            rod.tip.getWorldPosition(_pv1);
             // Geser sedikit (14%) ke arah kolong terakhir agar cakar bertumpu tepat pada batang ujung joran
-            const guides = F.rod.guides;
+            const guides = rod.guides;
             const lastG = guides && guides.length ? guides[guides.length - 1] : null;
             if (lastG) {
                 lastG.getWorldPosition(_pv2);
@@ -717,6 +821,13 @@ if (aWing != 0.0) transformed = birdWing(transformed, aBird.x);`);
         w.root.updateMatrixWorld(true);
         out.copy(getHeadTopLocal(w, head)).applyMatrix4(head.matrixWorld);
         return true;
+    }
+
+    function computePlayerPerchPoint(spot, out) {
+        const w = typeof wolfCharacter !== 'undefined' ? wolfCharacter : window.wolfCharacter;
+        const F = window.PandoraFishing;
+        const rod = (F && F.equipped) ? F.rod : null;
+        return computePerchPointFor(w, rod, spot, out);
     }
 
     function isPlayerCalmForPerch(dt) {
@@ -766,7 +877,8 @@ if (aWing != 0.0) transformed = birdWing(transformed, aBird.x);`);
             target.z + Math.cos(ang) * dist
         );
         const scale = rnd(0.86, 0.96);
-        const tint = TINTS[Math.random() < 0.65 ? 0 : (Math.random() < 0.5 ? 2 : 4)];
+        const tintIdx = Math.random() < 0.65 ? 0 : (Math.random() < 0.5 ? 2 : 4);
+        const tint = TINTS[tintIdx];
         perchState.bird = {
             mode: 'approach',
             spot,
@@ -786,6 +898,7 @@ if (aWing != 0.0) transformed = birdWing(transformed, aBird.x);`);
             fold: 0,
             scale,
             tint,
+            tintIdx,
             phase: Math.random() * 6.28
         };
     }
@@ -806,6 +919,170 @@ if (aWing != 0.0) transformed = birdWing(transformed, aBird.x);`);
         chirp(pb.pos, 2);
     }
 
+    // Snapshot ringkas burung menclok pemain lokal untuk dikirim via state multiplayer (bp)
+    function perchSnapshot() {
+        const pb = perchState.bird;
+        if (!pb) return null;
+        const m = pb.mode === 'approach' ? 0 : (pb.mode === 'perched' ? 1 : 2);
+        const out = {
+            m,
+            s: pb.spot === 'rod' ? 1 : 0,
+            t: pb.tintIdx != null ? pb.tintIdx : 0,
+            sc: Math.round((pb.scale || 0.9) * 100),
+            y: Math.round((pb.yaw || 0) * 100)
+        };
+        if (m === 0 && pb.from) {
+            out.fx = Math.round(pb.from.x * 100);
+            out.fy = Math.round(pb.from.y * 100);
+            out.fz = Math.round(pb.from.z * 100);
+            out.du = Math.round((pb.dur || 1.8) * 100);
+        } else if (m === 2 && pb.to) {
+            out.tx = Math.round(pb.to.x * 100);
+            out.ty = Math.round(pb.to.y * 100);
+            out.tz = Math.round(pb.to.z * 100);
+            out.du = Math.round((pb.dur || 1.8) * 100);
+        }
+        return out;
+    }
+
+    function startRemoteLeave(rb, bp) {
+        if (!rb || rb.mode === 'leave') return;
+        rb.mode = 'leave';
+        rb.from = rb.pos.clone();
+        if (bp && typeof bp.tx === 'number' && typeof bp.ty === 'number' && typeof bp.tz === 'number') {
+            rb.to = new THREE.Vector3(bp.tx / 100, bp.ty / 100, bp.tz / 100);
+        } else {
+            const outAng = (rb.yaw || 0) + rnd(-0.8, 0.8);
+            rb.to = new THREE.Vector3(
+                rb.pos.x + Math.sin(outAng) * 14,
+                rb.pos.y + 6.8,
+                rb.pos.z + Math.cos(outAng) * 14
+            );
+        }
+        rb.t = 0;
+        rb.dur = (bp && bp.du) ? Math.max(0.6, bp.du / 100) : 1.8;
+    }
+
+    function updateRemotePerches(dt) {
+        const RP = window.PandoraRemotePlayers;
+        if (!RP || !RP.active || !RP.players || !RP.players.size) {
+            remotePerches.clear();
+            return;
+        }
+        const seen = new Set();
+        RP.players.forEach((p, id) => {
+            const inst = p && p.instance;
+            const visible = !!(inst && inst.root && inst.root.visible && !p.dead);
+            const bp = visible ? p.birdPerch : null;
+            let rb = remotePerches.get(id);
+
+            if (!visible) {
+                if (rb) remotePerches.delete(id);
+                return;
+            }
+            seen.add(id);
+            const rod = (p.fishing && p.fishing.rod) ? p.fishing.rod : null;
+
+            if (bp) {
+                const spot = bp.s ? 'rod' : 'head';
+                const scale = clamp((bp.sc || 90) / 100, 0.7, 1.2);
+                const tint = TINTS[bp.t] || TINTS[0];
+                const remoteYaw = (bp.y || 0) / 100;
+                const footH = BIRD_FOOT_Y * scale;
+
+                if (bp.m === 0) {
+                    if (!rb || rb.mode === 'leave') {
+                        const target = new THREE.Vector3();
+                        if (!computePerchPointFor(inst, rod, spot, target) && !computePerchPointFor(inst, null, 'head', target)) return;
+                        const from = (typeof bp.fx === 'number' && typeof bp.fy === 'number' && typeof bp.fz === 'number')
+                            ? new THREE.Vector3(bp.fx / 100, bp.fy / 100, bp.fz / 100)
+                            : new THREE.Vector3(target.x + 8, target.y + 4, target.z + 8);
+                        rb = {
+                            mode: 'approach', spot, pos: from.clone(), from, to: target.clone(),
+                            t: 0, dur: Math.max(0.8, (bp.du || 180) / 100),
+                            yaw: Math.atan2(target.x - from.x, target.z - from.z),
+                            pitch: 0, roll: 0, flap: 0, fold: 0, scale, tint, phase: Math.random() * 6.28
+                        };
+                        remotePerches.set(id, rb);
+                    } else {
+                        rb.spot = spot; rb.scale = scale; rb.tint = tint;
+                    }
+                } else if (bp.m === 1) {
+                    const target = new THREE.Vector3();
+                    if (!computePerchPointFor(inst, rod, spot, target) && !computePerchPointFor(inst, null, 'head', target)) return;
+                    if (!rb) {
+                        rb = {
+                            mode: 'perched', spot, pos: new THREE.Vector3(target.x, target.y + footH, target.z),
+                            from: target.clone(), to: target.clone(), t: 1, dur: 1.8,
+                            yaw: remoteYaw, pitch: 0, roll: 0, flap: 0, fold: 1, scale, tint, phase: Math.random() * 6.28
+                        };
+                        remotePerches.set(id, rb);
+                    } else {
+                        rb.mode = 'perched'; rb.spot = spot; rb.scale = scale; rb.tint = tint; rb.targetYaw = remoteYaw;
+                    }
+                } else if (bp.m === 2) {
+                    if (rb && rb.mode !== 'leave') startRemoteLeave(rb, bp);
+                }
+            } else if (rb && rb.mode !== 'leave') {
+                startRemoteLeave(rb, null);
+            }
+
+            if (!rb) return;
+            const footH = BIRD_FOOT_Y * rb.scale;
+            if (rb.mode === 'approach') {
+                if (computePerchPointFor(inst, rod, rb.spot, _pv3) || computePerchPointFor(inst, null, 'head', _pv3)) {
+                    rb.to.copy(_pv3);
+                }
+                rb.t = Math.min(1, rb.t + dt / rb.dur);
+                const u = rb.t;
+                const ease = 1 - Math.pow(1 - u, 2.3);
+                const arc = Math.sin(u * Math.PI) * 1.15;
+                rb.pos.lerpVectors(rb.from, rb.to, ease);
+                rb.pos.y += arc + footH * ease;
+                const dx = rb.to.x - rb.pos.x, dz = rb.to.z - rb.pos.z;
+                if (dx * dx + dz * dz > 1e-4) rb.yaw = Math.atan2(dx, dz);
+                const brake = clamp((u - 0.72) / 0.28, 0, 1);
+                rb.flap = Math.sin(time * (12 + brake * 9) * 6.28 + rb.phase) * (0.95 - brake * 0.25);
+                rb.fold = clamp((u - 0.86) / 0.14, 0, 1);
+                rb.pitch = -0.18 * (1 - brake) + 0.24 * brake;
+                rb.roll = Math.sin(u * Math.PI) * 0.14;
+                if (u >= 1) {
+                    rb.mode = 'perched'; rb.fold = 1; rb.flap = 0; rb.pitch = 0; rb.roll = 0;
+                    rb.pos.set(rb.to.x, rb.to.y + footH, rb.to.z);
+                }
+            } else if (rb.mode === 'perched') {
+                if (computePerchPointFor(inst, rod, rb.spot, _pv3) || computePerchPointFor(inst, null, 'head', _pv3)) {
+                    rb.pos.set(_pv3.x, _pv3.y + footH, _pv3.z);
+                }
+                rb.fold = 1;
+                rb.flap = 0;
+                const ty = (bp && typeof bp.y === 'number') ? bp.y / 100 : (rb.targetYaw != null ? rb.targetYaw : rb.yaw);
+                let dy = (ty - rb.yaw) % (Math.PI * 2);
+                if (dy > Math.PI) dy -= Math.PI * 2;
+                if (dy < -Math.PI) dy += Math.PI * 2;
+                rb.yaw += dy * Math.min(1, dt * 8);
+                rb.pitch = Math.sin(time * 2.1 + rb.phase) * 0.05;
+                rb.roll = Math.sin(time * 1.3 + rb.phase) * 0.04;
+            } else if (rb.mode === 'leave') {
+                rb.t += dt / rb.dur;
+                const u = clamp(rb.t, 0, 1);
+                const ease = u * u * (3 - 2 * u);
+                rb.pos.lerpVectors(rb.from, rb.to, ease);
+                rb.pos.y += Math.sin(u * Math.PI) * 0.85;
+                const dx = rb.to.x - rb.from.x, dz = rb.to.z - rb.from.z;
+                if (dx * dx + dz * dz > 1e-4) rb.yaw = Math.atan2(dx, dz);
+                rb.fold = Math.max(0, 1 - u * 6);
+                rb.flap = Math.sin(time * 16 * 6.28 + rb.phase) * 1.05;
+                rb.pitch = -0.32;
+                rb.roll = 0;
+                if (u >= 1) remotePerches.delete(id);
+            }
+        });
+        for (const id of Array.from(remotePerches.keys())) {
+            if (!seen.has(id)) remotePerches.delete(id);
+        }
+    }
+
     // Dipanggil tepat setelah PandoraFishing.update() di render-loop.js agar cakar burung 0-frame lag di ujung joran / kepala
     function syncPerch(delta) {
         const dt = Math.min(Math.max(delta || 0.016, 0), 0.05);
@@ -821,106 +1098,119 @@ if (aWing != 0.0) transformed = birdWing(transformed, aBird.x);`);
         }
 
         const pb = perchState.bird;
-        if (!pb) return;
-        const footH = BIRD_FOOT_Y * pb.scale;
-
-        if (pb.mode === 'approach') {
-            if (!computePlayerPerchPoint(pb.spot, _pv3)) { startlePerchBird(); return; }
-            pb.to.copy(_pv3);
-            pb.t += dt / pb.dur;
-            const u = clamp(pb.t, 0, 1);
-            // Easing mulus melambat saat mendarat
-            const ease = 1 - Math.pow(1 - u, 2.3);
-            const arc = Math.sin(u * Math.PI) * 1.15;
-            pb.pos.lerpVectors(pb.from, pb.to, ease);
-            pb.pos.y += arc + footH * ease;
-            const dx = pb.to.x - pb.pos.x, dz = pb.to.z - pb.pos.z;
-            if (dx * dx + dz * dz > 1e-4) pb.yaw = Math.atan2(dx, dz);
-            // Kepak cepat di awal & saat mengerem tepat sebelum mendarat
-            const brake = clamp((u - 0.72) / 0.28, 0, 1);
-            const flapHz = 12 + brake * 9;
-            pb.flap = Math.sin(time * flapHz * 6.28 + pb.phase) * (0.95 - brake * 0.25);
-            pb.fold = clamp((u - 0.86) / 0.14, 0, 1);
-            pb.pitch = -0.18 * (1 - brake) + 0.24 * brake;
-            pb.roll = Math.sin(u * Math.PI) * 0.14;
-            if (u >= 1) {
-                pb.mode = 'perched';
-                pb.fold = 1;
-                pb.flap = 0;
-                pb.pitch = 0;
-                pb.roll = 0;
-                pb.pos.set(pb.to.x, pb.to.y + footH, pb.to.z);
-                chirp(pb.pos, 2);
-            }
-        } else if (pb.mode === 'perched') {
-            if (!computePlayerPerchPoint(pb.spot, _pv3)) { startlePerchBird(); return; }
-            // Pijakan cakar 100% presisi menempel di ujung joran / puncak topi tanpa melayang
-            pb.pos.set(_pv3.x, _pv3.y + footH, _pv3.z);
-            pb.fold = 1;
-            pb.flap = 0;
-            // Gerakan hidup halus: menoleh kanan-kiri & sedikit miring kepala tanpa mengangkat kaki
-            pb.lookT -= dt;
-            if (pb.lookT <= 0) {
-                pb.lookT = rnd(1.8, 3.8);
-                const w = typeof wolfCharacter !== 'undefined' ? wolfCharacter : window.wolfCharacter;
-                const baseYaw = w && w.root ? w.root.rotation.y : 0;
-                pb.targetYaw = baseYaw + rnd(-1.1, 1.1);
-            }
-            let dy = (pb.targetYaw - pb.yaw) % (Math.PI * 2);
-            if (dy > Math.PI) dy -= Math.PI * 2;
-            if (dy < -Math.PI) dy += Math.PI * 2;
-            pb.yaw += dy * Math.min(1, dt * 6);
-            pb.pitch = Math.sin(time * 2.1 + pb.phase) * 0.05;
-            pb.roll = Math.sin(time * 1.3 + pb.phase) * 0.04;
-            pb.chirpT -= dt;
-            if (pb.chirpT <= 0) {
-                pb.chirpT = rnd(5.5, 10.5);
-                chirp(pb.pos, 2);
-            }
-            pb.stayT -= dt;
-            if (pb.stayT <= 0) {
-                perchState.calmT = 0;
-                startlePerchBird();
-            }
-        } else if (pb.mode === 'leave') {
-            pb.t += dt / pb.dur;
-            const u = clamp(pb.t, 0, 1);
-            const ease = u * u * (3 - 2 * u);
-            pb.pos.lerpVectors(pb.from, pb.to, ease);
-            pb.pos.y += Math.sin(u * Math.PI) * 0.85;
-            const dx = pb.to.x - pb.from.x, dz = pb.to.z - pb.from.z;
-            if (dx * dx + dz * dz > 1e-4) pb.yaw = Math.atan2(dx, dz);
-            pb.fold = Math.max(0, 1 - u * 6);
-            pb.flap = Math.sin(time * 16 * 6.28 + pb.phase) * 1.05;
-            pb.pitch = -0.32;
-            pb.roll = 0;
-            if (u >= 1) {
-                perchState.bird = null;
-                if (mesh && perchState.slotIndex >= 0 && perchState.slotIndex < mesh.count) {
-                    mesh.count = Math.min(mesh.count, birds.length);
+        if (pb) {
+            const footH = BIRD_FOOT_Y * pb.scale;
+            if (pb.mode === 'approach') {
+                if (!computePlayerPerchPoint(pb.spot, _pv3)) {
+                    startlePerchBird();
+                } else {
+                    pb.to.copy(_pv3);
+                    pb.t += dt / pb.dur;
+                    const u = clamp(pb.t, 0, 1);
+                    // Easing mulus melambat saat mendarat
+                    const ease = 1 - Math.pow(1 - u, 2.3);
+                    const arc = Math.sin(u * Math.PI) * 1.15;
+                    pb.pos.lerpVectors(pb.from, pb.to, ease);
+                    pb.pos.y += arc + footH * ease;
+                    const dx = pb.to.x - pb.pos.x, dz = pb.to.z - pb.pos.z;
+                    if (dx * dx + dz * dz > 1e-4) pb.yaw = Math.atan2(dx, dz);
+                    // Kepak cepat di awal & saat mengerem tepat sebelum mendarat
+                    const brake = clamp((u - 0.72) / 0.28, 0, 1);
+                    const flapHz = 12 + brake * 9;
+                    pb.flap = Math.sin(time * flapHz * 6.28 + pb.phase) * (0.95 - brake * 0.25);
+                    pb.fold = clamp((u - 0.86) / 0.14, 0, 1);
+                    pb.pitch = -0.18 * (1 - brake) + 0.24 * brake;
+                    pb.roll = Math.sin(u * Math.PI) * 0.14;
+                    if (u >= 1) {
+                        pb.mode = 'perched';
+                        pb.fold = 1;
+                        pb.flap = 0;
+                        pb.pitch = 0;
+                        pb.roll = 0;
+                        pb.pos.set(pb.to.x, pb.to.y + footH, pb.to.z);
+                        chirp(pb.pos, 2);
+                    }
                 }
-                perchState.slotIndex = -1;
-                return;
+            } else if (pb.mode === 'perched') {
+                if (!computePlayerPerchPoint(pb.spot, _pv3)) {
+                    startlePerchBird();
+                } else {
+                    // Pijakan cakar 100% presisi menempel di ujung joran / puncak topi tanpa melayang
+                    pb.pos.set(_pv3.x, _pv3.y + footH, _pv3.z);
+                    pb.fold = 1;
+                    pb.flap = 0;
+                    // Gerakan hidup halus: menoleh kanan-kiri & sedikit miring kepala tanpa mengangkat kaki
+                    pb.lookT -= dt;
+                    if (pb.lookT <= 0) {
+                        pb.lookT = rnd(1.8, 3.8);
+                        const w = typeof wolfCharacter !== 'undefined' ? wolfCharacter : window.wolfCharacter;
+                        const baseYaw = w && w.root ? w.root.rotation.y : 0;
+                        pb.targetYaw = baseYaw + rnd(-1.1, 1.1);
+                    }
+                    let dy = (pb.targetYaw - pb.yaw) % (Math.PI * 2);
+                    if (dy > Math.PI) dy -= Math.PI * 2;
+                    if (dy < -Math.PI) dy += Math.PI * 2;
+                    pb.yaw += dy * Math.min(1, dt * 6);
+                    pb.pitch = Math.sin(time * 2.1 + pb.phase) * 0.05;
+                    pb.roll = Math.sin(time * 1.3 + pb.phase) * 0.04;
+                    pb.chirpT -= dt;
+                    if (pb.chirpT <= 0) {
+                        pb.chirpT = rnd(5.5, 10.5);
+                        chirp(pb.pos, 2);
+                    }
+                    pb.stayT -= dt;
+                    if (pb.stayT <= 0) {
+                        perchState.calmT = 0;
+                        startlePerchBird();
+                    }
+                }
+            } else if (pb.mode === 'leave') {
+                pb.t += dt / pb.dur;
+                const u = clamp(pb.t, 0, 1);
+                const ease = u * u * (3 - 2 * u);
+                pb.pos.lerpVectors(pb.from, pb.to, ease);
+                pb.pos.y += Math.sin(u * Math.PI) * 0.85;
+                const dx = pb.to.x - pb.from.x, dz = pb.to.z - pb.from.z;
+                if (dx * dx + dz * dz > 1e-4) pb.yaw = Math.atan2(dx, dz);
+                pb.fold = Math.max(0, 1 - u * 6);
+                pb.flap = Math.sin(time * 16 * 6.28 + pb.phase) * 1.05;
+                pb.pitch = -0.32;
+                pb.roll = 0;
+                if (u >= 1) {
+                    perchState.bird = null;
+                    perchState.slotIndex = -1;
+                }
             }
         }
 
-        // Tulis matriks burung menclok langsung ke slot ekstra di InstancedMesh (tanpa delay 1 frame)
-        const m = ensureMesh();
-        const idx = birds.length;
-        if (idx < MESH_CAP) {
-            _e.set(pb.pitch, pb.yaw, pb.roll, 'YXZ');
-            _q.setFromEuler(_e);
-            _s.setScalar(pb.scale);
-            _m.compose(pb.pos, _q, _s);
-            m.setMatrixAt(idx, _m);
-            m.instanceColor.setXYZ(idx, pb.tint[0], pb.tint[1], pb.tint[2]);
-            birdAttr.setXY(idx, pb.flap, pb.fold);
-            m.count = Math.max(birds.length + 1, idx + 1);
-            m.instanceMatrix.needsUpdate = true;
-            m.instanceColor.needsUpdate = true;
-            birdAttr.needsUpdate = true;
-            perchState.slotIndex = idx;
+        updateRemotePerches(dt);
+
+        // Tulis matriks semua burung menclok (lokal + pemain online) ke slot ekstra di InstancedMesh
+        const extra = [];
+        if (perchState.bird) extra.push(perchState.bird);
+        remotePerches.forEach((rb) => extra.push(rb));
+        if (!extra.length) {
+            if (mesh && mesh.count > birds.length) mesh.count = birds.length;
+            perchState.slotIndex = -1;
+            return;
         }
+        const m = ensureMesh();
+        let idx = birds.length;
+        for (let i = 0; i < extra.length && idx < MESH_CAP; i++, idx++) {
+            const b = extra[i];
+            _e.set(b.pitch, b.yaw, b.roll, 'YXZ');
+            _q.setFromEuler(_e);
+            _s.setScalar(b.scale);
+            _m.compose(b.pos, _q, _s);
+            m.setMatrixAt(idx, _m);
+            m.instanceColor.setXYZ(idx, b.tint[0], b.tint[1], b.tint[2]);
+            birdAttr.setXY(idx, b.flap, b.fold);
+        }
+        m.count = Math.min(MESH_CAP, idx);
+        m.instanceMatrix.needsUpdate = true;
+        m.instanceColor.needsUpdate = true;
+        birdAttr.needsUpdate = true;
+        perchState.slotIndex = perchState.bird ? birds.length : -1;
     }
 
     // =========================================================
@@ -956,7 +1246,7 @@ if (aWing != 0.0) transformed = birdWing(transformed, aBird.x);`);
             while (birds.length < want) if (!spawnBird(near)) break;
         }
         updateDiveSchedule(dt);
-        if (!birds.length && !perchState.bird) { if (mesh) mesh.count = 0; return; }
+        if (!birds.length && !perchState.bird && !remotePerches.size) { if (mesh) mesh.count = 0; return; }
 
         const danger = threats();
         for (const b of birds) stepBird(b, dt, time, near, danger);
@@ -983,15 +1273,15 @@ if (aWing != 0.0) transformed = birdWing(transformed, aBird.x);`);
             birdAttr.setXY(n, b.flap, b.fold);
             n++;
         }
-        m.count = n + (perchState.bird ? 1 : 0);
+        m.count = Math.min(MESH_CAP, n + (perchState.bird ? 1 : 0) + remotePerches.size);
         m.instanceMatrix.needsUpdate = true;
         m.instanceColor.needsUpdate = true;
         birdAttr.needsUpdate = true;
     }
 
     window.PandoraBirds = {
-        group, update, syncPerch,
-        count: () => birds.length + (perchState.bird ? 1 : 0),
+        group, update, syncPerch, perchSnapshot,
+        count: () => birds.length + (perchState.bird ? 1 : 0) + remotePerches.size,
         bushCount: () => bushes.length,
         config: CFG,
         birds,

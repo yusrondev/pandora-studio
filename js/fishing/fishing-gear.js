@@ -392,7 +392,7 @@ void main(){ vec3 T = normalize(vT + vec3(1e-5)), L = normalize(uSunDir), V = no
     mesh(geo, matKey, shadow = true) {
         const m = new THREE.Mesh(geo, this.mat(matKey));
         m.castShadow = shadow;
-        m.receiveShadow = false;
+        m.receiveShadow = true;
         m.frustumCulled = false;
         m.raycast = () => {};
         return m;
@@ -816,8 +816,11 @@ void main(){ vec3 T = normalize(vT + vec3(1e-5)), L = normalize(uSunDir), V = no
         tailMesh.rotation.x = -Math.PI / 2;
         tailMesh.scale.set(1, 1, 0.15);
         tailMesh.position.z = -0.55;
+        tailMesh.castShadow = true;
+        tailMesh.receiveShadow = true;
         mesh.add(tailMesh);
         mesh.castShadow = true;
+        mesh.receiveShadow = true;
         return mesh;
     }
 };

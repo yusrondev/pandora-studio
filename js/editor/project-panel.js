@@ -4,8 +4,9 @@
    Setiap stage adalah satu file di maps/; urutannya ada di config/project.json
    ========================================================= */
 const ProjectPanel = {
-    project: { name: 'Pandora Game', startStageId: '', stageOrder: [], playableStages: [], allowedDomains: '', titleBackground: '', titleBackgroundDim: 45, titleBackgroundPos: 'center' },
+    project: { name: 'Pandora Game', startStageId: '', stageOrder: [], playableStages: [], allowedDomains: '', titleBackground: '', titleBackgroundDim: 45, titleBackgroundPos: 'center', titleTheme: 'classic', titleLogo: '', studioLogo: '' },
     stages: [],
+    loaded: false,
 
     async init() {
         this.listEl = document.getElementById('stage-list');
@@ -44,7 +45,10 @@ const ProjectPanel = {
         try {
             const res = await fetch('api/project.php', { cache: 'no-cache' });
             const json = await res.json();
-            if (json.success && json.project) Object.assign(this.project, json.project);
+            if (json.success) {
+                if (json.project) Object.assign(this.project, json.project);
+                this.loaded = true;
+            }
         } catch (err) {
             console.warn('[Project] api/project.php tidak terjangkau:', err);
         }
@@ -150,6 +154,7 @@ const ProjectPanel = {
     },
 
     async saveProject() {
+        if (!this.loaded) return;
         try {
             await fetch('api/project.php', {
                 method: 'POST',

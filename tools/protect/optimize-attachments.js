@@ -112,10 +112,26 @@ async function compressTextures(document, encodeToKTX2, stats) {
     } catch (err) {
         console.error('ktx2-encoder tidak tersedia (jalankan npm install di tools/protect): ' + err.message);
     }
-    const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({
+    // Draco decoder bawaan runtime/vendor/draco agar model .glb ber-Draco (mis. wood-cook.glb) bisa dibaca & dioptimalkan
+    let dracoDecoder = null;
+    const dracoPath = path.resolve(__dirname, '../../runtime/vendor/draco/draco_decoder.js');
+    if (fs.existsSync(dracoPath)) {
+        try {
+            const DracoDecoderModule = require(dracoPath);
+            dracoDecoder = await new Promise((resolve) => {
+                const mod = DracoDecoderModule({ onModuleLoaded: () => resolve(mod) });
+                if (mod && typeof mod.then === 'function') mod.then(resolve);
+            });
+        } catch (err) {
+            console.error('draco_decoder gagal dimuat: ' + err.message);
+        }
+    }
+    const deps = {
         'meshopt.decoder': MeshoptDecoder,
         'meshopt.encoder': MeshoptEncoder
-    });
+    };
+    if (dracoDecoder) deps['draco3d.decoder'] = dracoDecoder;
+    const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies(deps);
 
     const result = { optimized: 0, before: 0, after: 0, textures: 0, vramBeforeMB: 0, vramAfterMB: 0, failed: [] };
     const stats = { vramBefore: 0, vramAfter: 0, textureFailed: [] };
@@ -133,9 +149,11 @@ async function compressTextures(document, encodeToKTX2, stats) {
             await document.transform(...steps);
             const converted = await compressTextures(document, encodeToKTX2, stats);
             await document.transform(prune());
-            // Kompresi meshopt dilepas: GLTFLoader tidak perlu dekoder, gzip saat Generate sudah memperkecil file
-            const compression = document.getRoot().listExtensionsUsed().find(ext => ext.extensionName === 'EXT_meshopt_compression');
-            if (compression) compression.dispose();
+            // Kompresi meshopt & draco dilepas: GLTFLoader tidak perlu dekoder ulang, gzip saat Generate sudah memperkecil file
+            for (const extName of ['EXT_meshopt_compression', 'KHR_draco_mesh_compression']) {
+                const compression = document.getRoot().listExtensionsUsed().find(ext => ext.extensionName === extName);
+                if (compression) compression.dispose();
+            }
             const output = await io.writeBinary(document);
             // Tekstur KTX2 selalu dipakai walau file sedikit lebih besar: yang dihemat adalah memori GPU
             if (converted || output.length < original) {

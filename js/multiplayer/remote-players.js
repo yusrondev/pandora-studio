@@ -29,12 +29,23 @@
         return a + d * t;
     }
 
-    // Aksi tambahan yang dibuat modul lain hanya saat dipakai (dodge, backflip, ultimate)
+    // Aksi tambahan yang dibuat modul lain hanya saat dipakai (dodge, backflip, ultimate, duduk)
     function lazyClip(key) {
         if (key === 'dodge' && window.PandoraDodge) return PandoraDodge.clip;
         if (key === 'backflip' && window.PandoraBackflip) return PandoraBackflip.clip;
         if (key === 'rageIntro' && window.PandoraUltimate) return PandoraUltimate.rageClip;
         if (key === 'jutsuPose' && window.PandoraUltimate) return PandoraUltimate.jutsuClip;
+        if (key === 'stand_to_sitting') {
+            const w = window.wolfCharacter;
+            if (w && w.actions && w.actions.stand_to_sitting && w.actions.stand_to_sitting.getClip) {
+                return w.actions.stand_to_sitting.getClip();
+            }
+            if (window.PandoraHeroRegistry && PandoraHeroRegistry.heroes) {
+                for (const h of Object.values(PandoraHeroRegistry.heroes)) {
+                    if (h && h.clips && h.clips.stand_to_sitting) return h.clips.stand_to_sitting;
+                }
+            }
+        }
         return null;
     }
 
@@ -228,6 +239,7 @@
         // Dipanggil setelah mixer pemain itu diperbarui
         update(dt, inst, visible) {
             const d = this.data;
+            if (inst) inst._remoteFishing = !!(d && visible);   // duduk di batu (rock-seat.js): lengan milik joran
             if (!d || !visible || !fishingAvailable() || !inst || !inst.isLoaded) { this.hide(); return; }
             if (!this.rig) this.rig = makeRig();
             const rig = this.rig;
@@ -460,6 +472,9 @@
             this.stage = null;
             this.instance = null;
             this.fishing = new RemoteFishing();
+            this.hasPebble = false;
+            this.pebbleMesh = null;
+            this.birdPerch = null;
             this.tag = createNameTag();
             this.tagPos = null;
             this.buildModel();
@@ -508,6 +523,9 @@
             if (msg.a !== undefined || msg.p !== undefined) {
                 this.fishing.push(msg.fi);
                 this.showFish = Array.isArray(msg.sf) ? msg.sf : null; // ikan yang dipamerkan di pinggang
+                this.hasPebble = !!msg.pb;
+                this.birdPerch = (msg.bp && typeof msg.bp === 'object') ? msg.bp : null;
+                this.seat = (msg.ss && typeof msg.ss === 'object') ? msg.ss : null;
             }
         }
 
@@ -564,21 +582,39 @@
             if (this.animFresh) {
                 Object.keys(this.anim).forEach(key => this.ensureLazyAction(key));
             }
+            // Pastikan klip duduk tersedia & aktif bila pengirim sedang duduk (ss.s === 1)
+            const seatForced = !!(this.seat && this.seat.s === 1 && !this.anim.stand_to_sitting);
+            if (seatForced || this.anim.stand_to_sitting) this.ensureLazyAction('stand_to_sitting');
+            if (window.PandoraRockSeat) PandoraRockSeat.preAnim(inst);
             const blend = Math.min(1, dt * WEIGHT_RATE);
             uniqueActions(inst).forEach(([key, action]) => {
-                const entry = this.anim[key] || (key === 'treadingWater' ? this.anim.treading_water : null) || (key === 'treading_water' ? this.anim.treadingWater : null);
+                let entry = this.anim[key] || (key === 'treadingWater' ? this.anim.treading_water : null) || (key === 'treading_water' ? this.anim.treadingWater : null);
+                if (seatForced) {
+                    if (key === 'stand_to_sitting') {
+                        const dur = (action.getClip && action.getClip().duration) || 2.23;
+                        entry = ['stand_to_sitting', 1, dur, 0];
+                    } else {
+                        entry = null;
+                    }
+                }
                 const target = entry ? entry[1] : 0;
                 const current = action.getEffectiveWeight();
                 const next = Math.abs(target - current) < 0.01 ? target : current + (target - current) * blend;
+                if (target > 0.01 && typeof action.isScheduled === 'function' && !action.isScheduled()) action.play();
                 action.enabled = true;
                 action.setEffectiveWeight(next);
                 if (!entry) return;
-                action.timeScale = typeof entry[3] === 'number' ? entry[3] : 1;
-                if (this.animFresh) {
+                const remoteScale = typeof entry[3] === 'number' ? entry[3] : 1;
+                const isPaused = Math.abs(remoteScale) < 1e-4;
+                action.timeScale = isPaused ? 0 : remoteScale;
+                action.paused = isPaused;
+                const remoteTime = entry[2];
+                if (isPaused) {
+                    if (Number.isFinite(remoteTime) && Math.abs(action.time - remoteTime) > 0.02) action.time = remoteTime;
+                } else if (this.animFresh) {
                     const duration = action.getClip().duration || 0;
-                    const remoteTime = entry[2];
                     if (action.paused && remoteTime < duration - 0.02) action.paused = false;
-                    if (!action.isRunning() && !action.paused) action.play();
+                    if (!action.isRunning()) action.play();
                     if (Math.abs(action.time - remoteTime) > TIME_SNAP_THRESHOLD) action.time = remoteTime;
                 }
             });
@@ -595,16 +631,66 @@
             const visible = !!pose && sameStage && inst.isLoaded;
             inst.root.visible = visible;
             this.tagPos = null;
-            if (!visible) { setTagShown(this.tag, false); this.fishing.hide(); return; }
+            if (!visible) {
+                setTagShown(this.tag, false);
+                this.fishing.hide();
+                if (this.pebbleMesh) this.pebbleMesh.visible = false;
+                return;
+            }
             inst.root.position.set(pose.x, pose.y, pose.z);
             inst.root.rotation.y = pose.r;
             this.applyAnimation(dt);
+            if (window.PandoraRockSeat) PandoraRockSeat.afterAnim(inst);
             this.fishing.update(dt, inst, visible && !this.dead);
+            // Kerikil di tangan kanan pemain lain saat sedang membawa / membidik batu
+            const showPebble = visible && !this.dead && this.hasPebble && !this.fishing.data;
+            if (showPebble) {
+                if (!this.pebbleMesh && typeof THREE !== 'undefined') {
+                    const geo = new THREE.IcosahedronGeometry(0.044, 1);
+                    geo.scale(1.15, 0.72, 0.92);
+                    const mat = new THREE.MeshLambertMaterial({ color: 0x867e72 });
+                    const m = new THREE.Mesh(geo, mat);
+                    m.name = 'RemoteHeldPebble';
+                    m.castShadow = true;
+                    m.raycast = () => {};
+                    scene.add(m);
+                    this.pebbleMesh = m;
+                }
+                if (this.pebbleMesh) {
+                    const H = window.PandoraHitboxSystem;
+                    const rHand = H && H.resolveBone ? H.resolveBone(inst, 'RightHand') : null;
+                    if (rHand) {
+                        inst.root.updateMatrixWorld(true);
+                        rHand.getWorldPosition(_rv1);
+                        this.pebbleMesh.position.copy(_rv1);
+                        this.pebbleMesh.visible = true;
+                    } else {
+                        this.pebbleMesh.visible = false;
+                    }
+                }
+            } else if (this.pebbleMesh) {
+                this.pebbleMesh.visible = false;
+            }
             if (window.PandoraFishShow) PandoraFishShow.sync(inst, this.dead ? null : this.showFish);
             const info = window.PandoraNet ? PandoraNet.player(this.id) : null;
             const isHost = !!(PandoraNet.room && PandoraNet.room.hostId === this.id);
             drawNameTag(this.tag, (info && info.name) || this.name || 'Pemain', this.hp, isHost, this.dead, stale);
-            this.tagPos = [pose.x, pose.y + TAG_HEIGHT, pose.z];
+            // Posisi papan nama mengikuti tulang kepala asli agar tetap dekat di atas topi baik saat berdiri maupun duduk
+            if (this._headBoneOwner !== inst.modelMesh) {
+                this._headBoneOwner = inst.modelMesh;
+                const H = window.PandoraHitboxSystem;
+                this._headBone = (H && H.resolveBone) ? (H.resolveBone(inst, 'Head') || null) : null;
+                if (!this._headBone && inst.root) {
+                    inst.root.traverse(o => { if (!this._headBone && o.isBone && /Head$/i.test(o.name)) this._headBone = o; });
+                }
+            }
+            if (this._headBone) {
+                inst.root.updateMatrixWorld(true);
+                this._headBone.getWorldPosition(_rv1);
+                this.tagPos = [_rv1.x, _rv1.y + 0.44, _rv1.z];
+            } else {
+                this.tagPos = [pose.x, pose.y + TAG_HEIGHT, pose.z];
+            }
         }
 
         // Setelah kamera final untuk frame ini (dipanggil dari render loop), supaya nama tidak bergetar
@@ -615,6 +701,12 @@
 
         dispose() {
             this.fishing.dispose();
+            if (this.pebbleMesh) {
+                scene.remove(this.pebbleMesh);
+                if (this.pebbleMesh.geometry) this.pebbleMesh.geometry.dispose();
+                if (this.pebbleMesh.material) this.pebbleMesh.material.dispose();
+                this.pebbleMesh = null;
+            }
             if (window.PandoraFishShow && this.instance) PandoraFishShow.drop(this.instance);
             if (this.instance && this.instance.root) scene.remove(this.instance.root);
             if (this.instance && this.instance.mixer) this.instance.mixer.stopAllAction();
@@ -957,7 +1049,7 @@
             else if (msg.ev === 'bdive' && window.PandoraBirds && PandoraBirds.onNetDive) PandoraBirds.onNetDive(msg); // burung menukik ke sungai (dari host)
             else if (msg.ev === 'pthrow' && window.PandoraPebbleThrow && PandoraPebbleThrow.onNetThrow) PandoraPebbleThrow.onNetThrow(msg);
             else if (msg.ev === 'fnote' && window.PandoraFishing && PandoraFishing.onNetCatch) PandoraFishing.onNetCatch(msg);
-            else if ((msg.ev === 'fcook' || msg.ev === 'fcrm' || msg.ev === 'fcreq' || msg.ev === 'fcsync') && window.PandoraFishCook && PandoraFishCook.onNetEvent) PandoraFishCook.onNetEvent(msg);
+            else if ((msg.ev === 'fcook' || msg.ev === 'fcrm' || msg.ev === 'fceat' || msg.ev === 'fceatreq' || msg.ev === 'fceatno' || msg.ev === 'fceatx' || msg.ev === 'fcck' || msg.ev === 'fcreq' || msg.ev === 'fcsync') && window.PandoraFishCook && PandoraFishCook.onNetEvent) PandoraFishCook.onNetEvent(msg);
         },
 
         remove(id) {
@@ -980,12 +1072,17 @@
                 if (!action.enabled) return;
                 const w = action.getEffectiveWeight();
                 if (w < 0.02) return;
+                // Saat klip ditahan (paused, mis. membidik kerikil / duduk), kirim timeScale 0 agar layar lain ikut diam di frame itu
+                const scale = action.paused ? 0 : action.timeScale;
                 const entry = [key, r2(w), r3(action.time)];
-                if (Math.abs(action.timeScale - 1) > 0.01) entry.push(r2(action.timeScale));
+                if (Math.abs(scale - 1) > 0.01) entry.push(r2(scale));
                 anim.push(entry);
             });
             const hp = (typeof PlayerHealthState !== 'undefined' && PlayerHealthState.max > 0)
                 ? PlayerHealthState.current / PlayerHealthState.max : 1;
+            const hasPebble = !!(window.PandoraPebbleThrow && (PandoraPebbleThrow.hasPebble || PandoraPebbleThrow.state === 'aim'));
+            const birdPerch = (window.PandoraBirds && PandoraBirds.perchSnapshot) ? (PandoraBirds.perchSnapshot() || undefined) : undefined;
+            const seatSnap = (window.PandoraRockSeat && PandoraRockSeat.netSnapshot) ? (PandoraRockSeat.netSnapshot() || undefined) : undefined;
             net.sendState({
                 p: [r3(pos.x), r3(pos.y), r3(pos.z)],
                 r: r3(ch.root.rotation.y),
@@ -996,7 +1093,10 @@
                 st: window.currentStageId || null,
                 fi: (window.PandoraFishing && PandoraFishing.netSnapshot) ? (PandoraFishing.netSnapshot() || undefined) : undefined,
                 wf: PandoraFishNet.ownedSnapshot(),
-                sf: (window.PandoraFishing && PandoraFishing.showSnapshot) ? PandoraFishing.showSnapshot() : undefined
+                sf: (window.PandoraFishing && PandoraFishing.showSnapshot) ? PandoraFishing.showSnapshot() : undefined,
+                pb: hasPebble ? 1 : undefined,
+                bp: birdPerch,
+                ss: seatSnap
             });
         },
 

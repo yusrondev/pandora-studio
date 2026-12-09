@@ -3196,7 +3196,8 @@ vec3 tpDec(vec4 c){ return uSceneSRGB > .5 ? sRGBToLinear(c).rgb : c.rgb; }`)
    float th = max(0., zS - zW)*rl; vec3 Tr = exp(-th*vec3(.6,.16,.22));
    vec3 scn = tpDec(texture2D(uSceneC, ruv2)), scn0 = tpDec(texture2D(uSceneC, suv));
    vec3 tD = reflectedLight.directDiffuse + reflectedLight.indirectDiffuse;
-   float frS = (.02 + .98*pow(1.-clamp(dot(normal, wV),0.,1.), 5.)) * mix(.35, 1., wEdge) * (1.-foam);
+   // Fresnel dibatasi: pada sudut sangat rendah air tetap memperlihatkan warna badannya (tidak jadi cermin putih polos)
+   float frS = min(.02 + .98*pow(1.-clamp(dot(normal, wV),0.,1.), 5.), .66) * mix(.35, 1., wEdge) * (1.-foam);
    vec3 hdr = mix(tD*(1.-Tr), tD, foam)*(1.-frS) + reflectedLight.directSpecular*(1.-foam) + totalEmissiveRadiance;
    if(uReflOn < .5) hdr += reflectedLight.indirectSpecular*tint + uSkyCol*tint*frS;
    #ifdef TONE_MAPPING
@@ -3209,7 +3210,9 @@ vec3 tpDec(vec4 c){ return uSceneSRGB > .5 ? sRGBToLinear(c).rgb : c.rgb; }`)
     vec3 rDir = reflect(-viewW, nRefl);
     rDir.y = max(rDir.y, 0.02);
     vec3 rc = tpDec(textureCube(uReflCube, rDir));
-    wo += rc * frS * 1.05; }
+    // langit pantulan yang sangat terang dikompres & sedikit diwarnai air agar tidak menjadi bidang putih terang
+    rc = rc / (1. + max(max(rc.r, rc.g), rc.b) * .45) * vec3(.86, .95, .97);
+    wo += rc * frS * 1.1; }
    gl_FragColor = vec4(mix(scn0, min(wo, vec3(1.)), wShore), 1.); }`)
             .replace('#include <tonemapping_fragment>', '')
             .replace('#include <premultiplied_alpha_fragment>', '');
@@ -3647,7 +3650,15 @@ void main(){ vec2 p = gl_PointCoord - .5; p.y = -p.y; float o = abs(vO); if(o <=
         dropGeo.attributes.position.needsUpdate = true; dropGeo.attributes.aS.needsUpdate = true; dropGeo.attributes.aO.needsUpdate = true; dropGeo.attributes.aV.needsUpdate = true;
     }
     TP.waterNoise = (x, z, p) => { NOISE.push({ x, z, p: p || 1 }); };
-    TP.waterLevelAt = (x, z) => wlAt(x, z); TP.fish = FISH; TP.wake = WAKE_U;
+    TP.waterLevelAt = (x, z) => wlAt(x, z);
+    // Tanah kering di (x, z) dan sekelilingnya (radius r): tidak ada air menggenang di atas tanah
+    TP.dryAt = (x, z, r) => {
+        if (wAt(x, z) > 0.01) return false;
+        if (r > 0) for (let a = 0; a < 4; a++) if (wAt(x + Math.cos(a * 1.571) * r, z + Math.sin(a * 1.571) * r) > 0.01) return false;
+        return true;
+    };
+    // Tinggi permukaan yang bisa dilayang serangga: tanah, atau permukaan air bila tanah di bawah air
+    TP.surfaceAt = (x, z) => { const g = heightAt(x, z), w = wlAt(x, z); return w === w && w > g ? w : g; }; TP.fish = FISH; TP.wake = WAKE_U;
     // Dipakai engine memancing (js/fishing): kedalaman air, jenis & bentuk ikan, serta efek air yang sama dengan pemain
     TP.waterDepthAt = (x, z) => wAt(x, z); TP.fishSpecies = FISH_SP; TP.fishRarity = n => FISH_RARITY[n] || 'Umum'; TP.fishCfg = n => fishCfgOf(n); TP.fishGeometry = k => fishMeshes[k] && fishMeshes[k].geometry; TP.fishMaterial = fishMat;
     TP.waterRing = (x, z, amp, delay) => wakeRing(x, z, amp, delay); TP.waterSpray = (x, y, z, n, pw, fx, fz) => spray(x, y, z, n, pw, fx, fz);
@@ -4680,6 +4691,65 @@ float wetK(){ float sub = smoothstep(uWetW + .05, uWetW - .01, vWetY); // terend
         }
         it._rk = key; it._rc = rc; return rc;
     }
+    // ---------- Batu untuk diduduki (js/character/rock-seat.js) ----------
+    // Batu biasa, batu berlumut, pecahan batu di sekitar (cx, cz). Tebing tidak termasuk.
+    const SEAT_IDS = { rock: 1, mossrock: 1, rubble: 1 };
+    TP.seatRocks = function (cx, cz, R) {
+        const out = [];
+        if (!TP.ready) return out;
+        const gUser = heightAt(cx, cz);
+        PLANTS.forEach((P, k) => {
+            if (!SEAT_IDS[P.id] || !FL[k].length) return;
+            for (const it of FL[k]) {
+                if (Math.abs(it.x - cx) > R + 8 || Math.abs(it.z - cz) > R + 8) continue;
+                const L = rockLocal(k, (it.v || 0) % P.variants), rb = L.rmax * it.s * Math.max(1, it.sy);
+                const d = Math.hypot(it.x - cx, it.z - cz);
+                if (d > R + rb) continue;
+                const g0 = heightAt(it.x, it.z);
+                const rc = rockShape({ it, k });
+                if (rc) {
+                    out.push({ k, it, x: it.x, z: it.z, g0, top: rc.top, rM: rc.rM, pts: rc.pts, d });
+                } else if (rb >= 0.28) {
+                    // Batu sedang / di lereng yang puncaknya < ROCK_STEP (0.3 m) di pusatnya tetapi cukup tinggi diduduki di sisi pemain
+                    const key = it.x + ',' + it.z + ',' + it.r + ',' + it.s + ',' + it.sy + ',' + it.tx + ',' + it.tz + ',' + (it.v | 0) + ',' + g0.toFixed(3);
+                    let sm = it._seatM;
+                    if (!sm || it._seatK !== key) {
+                        const pa = L.pa;
+                        _rp.set(it.x, g0 - (P.cliff ? 0.3 * it.s : 0.02), it.z); _re.set(it.tx * P.tilt, it.r, it.tz * P.tilt); _rq.setFromEuler(_re); _rs.set(it.s, it.s * it.sy, it.s);
+                        _rm.compose(_rp, _rq, _rs);
+                        let top = -1e9, rM = 0;
+                        for (let i = 0; i < pa.count; i++) {
+                            _rv.fromBufferAttribute(pa, i).applyMatrix4(_rm);
+                            if (_rv.y > top) top = _rv.y;
+                            const rd = Math.hypot(_rv.x - it.x, _rv.z - it.z);
+                            if (rd > rM) rM = rd;
+                        }
+                        sm = { top, rM };
+                        it._seatK = key; it._seatM = sm;
+                    }
+                    if (sm.top - Math.min(g0, gUser) >= 0.2) {
+                        out.push({ k, it, x: it.x, z: it.z, g0, top: sm.top, rM: sm.rM, pts: null, d });
+                    }
+                }
+            }
+        });
+        return out;
+    };
+    // Tinggi permukaan batu tepat di (x, z): raycast ke mesh batu itu sendiri (NaN bila di luar batu)
+    const _seatRay = new THREE.Raycaster(), _seatMesh = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial());
+    const _seatO = new THREE.Vector3(), _seatDown = new THREE.Vector3(0, -1, 0);
+    _seatMesh.matrixAutoUpdate = false;
+    TP.rockSurfaceY = function (r, x, z) {
+        const P = PLANTS[r.k], it = r.it, g0 = heightAt(it.x, it.z), ms = plantMeshes(r.k);
+        if (!ms || !ms.length) return NaN;
+        _rp.set(it.x, g0 - (P.cliff ? 0.3 * it.s : 0.02), it.z); _re.set(it.tx * P.tilt, it.r, it.tz * P.tilt); _rq.setFromEuler(_re); _rs.set(it.s, it.s * it.sy, it.s);
+        _seatMesh.geometry = ms[((it.v || 0) % P.variants) % ms.length].geometry;
+        _seatMesh.matrixWorld.compose(_rp, _rq, _rs);
+        _seatO.set(x, r.top + 1, z);
+        _seatRay.set(_seatO, _seatDown); _seatRay.far = Math.max(4, r.top - g0 + 3);
+        const hit = _seatRay.intersectObject(_seatMesh, false);
+        return hit.length ? hit[0].point.y : NaN;
+    };
     // dorong lingkaran keluar dari poligon batu; mengembalikan posisi baru di _rockOut atau false
     const _rockOut = { x: 0, z: 0 };
     function rockPush(rc, cx, cz, px, pz, rad) {
@@ -4963,14 +5033,14 @@ float wetK(){ float sub = smoothstep(uWetW + .05, uWetW - .01, vWetY); // terend
         }
         // kupu-kupu di sekitar bunga / daun lebar
         {
-            const C = CRIT[1], L = C.list, fl = []; if (on && sunUp > 0.01) for (const k of [4, 10]) for (const it of FL[k]) if (Math.hypot(it.x - tx, it.z - tz) < 22) fl.push(it);
+            const C = CRIT[1], L = C.list, fl = []; if (on && sunUp > 0.01) for (const k of [4, 10]) for (const it of FL[k]) if (Math.hypot(it.x - tx, it.z - tz) < 22 && TP.dryAt(it.x, it.z, 0)) fl.push(it);
             if (!fl.length) { C.m.count = 0; L.length = 0; } else {
                 while (L.length < C.n) { const f = fl[Math.floor(Math.random() * fl.length)]; L.push({ x: f.x, z: f.z, y: heightAt(f.x, f.z) + 0.6, f, h: 0, ph: Math.random() * 9, c: BFLY[Math.floor(Math.random() * BFLY.length)], t: 0 }); }
                 L.forEach((b, i) => {
                     b.t -= dt; if (b.t < 0 || !b.f) { b.f = fl[Math.floor(Math.random() * fl.length)]; b.t = 3 + Math.random() * 6; }
                     const gx = b.f.x - b.x, gz = b.f.z - b.z, gd = Math.hypot(gx, gz) + 1e-3, wob = Math.sin(t * 2.3 + b.ph) * 1.2, sp = gd > 0.6 ? 1 : 0.25;
                     const hx = gx / gd + Math.cos(t * 1.7 + b.ph) * wob * 0.6, hz = gz / gd + Math.sin(t * 1.9 + b.ph) * wob * 0.6; b.h = Math.atan2(hz, hx);
-                    b.x += Math.cos(b.h) * sp * dt; b.z += Math.sin(b.h) * sp * dt; const gy = heightAt(b.x, b.z) + (gd > 0.6 ? 0.7 : 0.35) + Math.sin(t * 3.1 + b.ph) * 0.15; b.y += (gy - b.y) * Math.min(1, dt * 2);
+                    b.x += Math.cos(b.h) * sp * dt; b.z += Math.sin(b.h) * sp * dt; const gy = TP.surfaceAt(b.x, b.z) + (gd > 0.6 ? 0.7 : 0.35) + Math.sin(t * 3.1 + b.ph) * 0.15; b.y += (gy - b.y) * Math.min(1, dt * 2);
                     _q.setFromEuler(_e.set(0, Math.PI / 2 - b.h, Math.sin(t * 2 + b.ph) * 0.2)); _s.setScalar(1.3); _p.set(b.x, b.y, b.z); C.m.setMatrixAt(i, _m.compose(_p, _q, _s)); C.fp.setXYZ(i, b.ph, 14 + (i % 3) * 2, 1.05);
                     const lc = lin(b.c); C.m.setColorAt(i, _c.setRGB(lc[0], lc[1], lc[2]));
                 });
@@ -4979,7 +5049,7 @@ float wetK(){ float sub = smoothstep(uWetW + .05, uWetW - .01, vWetY); // terend
         }
         // lebah & lalat bunga: melayang di depan bunga, lalu melesat ke bunga berikutnya
         {
-            const C = CRIT[3], L = C.list, fl = []; if (on && sunUp > 0.01 && C.n) for (const k of [4, 11, 10]) for (const it of FL[k]) if (Math.hypot(it.x - tx, it.z - tz) < 16) fl.push(it);
+            const C = CRIT[3], L = C.list, fl = []; if (on && sunUp > 0.01 && C.n) for (const k of [4, 11, 10]) for (const it of FL[k]) if (Math.hypot(it.x - tx, it.z - tz) < 16 && TP.dryAt(it.x, it.z, 0)) fl.push(it);
             if (!fl.length) { C.m.count = 0; L.length = 0; } else {
                 const pick = b => { let f = fl[Math.floor(Math.random() * fl.length)]; for (let q = 0; q < 4 && b; q++) { const g = fl[Math.floor(Math.random() * fl.length)]; if (Math.hypot(g.x - b.x, g.z - b.z) < Math.hypot(f.x - b.x, f.z - b.z)) f = g; } return f; };
                 while (L.length < C.n) { const f = pick(null); L.push({ x: f.x, z: f.z, y: heightAt(f.x, f.z) + 0.4, f, ox: 0, oz: 0, h: Math.random() * 6, ph: Math.random() * 9, t: Math.random() * 2, hov: 0, hf: Math.random() < 0.35 }); }
@@ -5257,6 +5327,7 @@ float wetK(){ float sub = smoothstep(uWetW + .05, uWetW - .01, vWetY); // terend
             const L = FL[k], step = Math.max(1, Math.floor(L.length / 600)); // peta besar: cukup sampel merata
             for (let i = (Math.random() * step) | 0; i < L.length && out.length < max * 4; i += step) {
                 const it = L[i]; if (Math.hypot(it.x - cx, it.z - cz) > R) continue;
+                if (!TP.dryAt(it.x, it.z, 0.5 * it.s)) continue;   // semak terendam / di tepi genangan: burung tidak turun ke air
                 out.push({ x: it.x, z: it.z, y: heightAt(it.x, it.z), h: hh * it.s * it.sy, r: 0.5 * it.s, kind: P.id });
             }
         });

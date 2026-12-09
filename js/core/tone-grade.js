@@ -176,13 +176,14 @@ const PandoraTone = {
             depthTest: false,
             depthWrite: false,
             toneMapped: false,
-            uniforms: Object.assign({ tColor: { value: null } }, this.uniforms),
+            uniforms: Object.assign({ tColor: { value: null } }, this.uniforms, window.PandoraMotionBlur ? PandoraMotionBlur.uniforms : {}),
             vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
             fragmentShader: `
                 uniform sampler2D tColor;
                 varying vec2 vUv;
+                ${typeof MOTION_BLUR_GLSL !== 'undefined' ? MOTION_BLUR_GLSL : 'vec4 sampleMotionBlur(sampler2D t, vec2 uv) { return texture2D(t, uv); }'}
                 ${TONE_GRADE_GLSL}
-                void main() { vec4 t = texture2D(tColor, vUv); gl_FragColor = vec4(toneGrade(t.rgb, vUv, t.a), 1.0); }
+                void main() { vec4 t = sampleMotionBlur(tColor, vUv); gl_FragColor = vec4(toneGrade(t.rgb, vUv, t.a), 1.0); }
             `
         });
         const quadScene = new THREE.Scene();
@@ -196,9 +197,12 @@ const PandoraTone = {
     // Render scene ke target lalu grading ke layar (jalur tanpa efek layar PC)
     render() {
         const size = renderer.getDrawingBufferSize(new THREE.Vector2());
-        this.ensureTarget(Math.max(1, size.x), Math.max(1, size.y));
+        const width = Math.max(1, size.x);
+        const height = Math.max(1, size.y);
+        this.ensureTarget(width, height);
         const quad = this.getQuad();
         renderSceneTo(this.target);
+        if (window.PandoraMotionBlur) PandoraMotionBlur.renderMask(width, height);
         renderer.setRenderTarget(null);
         quad.material.uniforms.tColor.value = this.target.texture;
         renderer.render(quad.scene, quad.camera);

@@ -580,13 +580,11 @@ const PandoraCharPreview = {
                 const mesh = F.buildCatchMesh(k >= 0 ? k : null, spec[0]);
                 mesh.frustumCulled = false;
                 g.add(mesh);
-                const geo = new THREE.BufferGeometry();
-                geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(6), 3));
-                const line = new THREE.Line(geo, new THREE.LineBasicMaterial({ color: 0x3a2a18 }));
-                line.frustumCulled = false;
+                // tali rami pilin yang sama dengan ikan pamer di dunia (lilit sabuk, mulut -> insang, simpul)
+                const line = window.PandoraFishShow && PandoraFishShow.makeCordMesh ? PandoraFishShow.makeCordMesh() : new THREE.Mesh(new THREE.BufferGeometry());
                 g.add(line);
                 const cm = Math.max(5, Math.min(200, +spec[1] || 30));
-                this.showFish = { mesh, line, L: THREE.MathUtils.clamp(cm / 100, 0.12, 0.85), ph: 0, twitch: 0, nextTwitch: 3 + Math.random() * 4 };
+                this.showFish = { mesh, line, sp: spec[0], L: THREE.MathUtils.clamp(cm / 100, 0.12, 0.85), ph: 0, twitch: 0, nextTwitch: 3 + Math.random() * 4 };
             }
         }
         const sf = this.showFish;
@@ -659,11 +657,10 @@ const PandoraCharPreview = {
             ph.array[3] = sf.twitch > 0 ? Math.sin(sf.ph * 0.5) * 0.22 : 0;
             ph.needsUpdate = true;
         }
-        const pos = sf.line.geometry.attributes.position;
-        const M = C.clone().addScaledVector(upV, sf.L * 0.48);
-        pos.setXYZ(0, A.x, A.y, A.z);
-        pos.setXYZ(1, M.x, M.y, M.z);
-        pos.needsUpdate = true;
+        // tali tegang searah sumbu kepala ikan: geometri tetap di ruang lokal ikan, cukup ikut posisi & arah ikan
+        if (window.PandoraFishShow && PandoraFishShow.fitCord) PandoraFishShow.fitCord(sf.line, sf, sf.L, R, sf.mesh.geometry, sf.sp);
+        sf.line.position.copy(C);
+        sf.line.quaternion.copy(sf.mesh.quaternion);
     },
 
     nudgeYaw(rad) { this.yawVel = 0; this.targetYaw = rad; },
@@ -792,7 +789,13 @@ const PandoraCharPreview = {
                 PandoraFishBag.el.style.setProperty('--stage-cy', ((cy / cH) * 100).toFixed(1) + '%');
             }
             const fov = 30, tanHalf = Math.tan(THREE.MathUtils.degToRad(fov * 0.5));
-            const fitH = charH * (wantRod ? 1.24 : 1.18), fitW = charH * (wantRod ? 0.78 : 0.58);
+            // Desktop: panggung gear sempit & tinggi, jadi tanpa joran bingkai lebar 0.58 membuat kamera terlalu dekat
+            // (karakter tampak sangat besar). Di desktop selalu pakai bingkai "memegang joran" agar ukurannya konsisten.
+            // Layar sentuh / sempit (mobile) tetap memakai perhitungan lama.
+            if (this._coarseMQ === undefined) this._coarseMQ = window.matchMedia ? window.matchMedia('(pointer: coarse)') : null;
+            const desktopFit = !(this._coarseMQ && this._coarseMQ.matches) && cW >= 900;
+            const rodFrame = wantRod || desktopFit;
+            const fitH = charH * (rodFrame ? 1.24 : 1.18), fitW = charH * (rodFrame ? 0.78 : 0.58);
             const baseDist = THREE.MathUtils.clamp(Math.max(
                 fitH / (2 * tanHalf * Math.max(0.24, sH / cH)),
                 fitW / (2 * tanHalf * Math.max(0.18, sW / cH))), 2.1, 13.0);
@@ -1011,6 +1014,7 @@ const PandoraFishBag = {
                             </div>
                             <div class="inv-ddesc"></div>
                             <div class="inv-drows"></div>
+                            <div class="inv-dalert" hidden></div>
                             <div class="inv-dacts"></div>
                         </aside>
                     </div>
@@ -1035,7 +1039,7 @@ const PandoraFishBag = {
             showTag: q('.inv-show-tag'), showSlot: q('.inv-show-slot'), showList: q('.inv-show-list'),
             toolbar: q('.inv-toolbar'), grid: q('.inv-grid'), empty: q('.inv-empty'),
             detail: q('.inv-detail'), dImg: q('.inv-dimg'), dRod: q('.inv-drod'), dRar: q('.inv-drar'),
-            dName: q('.inv-dname'), dDesc: q('.inv-ddesc'), dRows: q('.inv-drows'), dActs: q('.inv-dacts'),
+            dName: q('.inv-dname'), dDesc: q('.inv-ddesc'), dRows: q('.inv-drows'), dAlert: q('.inv-dalert'), dActs: q('.inv-dacts'),
             foot: q('.inv-foot')
         };
         // animasi "+koin" hanya sekali: kelas dilepas setelah selesai (tidak terulang saat panel dibuka lagi)
@@ -1668,6 +1672,7 @@ const PandoraFishBag = {
         this.slotEls.forEach((s, i) => s.classList.toggle('sel', i === this.sel));
         const e = this.list && this.list[this.sel];
         ui.detail.classList.toggle('none', !e);
+        if (ui.dAlert) { ui.dAlert.hidden = true; ui.dAlert.innerHTML = ''; }
         if (!e) { ui.dActs.innerHTML = ''; return; }
         if (e.kind === 'rod') { this.renderRodDetail(e); return; }
         if (e.kind === 'bait') { this.renderBaitDetail(e); return; }
@@ -1686,10 +1691,15 @@ const PandoraFishBag = {
             const F = window.PandoraFishing;
             const price = F ? F.fishPrice(e.it) : 0;
             const shown = this.creel.show === e.it.id;
+            const cookChk = (window.PandoraFishCook && PandoraFishCook.canSpawnHere) ? PandoraFishCook.canSpawnHere() : { ok: true };
+            if (!cookChk.ok && ui.dAlert) {
+                ui.dAlert.hidden = false;
+                ui.dAlert.innerHTML = `<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2.2 18.2 16.8H1.8Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M10 7.6v4.4M10 14.2v.6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><span>Tidak bisa memasak di dekat air · Pindah ke tanah kering</span>`;
+            }
             rows = [['Panjang', e.it.cm + ' cm'], ['Berat', fishBagKg(e.it.kg) + (rec ? ' <s>Rekor</s>' : '')], ['Harga Jual', fishCoinTxt(price)], ['Ditangkap', fishBagAgo(e.it.t)]];
             const acts = [
                 { act: 'sell', key: 'J', label: this.armed === 'sell' ? 'Yakin jual?' : 'Jual · ' + fishCoinTxt(price), cls: 'gold span2' + (this.armed === 'sell' ? ' armed' : '') },
-                { act: 'cook', key: 'M', label: 'Masak', cls: 'primary' },
+                { act: 'cook', key: 'M', label: 'Masak', cls: 'primary' + (!cookChk.ok ? ' cook-blocked' : '') },
                 { act: 'release', key: 'X', label: this.armed === 'release' ? 'Yakin buang?' : 'Buang', cls: this.armed === 'release' ? 'armed' : '' }
             ];
             if (shown) acts.push({ act: 'preview-fish', label: 'Lihat di Karakter', cls: 'span2 subtle' });
@@ -1874,12 +1884,10 @@ const PandoraFishBag = {
         if (act === 'cook') {
             const chk = window.PandoraFishCook && PandoraFishCook.canSpawnHere ? PandoraFishCook.canSpawnHere() : { ok: false, reason: 'Sistem masak belum siap.' };
             if (!chk.ok) {
-                this.askConfirm({
-                    title: 'Tidak Bisa Memasak di Sini',
-                    body: chk.reason || 'Area terlalu dekat air / sungai. Pindah ke tempat kering terlebih dahulu.',
-                    okLabel: 'Mengerti',
-                    okCls: 'subtle',
-                    onConfirm: () => {}
+                this.showAlert({
+                    title: 'Tidak Bisa Memasak di Dekat Air',
+                    body: chk.reason || 'Area ini terlalu dekat dengan air atau sungai. Menjauhlah ke tanah kering terlebih dahulu untuk menyalakan api unggun.',
+                    okLabel: 'Mengerti'
                 });
                 if (F && F.sound) F.sound('thud', 0.7);
                 return;
@@ -1890,7 +1898,15 @@ const PandoraFishBag = {
                 okLabel: 'Ya, Masak',
                 okCls: 'gold',
                 onConfirm: () => {
-                    if (!window.PandoraFishCook || !PandoraFishCook.spawnFromBag(itemRef)) return;
+                    if (!window.PandoraFishCook || !PandoraFishCook.spawnFromBag(itemRef)) {
+                        const re = window.PandoraFishCook && PandoraFishCook.canSpawnHere ? PandoraFishCook.canSpawnHere() : null;
+                        this.showAlert({
+                            title: 'Tidak Bisa Memasak di Dekat Air',
+                            body: (re && re.reason) || 'Area ini terlalu dekat dengan air atau sungai. Menjauhlah ke tanah kering terlebih dahulu.',
+                            okLabel: 'Mengerti'
+                        });
+                        return;
+                    }
                     const items = this.items();
                     const idx = items.indexOf(itemRef);
                     if (idx >= 0) items.splice(idx, 1);
@@ -1902,7 +1918,7 @@ const PandoraFishBag = {
             return;
         }
         if (act === 'sell') {
-            const val = F && F.fishValue ? F.fishValue(itemRef) : 0;
+            const val = F && F.fishPrice ? F.fishPrice(itemRef) : 0;
             this.askConfirm({
                 title: 'Jual Ikan',
                 body: `Jual <b>${nameTxt}</b> (${kgTxt}) seharga <em>${fishCoinTxt(val)}</em>?`,
@@ -1939,7 +1955,7 @@ const PandoraFishBag = {
         if (!sellable.length) return;
         this.armed = '';
         let est = 0;
-        sellable.forEach((it) => { est += (F && F.fishValue ? F.fishValue(it) : 0); });
+        sellable.forEach((it) => { est += (F && F.fishPrice ? F.fishPrice(it) : 0); });
         this.askConfirm({
             title: 'Jual Semua Ikan',
             body: `Jual semua <b>${sellable.length} ikan</b> di tas seharga <em>${fishCoinTxt(est)}</em>?`,
@@ -1954,20 +1970,36 @@ const PandoraFishBag = {
         });
     },
 
-    // ---------- Dialog Konfirmasi (Ya / Batal) ----------
+    // ---------- Dialog Peringatan di dalam Inventory (1 tombol, senada UI RPG) ----------
+    showAlert(opts) {
+        this.askConfirm({
+            title: (opts && opts.title) || 'Peringatan',
+            body: (opts && opts.body) || '',
+            okLabel: (opts && opts.okLabel) || 'Mengerti',
+            okCls: (opts && opts.okCls) || 'warn',
+            alertOnly: true,
+            onConfirm: opts && opts.onConfirm
+        });
+    },
+
+    // ---------- Dialog Konfirmasi (Ya / Batal) & Alert ----------
     askConfirm(opts) {
         this.closeConfirm();
         if (!this.el) return;
+        const isAlert = !!opts.alertOnly;
         const wrap = document.createElement('div');
         wrap.className = 'inv-confirm-backdrop';
+        const iconHtml = isAlert
+            ? `<span class="inv-cf-ico" aria-hidden="true"><svg viewBox="0 0 20 20"><path d="M10 2.2 18.2 16.8H1.8Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M10 7.6v4.4M10 14.2v.6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span>`
+            : '';
+        const actsHtml = isAlert
+            ? `<div class="inv-cf-acts single"><button type="button" class="inv-cf-btn ok ${opts.okCls || 'warn'}">${opts.okLabel || 'Mengerti'}</button></div>`
+            : `<div class="inv-cf-acts"><button type="button" class="inv-cf-btn cancel">Batal</button><button type="button" class="inv-cf-btn ok ${opts.okCls || 'gold'}">${opts.okLabel || 'Ya'}</button></div>`;
         wrap.innerHTML = `
-            <div class="inv-confirm-box" role="dialog" aria-modal="true">
-                <div class="inv-cf-title">${opts.title || 'Konfirmasi'}</div>
+            <div class="inv-confirm-box${isAlert ? ' is-alert' : ''}" role="${isAlert ? 'alertdialog' : 'dialog'}" aria-modal="true">
+                <div class="inv-cf-head">${iconHtml}<div class="inv-cf-title">${opts.title || 'Konfirmasi'}</div></div>
                 <div class="inv-cf-body">${opts.body || ''}</div>
-                <div class="inv-cf-acts">
-                    <button type="button" class="inv-cf-btn cancel">Batal</button>
-                    <button type="button" class="inv-cf-btn ok ${opts.okCls || 'gold'}">${opts.okLabel || 'Ya'}</button>
-                </div>
+                ${actsHtml}
             </div>`;
         const openedAt = performance.now();
         wrap.addEventListener('pointerdown', (ev) => {

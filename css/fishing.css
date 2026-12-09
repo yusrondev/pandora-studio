@@ -58,14 +58,20 @@ body.fish-bag-open #fish-catch-feed,
 body.fish-bag-open #player-combat-hud,
 body.fish-bag-open #stamina-gauge,
 body.fish-bag-open #btn-pause,
-body.fish-bag-open #mp-nametags { visibility: hidden !important; pointer-events: none !important; }
+body.fish-bag-open #mp-hud,
+body.fish-bag-open #mp-nametags,
+body.fish-bag-open #seat-prompt,
+body.fish-bag-open #pebble-prompt,
+body.fish-bag-open #fish-drop-prompt,
+body.fish-bag-open #fish-cook-prompt,
+body.fish-bag-open #vitals-hud { visibility: hidden !important; pointer-events: none !important; }
 body.gear-wheel-open #ultimate-menu { display: none !important; }
 
 #fish-bag {
     --inv-bg: #090c11;
-    --inv-card: rgba(13, 17, 24, 0.78);
-    --inv-card-solid: rgba(13, 17, 24, 0.94);
-    --inv-card-hi: rgba(24, 30, 42, 0.88);
+    --inv-card: #0d1118;
+    --inv-card-solid: #0d1118;
+    --inv-card-hi: #161c28;
     --inv-line: rgba(224, 234, 248, 0.11);
     --inv-line-hi: rgba(224, 234, 248, 0.28);
     --inv-ink: #eef2f7;
@@ -94,7 +100,7 @@ body.gear-wheel-open #ultimate-menu { display: none !important; }
     position: absolute;
     inset: 0;
     background:
-        radial-gradient(ellipse 64% 70% at 50% 48%, rgba(22, 28, 40, 0.45), rgba(7, 9, 13, 0.94) 76%),
+        radial-gradient(ellipse 64% 70% at 50% 48%, #141a26, #080b10 76%),
         repeating-linear-gradient(60deg, rgba(255, 255, 255, 0.014) 0 1px, transparent 1px 22px),
         repeating-linear-gradient(-60deg, rgba(255, 255, 255, 0.014) 0 1px, transparent 1px 22px),
         #080b10;
@@ -1392,6 +1398,7 @@ body.gear-wheel-open #ultimate-menu { display: none !important; }
     }
     .inv-dpic { grid-row: 1 / 3; height: 82px; }
     .inv-ddesc { display: none; }
+    .inv-dalert { grid-column: 1 / -1; }
     .inv-dacts { grid-column: 1 / -1; padding-top: 2px; }
 }
 
@@ -2063,6 +2070,39 @@ body:not(.play-mode-active) #fish-drop-prompt,
 body.fish-bag-open #fish-drop-prompt,
 body:not(.play-mode-active) #pebble-prompt,
 body.fish-bag-open #pebble-prompt { display: none; }
+
+/* Duduk di batu (js/character/rock-seat.js): gaya sama dengan petunjuk kerikil */
+#seat-prompt {
+    position: fixed;
+    left: 50%;
+    bottom: max(26px, calc(env(safe-area-inset-bottom) + 18px));
+    transform: translate(-50%, 6px);
+    z-index: 9992;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 7px 14px 7px 8px;
+    background: var(--fish-char);
+    border-radius: 999px;
+    box-shadow: inset 0 0 0 1px rgba(239, 230, 210, 0.12);
+    color: var(--fish-cream);
+    font: 400 13px/1 'Inter', 'Segoe UI', sans-serif;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.18s ease-out, transform 0.18s ease-out, bottom 0.18s ease-out;
+    white-space: nowrap;
+}
+#seat-prompt.stack { bottom: max(66px, calc(env(safe-area-inset-bottom) + 58px)); }
+@media (max-height: 500px), (pointer: coarse) {
+    #seat-prompt { bottom: max(58px, calc(env(safe-area-inset-bottom) + 50px)); }
+    #seat-prompt.stack { bottom: max(98px, calc(env(safe-area-inset-bottom) + 90px)); }
+}
+#seat-prompt.visible { opacity: 1; transform: translate(-50%, 0); }
+#seat-prompt .fh-key { gap: 5px; }
+#seat-prompt .fh-tri { display: block; flex: none; }
+body:not(.play-mode-active) #seat-prompt,
+body.fish-bag-open #seat-prompt,
+body.gear-wheel-open #seat-prompt { display: none; }
 #fish-drop-prompt em {
     font: 600 11px/1 'Inter', sans-serif;
     font-style: normal;
@@ -2082,7 +2122,7 @@ body.fish-bag-open #pebble-prompt { display: none; }
     padding: 16px;
 }
 .inv-confirm-box {
-    width: min(320px, 90vw);
+    width: min(332px, 90vw);
     padding: 16px 18px 15px;
     background: linear-gradient(165deg, rgba(18, 24, 34, 0.98), rgba(10, 14, 20, 0.98));
     border: 1px solid rgba(224, 234, 248, 0.16);
@@ -2092,17 +2132,40 @@ body.fish-bag-open #pebble-prompt { display: none; }
     color: #eef2f7;
     text-align: left;
 }
-.inv-cf-title {
-    font: 700 16px/1.1 var(--ui-cond);
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
-    color: #f6f9fd;
+.inv-confirm-box.is-alert {
+    border-top-color: #f2b84b;
+    box-shadow: 0 22px 50px rgba(0, 0, 0, 0.76), 0 0 24px rgba(242, 184, 75, 0.12);
+}
+.inv-cf-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
     margin-bottom: 8px;
 }
+.inv-cf-ico {
+    flex: none;
+    width: 24px;
+    height: 24px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 2px;
+    background: rgba(242, 184, 75, 0.14);
+    border: 1px solid rgba(242, 184, 75, 0.45);
+    color: #f2b84b;
+}
+.inv-cf-ico svg { width: 15px; height: 15px; display: block; }
+.inv-cf-title {
+    font: 700 16px/1.12 var(--ui-cond);
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: #f6f9fd;
+}
+.inv-confirm-box.is-alert .inv-cf-title { color: #fde3a7; }
 .inv-cf-body {
-    font: 400 13px/1.45 'Inter', sans-serif;
-    color: rgba(214, 224, 238, 0.82);
-    margin-bottom: 14px;
+    font: 400 13px/1.48 'Inter', sans-serif;
+    color: rgba(214, 224, 238, 0.84);
+    margin-bottom: 15px;
 }
 .inv-cf-body b { color: #fff; font-weight: 600; }
 .inv-cf-body em { font-style: normal; color: #f2c652; font-weight: 600; }
@@ -2111,6 +2174,7 @@ body.fish-bag-open #pebble-prompt { display: none; }
     grid-template-columns: 1fr 1fr;
     gap: 8px;
 }
+.inv-cf-acts.single { grid-template-columns: 1fr; }
 .inv-cf-btn {
     height: 36px;
     border-radius: 2px;
@@ -2125,12 +2189,14 @@ body.fish-bag-open #pebble-prompt { display: none; }
 }
 .inv-cf-btn:hover { background: rgba(255, 255, 255, 0.1); color: #fff; }
 .inv-cf-btn:active { transform: scale(0.98); }
-.inv-cf-btn.ok.gold {
+.inv-cf-btn.ok.gold,
+.inv-cf-btn.ok.warn {
     background: linear-gradient(180deg, rgba(242, 198, 82, 0.28), rgba(212, 152, 34, 0.22));
     border-color: rgba(242, 198, 82, 0.65);
     color: #ffe79c;
 }
-.inv-cf-btn.ok.gold:hover { background: linear-gradient(180deg, rgba(242, 198, 82, 0.4), rgba(212, 152, 34, 0.3)); color: #fff; }
+.inv-cf-btn.ok.gold:hover,
+.inv-cf-btn.ok.warn:hover { background: linear-gradient(180deg, rgba(242, 198, 82, 0.4), rgba(212, 152, 34, 0.3)); color: #fff; }
 .inv-cf-btn.ok.danger {
     background: linear-gradient(180deg, rgba(232, 90, 74, 0.3), rgba(185, 48, 36, 0.24));
     border-color: rgba(232, 90, 74, 0.72);
@@ -2138,9 +2204,30 @@ body.fish-bag-open #pebble-prompt { display: none; }
 }
 .inv-cf-btn.ok.danger:hover { background: linear-gradient(180deg, rgba(232, 90, 74, 0.44), rgba(185, 48, 36, 0.34)); color: #fff; }
 
+/* Alert inline di panel inspector Tas saat terlalu dekat dengan air */
+.inv-dalert {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 6px 8px;
+    margin-top: 2px;
+    border-radius: 2px;
+    border: 1px solid rgba(242, 184, 75, 0.36);
+    border-left: 2.5px solid #f2b84b;
+    background: rgba(242, 184, 75, 0.1);
+    color: #fde3a7;
+    font: 500 10.5px/1.3 'Inter', sans-serif;
+}
+.inv-dalert[hidden] { display: none; }
+.inv-dalert svg { flex: none; width: 14px; height: 14px; color: #f2b84b; }
+.inv-act.cook-blocked {
+    opacity: 0.72;
+    border-color: rgba(242, 184, 75, 0.42);
+}
+
 /* Saat memegang joran tombol serang (segitiga dan kotak) tidak dipakai, jadi disembunyikan */
 body.fishing-rod-equipped #btn-mobile-punch,
-body.fishing-rod-equipped #btn-mobile-kick { display: none !important; }
+body.fishing-rod-equipped:not(.rock-seat-ready) #btn-mobile-kick { display: none !important; }
 body.fishing-busy #btn-mobile-jump { opacity: 0.35; }
 
 /* Kontrol sentuh aktif: tombol aksi memenuhi sudut kanan bawah, jadi bar tenaga dan tegangan
@@ -2347,3 +2434,222 @@ body.fishing-catch-cam #fishing-hud .fh-card { top: max(7%, calc(env(safe-area-i
     border-bottom-color: rgba(242, 198, 82, 0.42);
     background: linear-gradient(90deg, rgba(44, 34, 14, 0.35) 0%, rgba(28, 22, 12, 0.9) 28%, rgba(20, 18, 16, 0.96) 100%);
 }
+
+/* =========================================================
+   MASAK & MAKAN IKAN + BAR HP (senada HUD memancing: panel arang bersudut potong, huruf condensed kapital)
+   ========================================================= */
+
+/* ---------- Bar kematangan di atas rak wood-cook ---------- */
+.fc-cook {
+    position: fixed;
+    left: 0;
+    top: 0;
+    z-index: 9988;
+    width: 138px;
+    padding: 5px 7px 6px;
+    background: var(--fish-char);
+    clip-path: polygon(6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%, 0 6px);
+    box-shadow: inset 0 0 0 1px var(--ui-line);
+    color: var(--fish-cream);
+    pointer-events: none;
+    user-select: none;
+    opacity: 0;
+    visibility: hidden;
+    transition: opacity 0.2s ease-out, visibility 0s linear 0.2s;
+    transform-origin: 50% 100%;
+    will-change: transform;
+}
+.fc-cook.on { opacity: 1; visibility: visible; transition: opacity 0.2s ease-out; }
+.fcc-lab {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 6px;
+    margin-bottom: 4px;
+    font: 700 10px/1 var(--ui-cond);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    white-space: nowrap;
+}
+.fcc-name { color: var(--ui-dim); overflow: hidden; text-overflow: ellipsis; }
+.fcc-state { font-weight: 700; color: var(--fish-slate); }
+.fcc-track {
+    position: relative;
+    height: 6px;
+    background: rgba(0, 0, 0, 0.55);
+    box-shadow: inset 0 0 0 1px rgba(239, 230, 210, 0.1);
+    overflow: visible;
+}
+.fcc-zone {
+    position: absolute;
+    top: -2px;
+    bottom: -2px;
+    border-left: 1px solid rgba(125, 143, 94, 0.9);
+    border-right: 1px solid rgba(125, 143, 94, 0.9);
+    background: rgba(125, 143, 94, 0.22);
+}
+.fcc-fill {
+    position: absolute;
+    inset: 0;
+    transform-origin: 0 50%;
+    transform: scaleX(0);
+    background: linear-gradient(90deg, var(--fish-slate), var(--fish-amber));
+}
+.fcc-tick {
+    position: absolute;
+    top: -3px;
+    width: 2px;
+    height: 12px;
+    margin-left: -1px;
+    background: var(--fish-cream);
+    box-shadow: 0 0 4px rgba(0, 0, 0, 0.8);
+}
+.fc-cook[data-st="half"] .fcc-state { color: var(--fish-amber); }
+.fc-cook[data-st="done"] .fcc-state { color: #a9c57a; }
+.fc-cook[data-st="done"] .fcc-fill { background: linear-gradient(90deg, var(--fish-amber-deep), #a9c57a); }
+.fc-cook[data-st="over"] .fcc-state { color: #e98a6f; }
+.fc-cook[data-st="over"] .fcc-fill { background: linear-gradient(90deg, var(--fish-amber-deep), var(--fish-brick)); }
+.fc-cook[data-st="burnt"] .fcc-state { color: #e98a6f; }
+.fc-cook[data-st="burnt"] .fcc-fill { background: linear-gradient(90deg, #4a2a1c, #1d130e); }
+.fc-cook[data-st="burnt"] .fcc-tick { background: var(--fish-brick); }
+body:not(.play-mode-active) .fc-cook,
+body.fish-bag-open .fc-cook,
+body.cinematic-playing .fc-cook { display: none; }
+
+/* ---------- Prompt makan ikan: senada dengan prompt ambil ikan ---------- */
+#fish-eat-prompt {
+    position: fixed;
+    left: 50%;
+    bottom: max(26px, calc(env(safe-area-inset-bottom) + 18px));
+    transform: translate(-50%, 6px);
+    z-index: 9992;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 7px 14px 7px 8px;
+    background: var(--fish-char);
+    border-radius: 999px;
+    box-shadow: inset 0 0 0 1px rgba(239, 230, 210, 0.12);
+    color: var(--fish-cream);
+    font: 400 13px/1 'Inter', 'Segoe UI', sans-serif;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.18s ease-out, transform 0.18s ease-out;
+    white-space: nowrap;
+}
+#fish-eat-prompt.visible { opacity: 1; transform: translate(-50%, 0); }
+#fish-eat-prompt em { font: 600 11px/1 'Inter', sans-serif; font-style: normal; color: rgba(214, 224, 238, 0.62); }
+#fish-eat-prompt em.st-done { color: #a9c57a; }
+#fish-eat-prompt em.st-half { color: var(--fish-amber); }
+#fish-eat-prompt em.st-over,
+#fish-eat-prompt em.st-burnt { color: #e98a6f; }
+body:not(.play-mode-active) #fish-eat-prompt,
+body.fish-bag-open #fish-eat-prompt { display: none; }
+body.fish-eat-ready #fishing-hud .fh-hint { opacity: 0 !important; visibility: hidden !important; pointer-events: none !important; }
+@media (max-height: 500px), (pointer: coarse) {
+    #fish-eat-prompt { bottom: max(58px, calc(env(safe-area-inset-bottom) + 50px)); }
+}
+
+/* ---------- Bar HP pemain: pojok kanan atas (ponsel: tepat di kiri tombol jeda) ---------- */
+#vital-hp {
+    position: fixed;
+    right: max(14px, env(safe-area-inset-right));
+    top: max(12px, env(safe-area-inset-top));
+    z-index: 9991;
+    display: none;
+    align-items: center;
+    gap: 8px;
+    width: clamp(190px, 24vw, 300px);
+    padding: 5px 10px 5px 7px;
+    background: var(--fish-char);
+    clip-path: polygon(8px 0, calc(100% - 8px) 0, 100% 50%, calc(100% - 8px) 100%, 8px 100%, 0 50%);
+    color: var(--fish-cream);
+    pointer-events: none;
+    user-select: none;
+}
+body.vital-hp-on #vital-hp { display: flex; }
+body.fish-bag-open #vital-hp,
+body.cinematic-playing #vital-hp,
+body.boss-kill-cam #vital-hp,
+body.fishing-catch-cam #vital-hp { display: none; }
+.vh-ico { display: inline-flex; width: 14px; height: 14px; flex: none; }
+.vh-ico svg { width: 100%; height: 100%; fill: var(--fish-brick); filter: drop-shadow(0 0 3px rgba(196, 71, 44, 0.45)); }
+.vh-track {
+    position: relative;
+    flex: 1;
+    height: 8px;
+    background: rgba(0, 0, 0, 0.6);
+    box-shadow: inset 0 0 0 1px rgba(239, 230, 210, 0.1);
+    overflow: hidden;
+}
+.vh-ghost, .vh-fill {
+    position: absolute;
+    inset: 0;
+    transform-origin: 0 50%;
+}
+.vh-ghost { background: rgba(239, 230, 210, 0.55); transition: transform 0.5s ease-out; }
+.vh-fill {
+    background: linear-gradient(180deg, #b6cf86 0%, #8fa865 55%, #6c8148 100%);
+    transition: transform 0.25s ease-out, background 0.3s;
+}
+.vh-notch {
+    position: absolute;
+    inset: 0;
+    background: repeating-linear-gradient(90deg, transparent 0 calc(10% - 1px), rgba(0, 0, 0, 0.35) calc(10% - 1px) 10%);
+    pointer-events: none;
+}
+.vh-val {
+    flex: none;
+    min-width: 46px;
+    text-align: right;
+    font: 700 13px/1 var(--ui-cond);
+    letter-spacing: 0.04em;
+    font-variant-numeric: tabular-nums;
+}
+.vh-val em { font-style: normal; font-weight: 600; font-size: 10px; color: var(--ui-dim); margin-left: 1px; }
+.vh-pop {
+    position: absolute;
+    right: 12px;
+    top: 50%;
+    font: 700 12px/1 var(--ui-cond);
+    letter-spacing: 0.06em;
+    color: #b6cf86;
+    opacity: 0;
+    pointer-events: none;
+}
+#vital-hp.low .vh-fill { background: linear-gradient(180deg, #ffcf8a 0%, var(--fish-amber) 55%, var(--fish-amber-deep) 100%); }
+#vital-hp.crit .vh-fill { background: linear-gradient(180deg, #ec7a5e 0%, var(--fish-brick) 60%, #8f2f1c 100%); }
+#vital-hp.crit .vh-ico svg { animation: vh-beat 0.9s ease-in-out infinite; }
+#vital-hp.crit .vh-track { animation: vh-warn 1.2s ease-in-out infinite; }
+#vital-hp.heal .vh-fill { animation: vh-heal 0.9s ease-out; }
+#vital-hp.heal .vh-pop { animation: vh-pop 1.3s ease-out; }
+@keyframes vh-beat { 0%, 100% { transform: scale(1); } 30% { transform: scale(1.25); } }
+@keyframes vh-warn { 0%, 100% { box-shadow: inset 0 0 0 1px rgba(196, 71, 44, 0.25); } 50% { box-shadow: inset 0 0 0 1px rgba(236, 122, 94, 0.9); } }
+@keyframes vh-heal { 0% { filter: brightness(1.9) saturate(1.3); } 100% { filter: none; } }
+@keyframes vh-pop { 0% { opacity: 0; transform: translateY(-50%); } 15% { opacity: 1; transform: translateY(-140%); } 75% { opacity: 1; transform: translateY(-190%); } 100% { opacity: 0; transform: translateY(-230%); } }
+
+@media (max-height: 500px), (pointer: coarse) {
+    #vital-hp { width: clamp(140px, 30vw, 210px); padding: 4px 9px 4px 6px; }
+    .vh-track { height: 7px; }
+}
+/* layar sentuh: tombol jeda bulat 38px di pojok kanan atas -> bar HP sejajar di sebelah kirinya */
+@media (pointer: coarse) {
+    #vital-hp {
+        right: calc(max(12px, env(safe-area-inset-right)) + 46px);
+        top: calc(max(10px, env(safe-area-inset-top)) + 8px);
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    #vital-hp.crit .vh-ico svg, #vital-hp.crit .vh-track, #vital-hp.heal .vh-fill, #vital-hp.heal .vh-pop { animation: none; }
+}
+
+/* Rabun karena lapar (HP < 15): tepi layar menggelap mengikuti kabur kanvas */
+#vital-vignette {
+    position: fixed;
+    inset: 0;
+    z-index: 9980;
+    pointer-events: none;
+    opacity: 0;
+    background: radial-gradient(ellipse at 50% 50%, transparent 38%, rgba(18, 8, 4, 0.55) 78%, rgba(10, 4, 2, 0.85) 100%);
+}
+body:not(.play-mode-active) #vital-vignette { display: none; }

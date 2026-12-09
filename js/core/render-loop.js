@@ -333,6 +333,7 @@ function animate(rafTs) {
 
     if (window.PandoraGamePaused) {
         clock.getDelta();
+        if (window.PandoraMotionBlur) PandoraMotionBlur.reset();
         // Saat stage disiapkan di balik menu judul, menggambar hanya memboroskan baterai
         if (!window.PandoraRenderHold) renderSceneTo(null);
         return;
@@ -470,6 +471,8 @@ function animate(rafTs) {
             if (wolfCharacter.modelMesh && !wolfCharacter.modelMesh.visible) wolfCharacter.modelMesh.visible = true;
         }
         updateWolfPhysics(delta, elapsedTime);
+        // duduk di batu: IK kaki tepat setelah mixer, sebelum rig joran & makan memakai posisi lutut
+        if (window.PandoraRockSeat) PandoraRockSeat.afterAnim(wolfCharacter);
     } else if (typeof CinematicManager !== 'undefined' && CinematicManager.isPlaying) {
         CinematicManager.update(delta, elapsedTime);
     } else {
@@ -493,6 +496,10 @@ function animate(rafTs) {
     if (window.PandoraFishShow) PandoraFishShow.update(delta);
     if (window.PandoraFishDrop) PandoraFishDrop.update(delta);
     if (window.PandoraFishCook) PandoraFishCook.update(delta);
+    // duduk di batu: kaki menapak tanah (IK) di atas pose final, petunjuk tombol segitiga
+    if (isPlayMode && window.PandoraRockSeat) PandoraRockSeat.postUpdate(realDelta);
+    // bar HP tengah bawah (lapar perlahan, pulih dengan makan ikan bakar)
+    if (window.PandoraVitals) PandoraVitals.update(delta);
     if (window.PandoraPebbleThrow) PandoraPebbleThrow.update(delta);
     // suara rekaman: langkah dari kontak telapak kaki + loop suasana (hutan, angin, air)
     if (window.PandoraSFX) PandoraSFX.update(delta);
@@ -509,6 +516,7 @@ function animate(rafTs) {
     }
     if (window.PandoraRemotePlayers) PandoraRemotePlayers.updateTags();
     if (window.PandoraFishDrop) PandoraFishDrop.updateTags();
+    if (window.PandoraFishCook && PandoraFishCook.placeBars) PandoraFishCook.placeBars();
 
     } catch (frameError) {
         if (!window._pandoraFrameErrorLogged) {
@@ -543,21 +551,26 @@ function animate(rafTs) {
         renderWaterDepthPass(renderer, scene, camera);
     }
 
+    if (window.PandoraMotionBlur) PandoraMotionBlur.tick(realDelta);
     const invCharPreview = !!(window.PandoraFishBag && PandoraFishBag.wantsCharPreview && PandoraFishBag.wantsCharPreview() && window.PandoraCharPreview);
     if (invCharPreview) {
+        if (window.PandoraMotionBlur) PandoraMotionBlur.reset();
         PandoraCharPreview.render(realDelta);
     } else if (typeof BossKillCam !== 'undefined' && BossKillCam.active) {
+        if (window.PandoraMotionBlur) PandoraMotionBlur.reset();
         BossKillCam.render();
         BossKillCam.afterRender();
     } else if (PandoraPostFX.enabled()) {
         if (window.PandoraTone) PandoraTone.tick(realDelta);
         PandoraPostFX.render();
-    } else if (window.PandoraTone && PandoraTone.active()) {
+    } else if (window.PandoraTone && (PandoraTone.active() || (window.PandoraMotionBlur && PandoraMotionBlur.active()))) {
         PandoraTone.tick(realDelta);
         PandoraTone.render();
     } else {
         renderSceneTo(null);
     }
+    // rabun karena lapar: bekas bayangan frame sebelumnya (hanya saat episode rabun berjalan)
+    if (!invCharPreview && window.PandoraVitals && PandoraVitals.afterRender) PandoraVitals.afterRender(realDelta);
     FpsCounter.note(updatesDone - frameNow, performance.now() - updatesDone);
 }
 // Uji performa dari konsol: await pandoraBench(10) -> FPS rata-rata & waktu frame (p50/p95/terburuk) selama N detik.

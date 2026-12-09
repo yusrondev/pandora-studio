@@ -105,7 +105,18 @@ const PandoraDodge = {
             return;
         }
         if (this.active) return; // Harus menunggu guling selesai
+        if (!this.allowedFor(typeof wolfCharacter !== 'undefined' ? wolfCharacter : window.wolfCharacter)) return;
         this.pending = true;
+    },
+
+    // Hero yang punya circle.fbx sendiri (mis. Pemancing: O/Q = ambil & lempar kerikil, makan, memancing)
+    // tidak pernah jatuh ke guling bawaan. Selama joran dipegang, O/Q juga khusus untuk memancing.
+    allowedFor(character) {
+        if (character && character.actions && character.actions.circle) return false;
+        if (window.PandoraRockSeat && PandoraRockSeat.active) return false;
+        if (window.PandoraFishing && (PandoraFishing.equipped || PandoraFishing.busy)) return false;
+        if (window.PandoraFishCook && (PandoraFishCook.eat || (PandoraFishCook.nearestBusyCamp && PandoraFishCook.nearestBusyCamp()))) return false;
+        return true;
     },
 
     canStart(character, grounded) {

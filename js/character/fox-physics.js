@@ -1050,6 +1050,15 @@ function updateWolfPhysics(dt, elapsed) {
         inputY = 0;
         inputMag = 0;
     }
+    // Duduk di batu (js/character/rock-seat.js): input gerak dipakai untuk berdiri, bukan berjalan
+    const seatActive = !!(window.PandoraRockSeat && PandoraRockSeat.active);
+    const seatMove = inputMag, seatJump = !!keys.space;
+    if (seatActive) {
+        inputX = 0;
+        inputY = 0;
+        inputMag = 0;
+        keys.space = false;
+    }
     window.currentFoxInputMag = inputMag;
 
     // Update Sistem Stamina:
@@ -1093,7 +1102,7 @@ function updateWolfPhysics(dt, elapsed) {
     const isStationaryJumping = !!(wolfCharacter && wolfCharacter.isJumping && (wolfCharacter.isStationaryJump || wolfCharacter.activeJumpKey === 'jumpNormal' || wolfCharacter.jumpRootMotion));
     const isPlayerInCombat = !!(wolfCharacter && (wolfCharacter.isKicking || wolfCharacter.isPunching || wolfCharacter.isTakingHit || wolfCharacter.isBlocking));
     const backflipStep = PandoraBackflip.update(dt, wolfCharacter, _bossEncounter, inputX, inputY, isGrounded);
-    let isMovementLocked = isPlayerInCombat || isStationaryJumping || !!window.PandoraUltimateCasting || !!window.PandoraFishingBusy || backflipStep !== null;
+    let isMovementLocked = isPlayerInCombat || isStationaryJumping || !!window.PandoraUltimateCasting || !!window.PandoraFishingBusy || backflipStep !== null || seatActive;
 
     // Vektor arah pandangan kamera pada bidang horizontal (XZ ground plane)
     let camFwd;
@@ -1903,6 +1912,20 @@ function updateWolfPhysics(dt, elapsed) {
             isGrounded = true;
         }
         landingSquash = THREE.MathUtils.lerp(landingSquash, 0, Math.min(1.0, 9.0 * dt));
+    }
+    // Duduk di batu: tulang yang ditulis IK duduk frame lalu dipulihkan sebelum mixer berjalan
+    if (window.PandoraRockSeat) PandoraRockSeat.preAnim(wolfCharacter);
+    // Duduk di batu: posisi & arah badan dikendalikan sistem duduk (berjalan ke batu, turun, duduk, berdiri)
+    if (seatActive) {
+        const seatStep = PandoraRockSeat.physics(dt, wolfCharacter, seatMove, seatJump);
+        if (seatStep) {
+            foxRoot.position.copy(seatStep.pos);
+            foxRoot.rotation.y = seatStep.yaw;
+            velocityY = 0;
+            isGrounded = true;
+            currentSpeed = seatStep.speed;
+            currentTurnRate = 0;
+        }
     }
     const locomotionGrounded = isGrounded || (foxInWaterState && Math.abs(currentSpeed) > 0.1);
     updateWolfLocomotionAnimation(dt, elapsed, currentSpeed, currentTurnRate, huntBlend, locomotionGrounded, velocityY, isFoxSwimmingDeep);

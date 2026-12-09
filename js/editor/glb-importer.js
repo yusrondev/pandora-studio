@@ -431,6 +431,8 @@ class GLBImporterManager {
             scale: defaultScale,
             rotY: 0,
             hasCollision: !flags.noCollision,
+            isSittable: false,
+            seatYawOffset: 0,
             collisionRadius: Math.max(0.35, colRadius),
             collisionHeight: Math.max(0.6, colHeight),
             gltfAnimations: gltf.animations || [],
@@ -578,6 +580,8 @@ class GLBImporterManager {
             scale: source.scale,
             rotY: source.rotY,
             hasCollision: source.hasCollision,
+            isSittable: !!source.isSittable,
+            seatYawOffset: source.seatYawOffset || 0,
             collisionRadius: source.collisionRadius,
             collisionHeight: source.collisionHeight,
             gltfAnimations: source.gltfAnimations || [],
@@ -796,6 +800,72 @@ class GLBImporterManager {
             }
             h.update();
         });
+        this.updateSeatHelper();
+    }
+
+    // Pratinjau visual titik duduk & arah hadap di viewport Studio saat objek Sittable dipilih
+    updateSeatHelper() {
+        const play = typeof isPlayMode !== 'undefined' && isPlayMode;
+        const item = (!play && this.selection.size <= 1 && this.selectedIndex >= 0)
+            ? this.importedObjectsList[this.selectedIndex] : null;
+        const RS = window.PandoraRockSeat;
+        const info = (item && item.isSittable && RS && RS.analyzeObjectSeat) ? RS.analyzeObjectSeat(item) : null;
+        if (!info) {
+            if (this.seatHelper) this.seatHelper.visible = false;
+            return;
+        }
+        if (!this.seatHelper) {
+            const g = new THREE.Group();
+            g.name = 'SeatPreviewHelper';
+            g.userData.noWeather = true;
+            const ringGeo = new THREE.RingGeometry(0.14, 0.19, 32);
+            ringGeo.rotateX(-Math.PI / 2);
+            const mat = new THREE.MeshBasicMaterial({ color: 0x38d8ff, transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthTest: false });
+            const ring = new THREE.Mesh(ringGeo, mat);
+            ring.renderOrder = 999;
+            ring.raycast = () => {};
+            const dotGeo = new THREE.CircleGeometry(0.055, 20);
+            dotGeo.rotateX(-Math.PI / 2);
+            const dot = new THREE.Mesh(dotGeo, mat);
+            dot.renderOrder = 999;
+            dot.raycast = () => {};
+            // Panah arah hadap duduk (+Z lokal grup)
+            const shaftGeo = new THREE.PlaneGeometry(0.045, 0.34);
+            shaftGeo.rotateX(-Math.PI / 2);
+            shaftGeo.translate(0, 0, 0.22);
+            const shaft = new THREE.Mesh(shaftGeo, mat);
+            shaft.renderOrder = 999;
+            shaft.raycast = () => {};
+            const headGeo = new THREE.BufferGeometry();
+            headGeo.setAttribute('position', new THREE.Float32BufferAttribute([
+                0, 0, 0.50,
+                -0.11, 0, 0.34,
+                0.11, 0, 0.34
+            ], 3));
+            const head = new THREE.Mesh(headGeo, mat);
+            head.renderOrder = 999;
+            head.raycast = () => {};
+            const arrow = new THREE.Group();
+            arrow.add(shaft, head);
+            g.add(ring, dot, arrow);
+            g.userData.arrow = arrow;
+            scene.add(g);
+            this.seatHelper = g;
+        }
+        const sc = info.scale || 1;
+        const along = info.hasBackrest
+            ? Math.max(info.backrestWall + 0.13, Math.min(info.frontCoord - 0.14, info.frontCoord - 0.32))
+            : 0;
+        const side = (info.minSide + info.maxSide) * 0.5;
+        const pos = new THREE.Vector3(
+            (info.seatCX + info.localFx * along + info.localRx * side) / sc,
+            (info.seatLocalY + 0.015) / sc,
+            (info.seatCZ + info.localFz * along + info.localRz * side) / sc
+        ).applyMatrix4(item.root.matrixWorld);
+        this.seatHelper.position.copy(pos);
+        this.seatHelper.rotation.set(0, info.worldYaw, 0);
+        this.seatHelper.userData.arrow.visible = !!info.hasBackrest;
+        this.seatHelper.visible = true;
     }
 
     // Kotak seleksi (Shift/Ctrl + seret). Tanpa seret = klik tambah/kurangi satu objek. Alt + seret = kurangi.
@@ -873,7 +943,8 @@ class GLBImporterManager {
                     PandoraImportedObjects.placeRecord(rec, {
                         posX: src.root.position.x + 1.5, posY: src.root.position.y, posZ: src.root.position.z + 1.5,
                         rotX: src.root.rotation.x, rotY: src.rotY || 0, rotZ: src.root.rotation.z,
-                        scale: src.scale || 1, hasCollision: src.hasCollision
+                        scale: src.scale || 1, hasCollision: src.hasCollision,
+                        isSittable: !!src.isSittable, seatYawOffset: src.seatYawOffset || 0
                     });
                     rec.root.quaternion.copy(src.root.quaternion);
                     this.containerGroup.add(rec.root);
@@ -914,7 +985,8 @@ class GLBImporterManager {
     captureImported() {
         return this.importedObjectsList.map(r => ({
             r, p: r.root.position.clone(), q: r.root.quaternion.clone(), s: r.root.scale.x,
-            rotY: r.rotY, scale: r.scale, hasCollision: r.hasCollision
+            rotY: r.rotY, scale: r.scale, hasCollision: r.hasCollision,
+            isSittable: !!r.isSittable, seatYawOffset: r.seatYawOffset || 0
         }));
     }
 
@@ -930,7 +1002,9 @@ class GLBImporterManager {
             r.root.quaternion.copy(e.q);
             r.root.scale.setScalar(e.s);
             r.rotY = e.rotY; r.scale = e.scale; r.hasCollision = e.hasCollision;
+            r.isSittable = !!e.isSittable; r.seatYawOffset = e.seatYawOffset || 0;
             r._meshCollider = null;
+            r._seatInfo = null;
             this.importedObjectsList.push(r);
         });
         window.importedObjectsList = this.importedObjectsList;
@@ -984,6 +1058,26 @@ class GLBImporterManager {
         this.renderUI();
     }
 
+    setSittable(idx, enabled) {
+        const item = this.importedObjectsList[idx];
+        if (!item) return;
+        if (typeof saveState === 'function') saveState();
+        item.isSittable = !!enabled;
+        item._seatInfo = null;
+        this.updateSeatHelper();
+        this.renderUI();
+    }
+
+    setSeatYawOffset(idx, deg) {
+        const item = this.importedObjectsList[idx];
+        if (!item) return;
+        if (typeof saveState === 'function') saveState();
+        item.seatYawOffset = ((deg % 360) + 360) % 360;
+        item._seatInfo = null;
+        this.updateSeatHelper();
+        this.renderUI();
+    }
+
     setScale(idx, scaleVal) {
         const item = this.importedObjectsList[idx];
         if (!item) return;
@@ -992,6 +1086,8 @@ class GLBImporterManager {
         item.root.scale.setScalar(scaleVal);
         item.collisionRadius = Math.max(0.35, Math.max(item.baseSize.x, item.baseSize.z) * scaleVal * 0.55);
         item.collisionHeight = Math.max(0.6, item.baseSize.y * scaleVal);
+        item._seatInfo = null;
+        if (item.isSittable) this.updateSeatHelper();
         this.syncUIFromTransform(idx);
     }
 
@@ -1040,6 +1136,8 @@ class GLBImporterManager {
         item.rotY = rotYDeg;
         item.collisionRadius = Math.max(0.35, Math.max(item.baseSize.x, item.baseSize.z) * scaleVal * 0.55);
         item.collisionHeight = Math.max(0.6, item.baseSize.y * scaleVal);
+        item._seatInfo = null;
+        if (item.isSittable) this.updateSeatHelper();
 
         const inX = document.getElementById(`in-glb-x-${idx}`);
         const inY = document.getElementById(`in-glb-y-${idx}`);
@@ -1078,6 +1176,7 @@ class GLBImporterManager {
             trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',
             mesh: '<path d="M12 4l8 15H4z"/>',
             solid: '<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/>',
+            seat: '<path d="M7 4v9h10M7 13v7M17 13v7M5 9h3M16 9h3"/>',
             magnet: '<path d="M6 4v8a6 6 0 0 0 12 0V4"/><path d="M6 8h4M14 8h4M10 4v8a2 2 0 0 0 4 0V4"/>',
             free: '<path d="M5 12h14M12 5v14"/><circle cx="12" cy="12" r="2.5"/>'
         };
@@ -1124,6 +1223,7 @@ class GLBImporterManager {
                     <div class="gi-row${idx === sel ? ' selected' : this.selection.has(item) ? ' selected multi' : ''}" onclick="window.glbImporterInstance.onRowClick(event, ${idx})">
                         <span class="gi-row-icon">${ico('mesh')}</span>
                         <span class="gi-row-name">${esc(item.name)}</span>
+                        <button type="button" class="gi-row-toggle${item.isSittable ? ' on' : ''}" onclick="event.stopPropagation(); window.glbImporterInstance.setSittable(${idx}, ${!item.isSittable})" title="${item.isSittable ? 'Sittable aktif: karakter bisa duduk di objek ini' : 'Jadikan bisa diduduki (Sittable)'}">${ico('seat')}</button>
                         <button type="button" class="gi-row-toggle${item.hasCollision ? ' on' : ''}" onclick="event.stopPropagation(); window.glbImporterInstance.setCollision(${idx}, ${!item.hasCollision})" title="${item.hasCollision ? 'Collision aktif: karakter tertahan objek ini' : 'Collision mati: bisa ditembus'}">${ico('solid')}</button>
                     </div>`;
             });
@@ -1155,11 +1255,33 @@ class GLBImporterManager {
                     </div>
                 </div>
                 <div class="gi-panel">
-                    <div class="gi-panel-head"><span>Collision</span></div>
+                    <div class="gi-panel-head"><span>Collision &amp; Interaksi</span></div>
                     <label class="gi-check">
                         <input type="checkbox" ${item.hasCollision ? 'checked' : ''} onchange="window.glbImporterInstance.setCollision(${sel}, this.checked)">
                         <span>Rigid Collision Body</span>
                     </label>
+                    <label class="gi-check">
+                        <input type="checkbox" ${item.isSittable ? 'checked' : ''} onchange="window.glbImporterInstance.setSittable(${sel}, this.checked)">
+                        <span>Sittable (Bisa Diduduki)</span>
+                    </label>
+                    ${(() => {
+                        if (!item.isSittable) return '';
+                        const info = (window.PandoraRockSeat && PandoraRockSeat.analyzeObjectSeat) ? PandoraRockSeat.analyzeObjectSeat(item) : null;
+                        const hTxt = info ? `Tinggi dudukan ~${Math.round(info.seatHeight * 100)} cm` : 'Menganalisis bentuk...';
+                        const dirTxt = info ? (info.hasBackrest ? (item.seatYawOffset ? `Hadap manual (+${item.seatYawOffset}°)` : 'Sandaran terdeteksi (otomatis)') : 'Tanpa sandaran (hadap bebas)') : '';
+                        const cur = item.seatYawOffset || 0;
+                        const btn = (deg, lbl) => `<button type="button" class="gi-tool gi-tool-text${cur === deg ? ' active' : ''}" onclick="window.glbImporterInstance.setSeatYawOffset(${sel}, ${deg})">${lbl}</button>`;
+                        return `
+                            <div class="gi-hint">${hTxt}${dirTxt ? ' · ' + dirTxt : ''}</div>
+                            <div class="gi-toolbar" style="border-top:1px solid #262626;border-bottom:none;">
+                                <div class="gi-tools" style="width:100%;">
+                                    ${btn(0, 'Auto')}
+                                    ${btn(90, '+90°')}
+                                    ${btn(180, '180°')}
+                                    ${btn(270, '-90°')}
+                                </div>
+                            </div>`;
+                    })()}
                 </div>`;
         }
 

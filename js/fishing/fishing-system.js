@@ -282,6 +282,8 @@ const PandoraFishing = {
         if (typeof PlayerHealthState !== 'undefined' && PlayerHealthState.isDead) return false;
         // Ambil ikan yang tergeletak di daratan (bisa saat tangan kosong maupun memegang joran, selama tidak sedang bertarung)
         if (!this.busy && window.PandoraFishDrop && PandoraFishDrop.tryPickup()) return true;
+        // Makan ikan bakar yang sudah matang di rak masak terdekat
+        if (!this.busy && window.PandoraFishCook && PandoraFishCook.tryEat()) return true;
         if (!this.equipped) return false;
         this.circleHeld = true;
         switch (this.state) {
@@ -425,9 +427,11 @@ const PandoraFishing = {
         if (typeof isPlayMode === 'undefined' || !isPlayMode) return;
         const w = window.wolfCharacter;
         if (!this.built || this.state === 'none') {
-            if (PandoraFishingRig.bones) PandoraFishingRig.release();
+            if (PandoraFishingRig.bones && !(window.PandoraFishCook && PandoraFishCook.eat)) PandoraFishingRig.release();
             this.buildHud();
             this.updateCreelBadge();
+            // banner toast juga harus hilang saat tangan kosong (mis. setelah makan ikan bakar)
+            this.tickToast(Math.min(realDt || dt, 0.1));
             return;
         }
         if (!w || !w.root || !w.isLoaded || !PandoraFishingRig.bind(w)) {
@@ -472,7 +476,8 @@ const PandoraFishing = {
         const blocked = w.isPunching || w.isKicking || w.isBlocking || w.isTakingHit || w.isDead ||
             (w.isJumping && this.state === 'held') ||
             (window.PandoraDodge && PandoraDodge.isBusy(w)) || (window.PandoraBackflip && PandoraBackflip.active) ||
-            (w.castAction && w.castTarget) || (typeof isFoxSwimmingDeep !== 'undefined' && isFoxSwimmingDeep);
+            (w.castAction && w.castTarget && !(window.PandoraRockSeat && PandoraRockSeat.ownsAction(w, w.castAction))) ||
+            (typeof isFoxSwimmingDeep !== 'undefined' && isFoxSwimmingDeep);
         let target = blocked ? 0 : 1;
         if (this.state === 'unequip') target = 0;
         this.weight += (target - this.weight) * Math.min(1, dt * (target > this.weight ? 7 : 14));
@@ -1462,6 +1467,7 @@ const PandoraFishing = {
         }
         mesh.frustumCulled = false;
         mesh.castShadow = true;
+        mesh.receiveShadow = true;
         mesh.raycast = () => {};
         mesh.name = 'FishingCatch';
         return mesh;
@@ -1638,7 +1644,10 @@ const PandoraFishing = {
             want = Math.atan2(this.fish.x - root.position.x, this.fish.z - root.position.z);
         }
         if (want == null || !this.busy) return;
-        root.rotation.y = fishLerpAngle(root.rotation.y, want, Math.min(1, dt * (this.state === 'windup' ? 9 : 3.5)));
+        const yaw = fishLerpAngle(root.rotation.y, want, Math.min(1, dt * (this.state === 'windup' ? 9 : 3.5)));
+        // duduk di batu: badan berputar di atas pantat (terbatas), bukan bergeser dari batu
+        if (window.PandoraRockSeat && PandoraRockSeat.applyYaw(root, yaw)) return;
+        root.rotation.y = yaw;
     },
 
     // ---------- Geser joran kiri / kanan ----------
@@ -1984,6 +1993,10 @@ const PandoraFishing = {
         const grip = this.bodyPoint(F, gs >= 0
             ? [pose.g[0] + gs * 0.1 + carryBobR, pose.g[1] + carryBobY, pose.g[2] - gs * 0.04 + carryBobF]
             : [pose.g[0] + gs * 0.05 + carryBobR, pose.g[1] + carryBobY, pose.g[2] - gs * 0.06 + carryBobF], new THREE.Vector3());
+        // Duduk di batu: genggaman turun ke atas paha kanan dekat lutut (lengan bawah bertumpu di paha), siku ke luar
+        const seatPole = new THREE.Vector3();
+        const seatK = window.PandoraRockSeat ? PandoraRockSeat.seatGrip(wolfCharacter, F.fwd, F.right, _fv4, seatPole) : 0;
+        if (seatK > 0) grip.lerp(_fv4, seatK);
         // Tolak titik genggam keluar dari silinder badan (pinggul -> dada) agar tangan & gagang tidak pernah menembus rompi/perut
         if (F.hips) {
             const segY = Math.max(0.25, F.chest.y - F.hips.y);
@@ -2014,6 +2027,7 @@ const PandoraFishing = {
         };
         const targetR = rig.handTarget(true, grip, basisR, { f: 0.6, n: 0.027, l: 0.004 });
         const poleR = this.bodyPoint(F, pose.poleR, new THREE.Vector3());
+        if (seatK > 0) poleR.lerp(seatPole, seatK);
         rig.solveHand(true, targetR, poleR, W);
         // offset joran terhadap tangan dihitung dari pose yang diinginkan (konstan), lalu joran
         // mengikuti tangan sebenarnya: saat bobot IK turun (memukul, dodge) joran tetap di genggaman
@@ -2704,6 +2718,7 @@ const PandoraFishing = {
         hud.hintText.textContent = text;
         hud.hint.classList.toggle('visible', !!text);
         if (hud.oLabel && !document.body.classList.contains('fish-pickup-ready')) hud.oLabel.textContent = label;
+        if (window.PandoraRockSeat && PandoraRockSeat.updatePromptStack) PandoraRockSeat.updatePromptStack();
     },
 
     updateHud(realDt) {
@@ -2822,10 +2837,7 @@ const PandoraFishing = {
             }
         }
         this.updateCreelBadge();
-        if (this.toastT > 0) {
-            this.toastT -= realDt;
-            if (this.toastT <= 0) hud.toast.classList.remove('visible');
-        }
+        this.tickToast(realDt);
     },
 
     // Posisikan meter tenaga vertikal di sebelah kanan bahu karakter (ukuran statis dari CSS, tidak berubah saat kamera bergerak)
@@ -2868,6 +2880,12 @@ const PandoraFishing = {
         const maxBottomY = Math.max(12, vh - h - 84);
         const cy = Math.max(12, Math.min(maxBottomY, hud.powerY));
         hud.power.style.transform = `translate3d(${cx.toFixed(1)}px, ${cy.toFixed(1)}px, 0)`;
+    },
+
+    tickToast(realDt) {
+        if (!(this.toastT > 0) || !this.hud || !this.hud.toast) return;
+        this.toastT -= realDt;
+        if (this.toastT <= 0) this.hud.toast.classList.remove('visible');
     },
 
     // Banner pesan bergaya game. tone: 'bad' (gagal), 'warn' (peringatan), 'good' (berhasil).

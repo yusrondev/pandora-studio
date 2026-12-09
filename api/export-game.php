@@ -428,16 +428,23 @@ foreach ($stages as $stage) {
     }
 }
 
-// --- Folder tujuan: selalu di luar project; hanya folder build milik exporter yang boleh ditimpa ---
+// --- Folder tujuan: selalu di luar project; hanya folder build milik exporter (atau folder kosong) yang boleh ditimpa ---
 $buildsRoot = dirname($root) . DIRECTORY_SEPARATOR . 'pandora-builds';
 $dest = $buildsRoot . DIRECTORY_SEPARATOR . slugify($gameName);
 if (is_dir($dest)) {
-    if (!is_file($dest . DIRECTORY_SEPARATOR . BUILD_MARKER)) {
+    $entries = array_values(array_diff(scandir($dest) ?: [], ['.', '..']));
+    if ($entries && !is_file($dest . DIRECTORY_SEPARATOR . BUILD_MARKER)) {
         fail("Folder {$dest} sudah ada dan bukan hasil Generate Game. Gunakan nama lain.", 409);
     }
-    removeTree($dest);
+    // Kosongkan isinya tanpa menghapus folder induknya agar tidak gagal di Windows saat folder sedang terbuka di Explorer
+    foreach ($entries as $item) {
+        $path = $dest . DIRECTORY_SEPARATOR . $item;
+        if (is_dir($path) && !is_link($path)) removeTree($path);
+        elseif (file_exists($path)) unlink($path);
+    }
+} elseif (!mkdir($dest, 0777, true)) {
+    fail('Gagal membuat folder ' . $dest);
 }
-if (!mkdir($dest, 0777, true)) fail('Gagal membuat folder ' . $dest);
 
 reportProgress(0.08, 'Menyiapkan karakter');
 
@@ -503,7 +510,7 @@ $gameScripts = [
     'js/character/fox-stats.js', 'js/character/fox-physics.js', 'js/character/fox-spawner.js',
     'js/items/plasma-weapon.js', 'js/items/item-box-manager.js', 'js/items/item-system.js', 'js/character/fox-ai.js',
     'js/character/combat-hud.js', 'js/character/hit-feedback.js', 'js/character/soul-absorb.js', 'js/character/mobile-controls.js', 'js/character/player-spawn.js',
-    'js/character/play-mode.js', 'js/character/backflip.js', 'js/character/dodge.js', 'js/character/pad-moves.js', 'js/character/barrier.js', 'js/character/ultimate-system.js', 'js/fishing/fishing-gear.js', 'js/fishing/fishing-rig.js', 'js/fishing/fishing-thrash.js', 'js/fishing/fishing-system.js', 'js/fishing/fishing-wheel.js', 'js/fishing/fishing-inventory.js', 'js/fishing/fishing-showoff.js', 'js/audio/sfx-bank.js', 'js/core/shader-warmup.js', 'js/core/render-loop.js', 'js/environment/portal-manager.js', 'js/environment/trigger-manager.js',
+    'js/character/play-mode.js', 'js/character/backflip.js', 'js/character/dodge.js', 'js/character/pad-moves.js', 'js/character/rock-seat.js', 'js/character/barrier.js', 'js/character/ultimate-system.js', 'js/fishing/fishing-gear.js', 'js/fishing/fishing-rig.js', 'js/fishing/fishing-thrash.js', 'js/fishing/fishing-system.js', 'js/fishing/fishing-wheel.js', 'js/fishing/fishing-inventory.js', 'js/fishing/fishing-showoff.js', 'js/audio/sfx-bank.js', 'js/core/shader-warmup.js', 'js/core/render-loop.js', 'js/environment/portal-manager.js', 'js/environment/trigger-manager.js',
     'js/core/stage-loader.js', 'js/core/game-session.js', 'js/multiplayer/net-client.js', 'js/multiplayer/remote-players.js', 'js/multiplayer/map-preview.js', 'js/multiplayer/lobby.js', 'js/runtime/title-screen.js', 'js/runtime/game-runtime.js'
 ];
 $gameStyles = ['css/base.css', 'css/icons.css', 'css/play-hud.css', 'css/items.css', 'css/cinematic-fx.css', 'css/settings-panel.css', 'css/mobile-controls.css', 'css/fishing.css', 'css/game-session.css', 'css/multiplayer.css', 'css/game-runtime.css', 'css/title-screen.css', 'css/theme-wood.css'];
@@ -570,8 +577,17 @@ if ($titleBgFile !== '') {
         $warnings[] = 'Background layar judul tidak ditemukan. Import ulang gambarnya di panel Project.';
     }
 }
-$titleLogo = uiImageDataUrl($root, $project['titleLogo'] ?? '', $warnings, 'Logo judul');
-$studioLogo = uiImageDataUrl($root, $project['studioLogo'] ?? '', $warnings, 'Logo studio');
+$titleLogoFile = (string) ($project['titleLogo'] ?? '');
+$studioLogoFile = (string) ($project['studioLogo'] ?? '');
+if ($studioLogoFile === '' && is_file($root . '/assets/ui/studio-logo.webp')) {
+    $studioLogoFile = 'assets/ui/studio-logo.webp';
+}
+if ($titleLogoFile === '') {
+    $slugLogo = 'assets/ui/' . slugify($gameName) . '-logo.webp';
+    if (is_file($root . '/' . $slugLogo)) $titleLogoFile = $slugLogo;
+}
+$titleLogo = uiImageDataUrl($root, $titleLogoFile, $warnings, 'Logo judul');
+$studioLogo = uiImageDataUrl($root, $studioLogoFile, $warnings, 'Logo studio');
 file_put_contents($dest . '/data/project.json', json_encode([
     'name' => $gameName,
     'titleTheme' => in_array($project['titleTheme'] ?? '', ['classic', 'wood'], true) ? $project['titleTheme'] : 'classic',

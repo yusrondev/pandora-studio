@@ -11,6 +11,226 @@ const POST_FX_GLOW = 0.14;
 const SUN_MOTE_COUNT = 150;
 const SUN_MOTE_BOX = 16;
 
+// Motion blur layar (opsional di Pengaturan Grafis):
+// Mengaburkan arah gerak kamera (putar sudut + dorongan lari ke tepi layar) secara halus
+// dan bebas-framerate; karakter pemain dikecualikan lewat mask piksel-presisi agar tetap 100% tajam
+// dan tidak bocor ke latar belakang. Saat kamera diam hanya 1 sampel tekstur.
+const MOTION_BLUR_GLSL = `
+    uniform vec3 uMBVel; // xy = geser UV akibat putar & geser kamera, z = intensitas radial saat lari
+    uniform sampler2D tCharMask;
+    uniform float uMBHasMask;
+    vec4 sampleMotionBlur(sampler2D tex, vec2 uv) {
+        vec2 rad = (uv - vec2(0.5, 0.48)) * uMBVel.z;
+        vec2 vel = uMBVel.xy + rad;
+        float mag = length(vel);
+        if (mag < 0.00075) return texture2D(tex, uv);
+        float cMask = uMBHasMask > 0.5 ? texture2D(tCharMask, uv).r : 0.0;
+        if (cMask > 0.08) return texture2D(tex, uv);
+        if (mag > 0.048) vel *= 0.048 / mag;
+        float j = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5;
+        vec4 acc = vec4(0.0);
+        float wsum = 0.0;
+        for (int i = 0; i < 8; i++) {
+            float t = (float(i) + 0.5 + j * 0.75) / 8.0 - 0.5;
+            vec2 suv = clamp(uv + vel * t, vec2(0.001), vec2(0.999));
+            float sm = uMBHasMask > 0.5 ? texture2D(tCharMask, suv).r : 0.0;
+            float w = 1.0 - smoothstep(0.02, 0.25, sm);
+            acc += texture2D(tex, suv) * w;
+            wsum += w;
+        }
+        if (wsum < 0.001) return texture2D(tex, uv);
+        return acc / wsum;
+    }
+`;
+
+const _mbEmptyMask = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1, THREE.RGBAFormat);
+_mbEmptyMask.needsUpdate = true;
+
+const PandoraMotionBlur = {
+    uniforms: {
+        uMBVel: { value: new THREE.Vector3() },
+        tCharMask: { value: _mbEmptyMask },
+        uMBHasMask: { value: 0 }
+    },
+    maskTarget: null,
+    maskScene: null,
+    matStatic: null,
+    matSkinned: null,
+    hasPrev: false,
+    prevPos: new THREE.Vector3(),
+    prevFwd: new THREE.Vector3(),
+    _fwd: new THREE.Vector3(),
+    _right: new THREE.Vector3(),
+    _up: new THREE.Vector3(),
+    _move: new THREE.Vector3(),
+    _prevCol: new THREE.Color(),
+
+    active() {
+        return !!(typeof isPlayMode !== 'undefined' && isPlayMode &&
+            typeof PandoraSettings !== 'undefined' && PandoraSettings.values && PandoraSettings.values.motionBlur);
+    },
+
+    shouldBlur() {
+        if (!this.active()) return false;
+        const v = this.uniforms.uMBVel.value;
+        return (v.x * v.x + v.y * v.y) > 4e-7 || v.z > 0.0012;
+    },
+
+    reset() {
+        this.hasPrev = false;
+        this.uniforms.uMBVel.value.set(0, 0, 0);
+        this.uniforms.uMBHasMask.value = 0;
+    },
+
+    ensureMaskResources(width, height) {
+        if (!this.maskTarget || this.maskTarget.width !== width || this.maskTarget.height !== height) {
+            if (this.maskTarget) this.maskTarget.dispose();
+            this.maskTarget = new THREE.WebGLRenderTarget(width, height, {
+                minFilter: THREE.LinearFilter,
+                magFilter: THREE.LinearFilter,
+                format: THREE.RGBAFormat
+            });
+        }
+        if (!this.maskScene) {
+            this.maskScene = new THREE.Scene();
+            this.maskScene.autoUpdate = false;
+            this.matStatic = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, fog: false, toneMapped: false });
+            this.matSkinned = new THREE.MeshBasicMaterial({ color: 0xffffff, skinning: true, side: THREE.DoubleSide, fog: false, toneMapped: false });
+        }
+    },
+
+    // Render siluet karakter pemain (beserta joran & ikan pamer yang menempel) ke maskTarget agar tidak terkena motion blur
+    renderMask(width, height) {
+        if (!this.shouldBlur()) {
+            this.uniforms.uMBHasMask.value = 0;
+            return;
+        }
+        const w = (typeof wolfCharacter !== 'undefined' && wolfCharacter) ? wolfCharacter : window.wolfCharacter;
+        const roots = [];
+        if (w && w.root && w.root.visible) roots.push(w.root);
+        const F = window.PandoraFishing;
+        if (F && F.rod && F.rod.group && F.rod.group.visible) roots.push(F.rod.group);
+        const S = window.PandoraFishShow;
+        if (w && S && S.holders) {
+            const sh = S.holders.get(w);
+            if (sh) {
+                if (sh.mesh && sh.mesh.visible) roots.push(sh.mesh);
+                if (sh.line && sh.line.visible) roots.push(sh.line);
+            }
+        }
+        if (!roots.length) {
+            this.uniforms.uMBHasMask.value = 0;
+            return;
+        }
+
+        this.ensureMaskResources(width, height);
+        const saved = [];
+        const walk = (node) => {
+            if (!node || !node.visible) return;
+            if (node.isMesh && node.material) {
+                const ud = node.userData;
+                const mat0 = Array.isArray(node.material) ? node.material[0] : node.material;
+                const isHelper = ud && (ud.isHitbox || ud.isBoneMarker || ud.isVfx);
+                const tooFaint = mat0 && (mat0.visible === false || (mat0.transparent && mat0.opacity !== undefined && mat0.opacity < 0.25));
+                if (!isHelper && !tooFaint) {
+                    saved.push(node, node.material);
+                    node.material = node.isSkinnedMesh ? this.matSkinned : this.matStatic;
+                }
+            }
+            const ch = node.children;
+            if (ch) for (let i = 0; i < ch.length; i++) walk(ch[i]);
+        };
+        for (let i = 0; i < roots.length; i++) walk(roots[i]);
+        if (!saved.length) {
+            this.uniforms.uMBHasMask.value = 0;
+            return;
+        }
+
+        const prevRT = renderer.getRenderTarget();
+        const prevAutoClear = renderer.autoClear;
+        const prevShadowAuto = renderer.shadowMap.autoUpdate;
+        const prevAlpha = renderer.getClearAlpha();
+        renderer.getClearColor(this._prevCol);
+        try {
+            this.maskScene.children = roots;
+            renderer.shadowMap.autoUpdate = false;
+            renderer.autoClear = true;
+            renderer.setRenderTarget(this.maskTarget);
+            renderer.setClearColor(0x000000, 1);
+            renderer.clear(true, true, false);
+            renderer.render(this.maskScene, camera);
+            this.uniforms.tCharMask.value = this.maskTarget.texture;
+            this.uniforms.uMBHasMask.value = 1;
+        } finally {
+            this.maskScene.children = [];
+            for (let i = 0; i < saved.length; i += 2) saved[i].material = saved[i + 1];
+            renderer.shadowMap.autoUpdate = prevShadowAuto;
+            renderer.autoClear = prevAutoClear;
+            renderer.setClearColor(this._prevCol, prevAlpha);
+            renderer.setRenderTarget(prevRT);
+        }
+    },
+
+    tick(dt) {
+        if (!this.active() || typeof camera === 'undefined' || !camera || window.PandoraGamePaused) {
+            this.reset();
+            return;
+        }
+        camera.updateMatrixWorld();
+        const e = camera.matrixWorld.elements;
+        this._right.set(e[0], e[1], e[2]).normalize();
+        this._up.set(e[4], e[5], e[6]).normalize();
+        this._fwd.set(-e[8], -e[9], -e[10]).normalize();
+        const pos = camera.position;
+
+        if (!this.hasPrev || !(dt > 0.0005 && dt < 0.12)) {
+            this.prevPos.copy(pos);
+            this.prevFwd.copy(this._fwd);
+            this.hasPrev = true;
+            this.uniforms.uMBVel.value.set(0, 0, 0);
+            return;
+        }
+
+        this._move.subVectors(pos, this.prevPos);
+        const dotFwd = this.prevFwd.dot(this._fwd);
+        // Lompatan kamera / teleportasi -> lewati 1 frame agar tidak menyapu layar
+        if (this._move.lengthSq() > 16 || dotFwd < 0.72) {
+            this.prevPos.copy(pos);
+            this.prevFwd.copy(this._fwd);
+            this.uniforms.uMBVel.value.set(0, 0, 0);
+            return;
+        }
+
+        const fovRad = THREE.MathUtils.degToRad(camera.fov || 60);
+        const tanHalf = Math.max(0.15, Math.tan(fovRad * 0.5));
+        const aspect = Math.max(0.5, camera.aspect || 1.77);
+        const rotRight = this.prevFwd.dot(this._right);
+        const rotUp = this.prevFwd.dot(this._up);
+        let vx = rotRight / (2 * tanHalf * aspect);
+        let vy = rotUp / (2 * tanHalf);
+
+        vx -= this._move.dot(this._right) * 0.032 / aspect;
+        vy -= this._move.dot(this._up) * 0.032;
+
+        const shutter = THREE.MathUtils.clamp(0.01667 / dt, 0.35, 2.2) * 0.85;
+        vx *= shutter;
+        vy *= shutter;
+
+        const fwdSpeed = this._move.dot(this._fwd) / dt;
+        const zoom = THREE.MathUtils.clamp((fwdSpeed - 3.2) * 0.0055, 0, 0.026);
+
+        const cur = this.uniforms.uMBVel.value;
+        const blend = 1 - Math.exp(-dt * 28);
+        cur.x += (vx - cur.x) * blend;
+        cur.y += (vy - cur.y) * blend;
+        cur.z += (zoom - cur.z) * blend;
+
+        this.prevPos.copy(pos);
+        this.prevFwd.copy(this._fwd);
+    }
+};
+window.PandoraMotionBlur = PandoraMotionBlur;
+
 const PandoraPostFX = {
     target: null,
     lightTarget: null,
@@ -170,12 +390,14 @@ const PandoraPostFX = {
             uniform float uAspect;
             varying vec2 vUv;
             varying float vVisible;
+            ${MOTION_BLUR_GLSL}
             ${typeof TONE_GRADE_GLSL !== 'undefined' ? TONE_GRADE_GLSL : 'vec3 toneGrade(vec3 c, vec2 uv, float m) { return c; }'}
             vec3 screen(vec3 a, vec3 b) {
                 return 1.0 - (1.0 - a) * (1.0 - clamp(b, 0.0, 1.0));
             }
             void main() {
-                vec3 color = texture2D(tColor, vUv).rgb;
+                vec4 baseSample = sampleMotionBlur(tColor, vUv);
+                vec3 color = baseSample.rgb;
                 vec4 light = texture2D(tLight, vUv);
                 color = screen(color, light.rgb * uStrength.x);
                 color = screen(color, vec3(1.0, 0.95, 0.84) * light.a * uStrength.y);
@@ -195,7 +417,7 @@ const PandoraPostFX = {
                 flare += vec3(1.0, 0.9, 0.75) * smoothstep(0.02, 0.0, abs(dist - 0.32)) * 0.035;
                 color = screen(color, flare * vVisible);
                 // Mode tone sinematik (tone-grade.js) di akhir, setelah cahaya & flare
-                gl_FragColor = vec4(toneGrade(color, vUv, texture2D(tColor, vUv).a), 1.0);
+                gl_FragColor = vec4(toneGrade(color, vUv, baseSample.a), 1.0);
             }
         `, {
             tColor: { value: null },
@@ -203,6 +425,7 @@ const PandoraPostFX = {
             uStrength: { value: new THREE.Vector3(POST_FX_BLOOM_STRENGTH, POST_FX_SHAFT_STRENGTH, POST_FX_GLOW) },
             uSun: { value: new THREE.Vector3() },
             uAspect: { value: 1 },
+            ...PandoraMotionBlur.uniforms,
             ...(window.PandoraTone ? PandoraTone.uniforms : {})
         });
         const quadScene = new THREE.Scene();
@@ -223,6 +446,7 @@ const PandoraPostFX = {
         const lightMat = lite ? quad.lightLite : quad.light;
 
         renderSceneTo(this.target);
+        PandoraMotionBlur.renderMask(width, height);
 
         // Matahari di layar; di belakang kamera berarti tidak ada berkas maupun flare
         this.sun.copy(sunLight.position).sub(sunLight.target.position).normalize();

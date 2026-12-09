@@ -13,6 +13,10 @@ function triggerWolfKick() {
     const now = (typeof performance !== 'undefined') ? performance.now() : Date.now();
     if (now - lastKickTriggerTime < 40) return;
     lastKickTriggerTime = now;
+    // Dekat batu daratan: segitiga = duduk / berdiri (hero dengan stand-to-sitting.fbx)
+    if (window.PandoraRockSeat && PandoraRockSeat.request()) return;
+    // Saat membawa joran: jangan menendang jika tidak sedang di dekat batu
+    if (window.PandoraFishing && PandoraFishing.equipped) return;
     // Tangan kosong + hero punya triangle.fbx: segitiga memutar klip itu, bukan tendangan
     if (window.PandoraPadMoves && PandoraPadMoves.request('triangle')) return;
 
@@ -25,6 +29,7 @@ window.triggerWolfKick = triggerWolfKick;
 
 let lastPunchTriggerTime = 0;
 function triggerWolfPunch() {
+    if (window.PandoraRockSeat && PandoraRockSeat.active) return; // sedang duduk / menuju batu
     if (window.PandoraUltimateCasting || window.PandoraFishingBusy || isPlayerDodging()) return;
     // Debounce 40ms agar pointerdown + mousedown fisik dihitung tepat 1x klik per input
     const now = (typeof performance !== 'undefined') ? performance.now() : Date.now();
@@ -164,7 +169,13 @@ function clearFishingPending() {
 function fishingMouseDown(e) {
     if (e.pointerType === 'touch') return false;
     if (!fishingOwnsMouse()) return false;
-    if (e.button === 2) { e.preventDefault(); return true; }
+    if (e.button === 2) {
+        // joran dipegang: klik kanan tetap bisa duduk / berdiri di batu (memancing sambil duduk)
+        if (isHudTarget(e) || overlayOwnsPointer()) return true;
+        e.preventDefault();
+        if (!window.PandoraFishingBusy && window.PandoraRockSeat) PandoraRockSeat.request();
+        return true;
+    }
     if (e.button !== 0) return false;
     isLeftButtonHeld = false;
     if (fishingMouseHeld || fishingMousePending || isHudTarget(e) || overlayOwnsPointer()) return true;
@@ -534,6 +545,9 @@ function startPlayMode() {
     if (typeof window.glbImporterInstance !== 'undefined' && window.glbImporterInstance.boxHelpers) {
         window.glbImporterInstance.boxHelpers.forEach(h => { h.visible = false; });
     }
+    if (typeof window.glbImporterInstance !== 'undefined' && window.glbImporterInstance.seatHelper) {
+        window.glbImporterInstance.seatHelper.visible = false;
+    }
     if (typeof window.glbImporterInstance !== 'undefined' && window.glbImporterInstance.transformControl) {
         window.glbImporterInstance.transformControl.detach();
     }
@@ -600,6 +614,7 @@ function startPlayMode() {
         PandoraDodge.stop(wolfCharacter);
         PandoraDodge.load();
     }
+    if (window.PandoraRockSeat) PandoraRockSeat.reset(wolfCharacter);
     if (window.PandoraPadMoves) PandoraPadMoves.stop(wolfCharacter, true);
     if (window.PandoraPebbleThrow) PandoraPebbleThrow.cancel(wolfCharacter);
     if (window.PandoraFishBag && PandoraFishBag.isOpen) PandoraFishBag.close();
@@ -625,6 +640,7 @@ function startPlayMode() {
 }
 
 function stopPlayMode() {
+    if (window.PandoraRockSeat) PandoraRockSeat.reset(wolfCharacter);
     if (window.PandoraBackflip) PandoraBackflip.stop(wolfCharacter);
     if (window.PandoraDodge) PandoraDodge.stop(wolfCharacter);
     if (window.PandoraPadMoves) PandoraPadMoves.stop(wolfCharacter, true);
@@ -768,6 +784,7 @@ function stopPlayMode() {
         if (gi.setSelection && gi.selection) gi.setSelection(gi.selectedRecords(), gi.importedObjectsList[gi.selectedIndex]);
         else if (gi.selectedIndex >= 0) gi.selectObject(gi.selectedIndex);
         if (gi.boxHelpers) gi.boxHelpers.forEach(h => { h.visible = true; });
+        if (gi.updateSeatHelper) gi.updateSeatHelper();
     }
     if (typeof updateViewportSize === 'function') updateViewportSize();
     if (typeof updateActiveModeHUD === 'function') {

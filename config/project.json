@@ -1,17 +1,20 @@
 {
-    "name": "Pandora Game",
+    "name": "Hookland",
     "startStageId": "terania",
     "stageOrder": [
         "terania",
         "river",
         "fisher"
     ],
-    "playableStages": [],
+    "playableStages": [
+        "river",
+        "fisher"
+    ],
     "allowedDomains": "",
     "titleBackground": "",
     "titleBackgroundDim": 45,
     "titleBackgroundPos": "center",
-    "titleTheme": "classic",
-    "titleLogo": "",
-    "studioLogo": ""
+    "titleTheme": "wood",
+    "titleLogo": "assets\/ui\/hookland-logo.webp",
+    "studioLogo": "assets\/ui\/studio-logo.webp"
 }

@@ -221,7 +221,9 @@ function serializeImportedObjects() {
         rotY: o.rotY || 0,
         rotZ: Math.round(o.root.rotation.z * 10000) / 10000,
         scale: o.scale || 1.0,
-        hasCollision: !!o.hasCollision
+        hasCollision: !!o.hasCollision,
+        ...(o.isSittable ? { isSittable: true } : {}),
+        ...(o.isSittable && o.seatYawOffset ? { seatYawOffset: o.seatYawOffset } : {})
     }));
     return objects.concat(window.PandoraImportedObjects ? PandoraImportedObjects.missing : []);
 }

@@ -2025,59 +2025,38 @@ body.fish-bag-open #fish-drop-tags { display: none; }
     font-variant-numeric: tabular-nums;
 }
 
-/* Prompt ambil ikan di daratan (tombol O / Q) — menempati posisi bersih di bawah tengah */
-#fish-drop-prompt {
+/* Prompt ambil ikan & prompt kerikil: 100% senada dengan .fh-hint ("O | Lempar kail · Tahan untuk tenaga") */
+#fish-drop-prompt,
+#pebble-prompt {
     position: fixed;
     left: 50%;
     bottom: max(26px, calc(env(safe-area-inset-bottom) + 18px));
     transform: translate(-50%, 6px);
     z-index: 9992;
-    display: inline-flex;
+    display: flex;
     align-items: center;
-    gap: 8px;
-    padding: 7px 14px 7px 9px;
-    background: rgba(11, 15, 22, 0.92);
-    border: 1px solid rgba(224, 234, 248, 0.16);
-    border-left: 2.5px solid #e85a4a;
-    border-radius: 2px;
-    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.58), 0 0 14px rgba(232, 90, 74, 0.22);
-    color: #eef2f7;
-    font-family: 'Inter', 'Segoe UI', sans-serif;
+    gap: 9px;
+    padding: 7px 14px 7px 8px;
+    background: var(--fish-char);
+    border-radius: 999px;
+    box-shadow: inset 0 0 0 1px rgba(239, 230, 210, 0.12);
+    color: var(--fish-cream);
+    font: 400 13px/1 'Inter', 'Segoe UI', sans-serif;
     pointer-events: none;
     opacity: 0;
-    transition: opacity 0.14s ease-out, transform 0.14s ease-out;
+    transition: opacity 0.18s ease-out, transform 0.18s ease-out;
     white-space: nowrap;
 }
 @media (max-height: 500px), (pointer: coarse) {
-    #fish-drop-prompt { bottom: max(58px, calc(env(safe-area-inset-bottom) + 50px)); }
+    #fish-drop-prompt,
+    #pebble-prompt { bottom: max(58px, calc(env(safe-area-inset-bottom) + 50px)); }
 }
-#fish-drop-prompt.visible { opacity: 1; transform: translate(-50%, 0); }
+#fish-drop-prompt.visible,
+#pebble-prompt.visible { opacity: 1; transform: translate(-50%, 0); }
 body:not(.play-mode-active) #fish-drop-prompt,
-body.fish-bag-open #fish-drop-prompt { display: none; }
-#fish-drop-prompt kbd {
-    display: inline-block;
-    min-width: 18px;
-    padding: 2px 5px;
-    border: 1px solid rgba(232, 90, 74, 0.65);
-    border-radius: 2px;
-    background: rgba(232, 90, 74, 0.18);
-    color: #fff;
-    font: 700 11px/1 var(--ui-cond);
-    text-align: center;
-}
-#fish-drop-prompt .fdp-o {
-    display: inline-block;
-    width: 13px;
-    height: 13px;
-    border: 2.2px solid #f2a6a6;
-    border-radius: 50%;
-}
-#fish-drop-prompt b {
-    font: 700 12.5px/1 var(--ui-cond);
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    color: #fff;
-}
+body.fish-bag-open #fish-drop-prompt,
+body:not(.play-mode-active) #pebble-prompt,
+body.fish-bag-open #pebble-prompt { display: none; }
 #fish-drop-prompt em {
     font: 600 11px/1 'Inter', sans-serif;
     font-style: normal;

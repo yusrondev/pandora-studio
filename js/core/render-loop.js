@@ -487,6 +487,7 @@ function animate(rafTs) {
     // ikan yang dipamerkan (digantung di pinggang kanan) & ikan yang dibuang/dibagikan di dunia
     if (window.PandoraFishShow) PandoraFishShow.update(delta);
     if (window.PandoraFishDrop) PandoraFishDrop.update(delta);
+    if (window.PandoraPebbleThrow) PandoraPebbleThrow.update(delta);
     // suara rekaman: langkah dari kontak telapak kaki + loop suasana (hutan, angin, air)
     if (window.PandoraSFX) PandoraSFX.update(delta);
 

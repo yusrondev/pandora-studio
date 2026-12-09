@@ -192,9 +192,23 @@ const PandoraFishing = {
     get equipped() { return this.state !== 'none' && this.state !== 'unequip'; },
     get busy() { return !['none', 'held', 'equip', 'unequip'].includes(this.state); },
 
+    // Batas maksimal kedalaman air untuk memancing: air tidak boleh menyentuh bagian bawah perut (tulang Hips)
+    isWaterTooDeepToFish() {
+        if (window.isFoxShoulderInWater || (typeof isFoxSwimmingDeep !== 'undefined' && isFoxSwimmingDeep)) return true;
+        const w = window.wolfCharacter;
+        if (!w || !w.root) return false;
+        const pos = w.root.position;
+        const wi = this.waterInfo(pos.x, pos.z);
+        if (!(wi && wi.depth > 0.05 && wi.level === wi.level)) return false;
+        const H = window.PandoraHitboxSystem;
+        const hips = H && H.resolveBone ? H.resolveBone(w, 'Hips') : null;
+        const lowerBellyY = hips ? hips.getWorldPosition(_fv1).y : (pos.y + 0.96);
+        return wi.level >= lowerBellyY - 0.02;
+    },
+
     equip(rodId) {
-        if (window.isFoxShoulderInWater || (typeof isFoxSwimmingDeep !== 'undefined' && isFoxSwimmingDeep)) {
-            this.toast('Sedang berenang', 'Naik ke darat atau air dangkal untuk memakai joran', 'warn');
+        if (this.isWaterTooDeepToFish()) {
+            this.toast('Air terlalu dalam', 'Mundur ke darat atau air lebih dangkal untuk memancing', 'warn');
             return;
         }
         if (this.busy) {
@@ -268,6 +282,10 @@ const PandoraFishing = {
         switch (this.state) {
             case 'equip':
             case 'held':
+                if (this.isWaterTooDeepToFish()) {
+                    this.toast('Air terlalu dalam', 'Mundur ke air lebih dangkal untuk memancing', 'warn');
+                    return true;
+                }
                 if (!this.canCastNow()) return false;
                 // tas penuh: tidak melempar; ingatkan untuk membuang ikan dulu
                 if (this.bagFull()) { this.warnBagFull(); return true; }
@@ -311,7 +329,7 @@ const PandoraFishing = {
         if (window.PandoraDodge && PandoraDodge.isBusy(w)) return false;
         if (window.PandoraBackflip && PandoraBackflip.active) return false;
         if (window.PandoraUltimateCasting) return false;
-        if (typeof isFoxSwimmingDeep !== 'undefined' && isFoxSwimmingDeep) return false;
+        if (this.isWaterTooDeepToFish()) return false;
         return true;
     },
 
@@ -417,9 +435,8 @@ const PandoraFishing = {
             PandoraFishingRig.release();
             return;
         }
-        // kena pukul: batalkan lemparan; mulai berenang: joran otomatis disimpan ke mode tangan kosong
-        const isSwimmingNow = !!window.isFoxShoulderInWater || (typeof isFoxSwimmingDeep !== 'undefined' && isFoxSwimmingDeep);
-        if (isSwimmingNow && this.equipped) {
+        // kena pukul: batalkan lemparan; air menyentuh bawah perut / mulai berenang: joran otomatis disimpan ke tangan kosong
+        if (this.equipped && this.isWaterTooDeepToFish()) {
             this.abortFish(true);
             this.snapRigHome();
             this.setState('unequip');

@@ -61,7 +61,7 @@ window.addEventListener('keydown', (e) => {
         // Saat joran dipegang, Q = lempar / sentak / gulung (lihat js/fishing/fishing-system.js)
         // Tangan kosong + hero punya circle.fbx: Q memutar klip itu, bukan dodge
         if (!e.repeat && !(window.PandoraFishing && PandoraFishing.onCircleDown())) {
-            if (window.PandoraPadMoves && PandoraPadMoves.request('circle')) { /* ditangani */ }
+            if (window.PandoraPebbleThrow && PandoraPebbleThrow.onCircleDown()) { /* ambil / bidik kerikil */ }
             else if (window.PandoraDodge) PandoraDodge.request();
         }
     }
@@ -102,6 +102,7 @@ window.addEventListener('keyup', (e) => {
     if (k === 'q' || code === 'KeyQ') {
         keys.q = false;
         if (window.PandoraFishing) PandoraFishing.onCircleUp();
+        if (window.PandoraPebbleThrow) PandoraPebbleThrow.onCircleUp();
     }
 
     // FIX BUG: Saat pemain melepas tombol gerak, reset idleTimer seketika ke 0.0
@@ -1037,10 +1038,17 @@ function updateWolfPhysics(dt, elapsed) {
         if (keys.d) inputX += 1.0;
     }
 
-    const inputMag = Math.hypot(inputX, inputY);
+    let inputMag = Math.hypot(inputX, inputY);
     if (inputMag > 1.0) {
         inputX /= inputMag;
         inputY /= inputMag;
+    }
+    // Saat membidik/melempar kerikil: simpan input analog untuk mengarahkan target & kunci gerak jalan karakter
+    window._pebbleAimInput = { x: inputX, y: inputY };
+    if (window.PandoraPebbleThrow && (PandoraPebbleThrow.state === 'aim' || PandoraPebbleThrow.state === 'throw')) {
+        inputX = 0;
+        inputY = 0;
+        inputMag = 0;
     }
     window.currentFoxInputMag = inputMag;
 
@@ -1960,9 +1968,24 @@ function updateWolfPhysics(dt, elapsed) {
         currentTargetPos.addScaledVector(combatFocusOffset, combatWeight);
     }
 
+    // Kamera bidik lempar kerikil: geser pivot secara fisik ke sisi kanan karakter & sedikit lebih tinggi
+    const aimingPebble = !!(window.PandoraPebbleThrow && PandoraPebbleThrow.state === 'aim');
+    window._pebbleAimCamBlend = THREE.MathUtils.lerp(window._pebbleAimCamBlend || 0, aimingPebble ? 1 : 0, Math.min(1, dt * 8.5));
+    const aimK = window._pebbleAimCamBlend;
+    if (aimK > 0.001 && foxRoot) {
+        const fYaw = foxRoot.rotation.y || 0;
+        const rX = -Math.cos(fYaw);
+        const rZ = Math.sin(fYaw);
+        const fX = Math.sin(fYaw);
+        const fZ = Math.cos(fYaw);
+        currentTargetPos.x += (rX * 0.56 + fX * 0.25) * aimK;
+        currentTargetPos.z += (rZ * 0.56 + fZ * 0.25) * aimK;
+        currentTargetPos.y += 0.36 * aimK;
+    }
+
     // Modern AAA spring-arm focus target lag:
     // Fokus kamera mengikuti rubah secara halus dengan sedikit lagging inersia natural
-    const posLagSpeed = THREE.MathUtils.lerp(8.5, 12.0, Math.max(bossWeight, combatWeight));
+    const posLagSpeed = THREE.MathUtils.lerp(8.5, 12.0, Math.max(bossWeight, combatWeight, aimK));
     const posAlpha = 1.0 - Math.exp(-posLagSpeed * dt);
     controls.target.x = THREE.MathUtils.lerp(controls.target.x, currentTargetPos.x, posAlpha);
     controls.target.z = THREE.MathUtils.lerp(controls.target.z, currentTargetPos.z, posAlpha);
@@ -2052,6 +2075,17 @@ function updateWolfPhysics(dt, elapsed) {
         camOrbitPitch += (goal - camOrbitPitch) * Math.min(1, EXPLORE_CAM_PITCH_RETURN * dt) * exploreWeight * camMoveK;
     }
 
+    // Saat membidik kerikil, kamera over-the-right-shoulder mengikuti hadap karakter & agak ke atas
+    if (aimingPebble && foxRoot) {
+        const behindYaw = (foxRoot.rotation.y || 0) + Math.PI;
+        const diffYaw = Math.atan2(Math.sin(behindYaw - camOrbitYaw), Math.cos(behindYaw - camOrbitYaw));
+        camOrbitYaw += diffYaw * Math.min(1, dt * 7.5);
+        if (!isUserHoldingCamera) {
+            const aimGoalPitch = THREE.MathUtils.degToRad(22);
+            camOrbitPitch += (aimGoalPitch - camOrbitPitch) * Math.min(1, dt * 5.0);
+        }
+    }
+
     window.camOrbitYaw = camOrbitYaw;
     window.camOrbitPitch = camOrbitPitch;
 
@@ -2134,8 +2168,13 @@ function updateWolfPhysics(dt, elapsed) {
         effectiveTargetDist = Math.max(AUTO_ZOOM_MIN_DIST, effectiveTargetDist - _autoZoomOutDist);
     }
 
-    // Saat karakter tertutup kamera menyusul cepat; zoom biasa tetap halus
-    const zoomLerpRate = _autoZoomOutActive ? 14.0 : 4.5;
+    // Zoom kamera lebih dekat & fokus di atas pundak kanan saat membidik lempar kerikil
+    if (aimK > 0.001) {
+        effectiveTargetDist = THREE.MathUtils.lerp(effectiveTargetDist, Math.min(effectiveTargetDist, 1.55), aimK);
+    }
+
+    // Saat karakter tertutup kamera menyusul cepat; saat membidik lempar kerikil juga responsif
+    const zoomLerpRate = _autoZoomOutActive ? 14.0 : (aimK > 0.01 ? 10.5 : 4.5);
     currentCamDist += (effectiveTargetDist - currentCamDist) * Math.min(1.0, zoomLerpRate * dt);
 
     // Spring arm: maju cepat ke depan benda padat yang menutupi, lalu kembali pelan setelah bebas
@@ -2149,13 +2188,11 @@ function updateWolfPhysics(dt, elapsed) {
     }
     camera.position.copy(controls.target).addScaledVector(rayDir, Math.min(currentCamDist, _springArmDist));
 
-    // FOV: eksplorasi sedikit lebih lebar (pemandangan), pertarungan kembali normal
-    const camFov = THREE.MathUtils.lerp(BASE_CAM_FOV, EXPLORE_CAM_FOV, exploreWeight);
+    // FOV: eksplorasi sedikit lebih lebar (pemandangan), saat membidik kerikil agak zoom fokus
+    const camFov = THREE.MathUtils.lerp(THREE.MathUtils.lerp(BASE_CAM_FOV, EXPLORE_CAM_FOV, exploreWeight), 46, aimK);
     if (Math.abs(camera.fov - camFov) > 0.001) { camera.fov = camFov; camera.updateProjectionMatrix(); }
-    // Kamera bahu: gambarnya yang digeser (terhadap lebar layar), bukan posisi kamera, karena yaw kamera
-    // dihitung ulang dari posisi kamera tiap frame. setViewOffset menurunkan aspect dari ukuran penuh,
-    // jadi ukurannya harus mengikuti aspect layar.
-    const camShoulder = PLAY_CAMERA_SHOULDER + EXPLORE_CAM_SHOULDER * exploreWeight;
+    // Kamera bahu: offset layar ringan melengkapi pergeseran fisik kamera ke sisi kanan bahu
+    const camShoulder = THREE.MathUtils.lerp(PLAY_CAMERA_SHOULDER + EXPLORE_CAM_SHOULDER * exploreWeight, 0.10, aimK);
     if (Math.abs(camShoulder) > 0.0005) {
         camera.setViewOffset(camera.aspect, 1, camera.aspect * camShoulder, 0, camera.aspect, 1);
     } else if (camera.view && camera.view.enabled) {

@@ -3035,7 +3035,7 @@ function createWolfCharacterModel(speciesKey = 'red') {
                 this.actions.treadingWater.timeScale = 1.0;
             }
 
-            // Pose jutsu menimpa semua animasi lain selama menu L1 terbuka
+            // Pose jutsu / bidik lempar (throw-object.fbx asli) menimpa animasi lain secara penuh
             if (this.castAction) {
                 const realDt = dt / (window.PandoraTimeScale || 1);
                 this.castWeight = THREE.MathUtils.lerp(this.castWeight || 0, this.castTarget || 0, Math.min(1.0, 14.0 * realDt));
@@ -4358,8 +4358,12 @@ window.createEnemyCharacterModel = createEnemyFoxTreeModel;
                     }
                 });
 
-                // Pasang klip aksi kombat & lompat (LoopOnce)
-                ['jump', 'jumpNormal', 'kick1', 'kick2', 'kick3', 'flyingKick', 'punch1', 'punch2', 'punch3', 'flyingPunch', 'hit1', 'hit2', 'dead1', 'dead2'].forEach(k => {
+                // Pasang klip aksi kombat, lempar & lompat (LoopOnce)
+                if (!this.clips.throwObject && this.clips.throw_object) {
+                    this.clips.throwObject = this.clips.throw_object;
+                    delete this.clips.throw_object;
+                }
+                ['throwObject', 'jump', 'jumpNormal', 'kick1', 'kick2', 'kick3', 'flyingKick', 'punch1', 'punch2', 'punch3', 'flyingPunch', 'hit1', 'hit2', 'dead1', 'dead2'].forEach(k => {
                     if (this.clips[k]) {
                         const sanitized = sanitizeAnimationClipForModel(this.clips[k], modelClone);
                         if (k === 'jump') getJumpRootMotion(sanitized); // Kunci X/Z Hips sejak awal, juga saat jatuh bebas

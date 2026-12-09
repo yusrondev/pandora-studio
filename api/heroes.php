@@ -79,6 +79,7 @@ function mapCharacterFbxSlots($fbxFiles, $allowFallbackFirstAsIdle = true) {
         'run'         => ['run.fbx', 'running.fbx', 'sprint.fbx'],
         'swimming'    => ['swimming.fbx', 'swim.fbx'],
         'treadingWater' => ['treading-water.fbx', 'treading_water.fbx', 'tread.fbx'],
+        'throwObject' => ['throw-object.fbx', 'throw_object.fbx'],
         'block'       => ['block.fbx', 'shield.fbx', 'guard.fbx'],
         'jump'        => ['jump-withrun.fbx', 'jump_withrun.fbx', 'jump.fbx'],
         'jumpNormal'  => ['jump-normal.fbx', 'jump_normal.fbx', 'backflip.fbx'],

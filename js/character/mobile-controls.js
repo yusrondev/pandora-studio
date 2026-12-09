@@ -276,11 +276,12 @@ function initMobileControls() {
             btnShield.classList.add('active');
             setTimeout(() => { btnShield.classList.remove('active'); }, 180);
             if (window.PandoraFishing && PandoraFishing.onCircleDown()) return;
-            if (window.PandoraPadMoves && PandoraPadMoves.request('circle')) return;
+            if (window.PandoraPebbleThrow && PandoraPebbleThrow.onCircleDown()) return;
             if (window.PandoraDodge) PandoraDodge.request();
         };
         const releaseCircle = () => {
             if (window.PandoraFishing) PandoraFishing.onCircleUp();
+            if (window.PandoraPebbleThrow) PandoraPebbleThrow.onCircleUp();
         };
         btnShield.addEventListener('touchstart', (e) => {
             e.preventDefault();
@@ -298,12 +299,23 @@ function initMobileControls() {
         btnShield.addEventListener('touchend', endTouch, { passive: false });
         btnShield.addEventListener('touchcancel', endTouch, { passive: false });
 
-        btnShield.addEventListener('click', (e) => {
+        let mouseCircleHeld = false;
+        btnShield.addEventListener('mousedown', (e) => {
             e.preventDefault();
+            e.stopPropagation();
             const now = (typeof performance !== 'undefined') ? performance.now() : Date.now();
             if (now - lastDodgeTouchTime < 450) return; // Sudah diproses oleh touchstart
+            mouseCircleHeld = true;
             pressDodge();
+        });
+        window.addEventListener('mouseup', () => {
+            if (!mouseCircleHeld) return;
+            mouseCircleHeld = false;
             releaseCircle();
+        });
+        btnShield.addEventListener('click', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
         });
     }
 }

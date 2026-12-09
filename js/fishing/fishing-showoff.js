@@ -739,9 +739,9 @@
                 }
                 const info = FISH_SPECIES_INFO[near.sp];
                 const kgTxt = typeof fishBagKg === 'function' ? fishBagKg(near.kg) : (near.kg.toFixed(2) + ' kg');
-                const key = (window.matchMedia && window.matchMedia('(pointer: coarse)').matches)
-                    ? '<span class="fdp-o"></span>' : '<kbd>Q</kbd>';
-                this.promptEl.innerHTML = `${key}<b>Ambil ${info ? info.name : near.sp}</b><em>${kgTxt}</em>`;
+                const coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+                const key = coarse ? '<span class="fh-key"><span class="fh-o"></span></span>' : '<span class="fh-key"><span class="fh-o"></span>Q</span>';
+                this.promptEl.innerHTML = `${key}<span>Ambil ${info ? info.name : near.sp} · ${kgTxt}</span>`;
                 this.promptEl.classList.add('visible');
                 if (oLab) oLab.textContent = 'Ambil';
             } else {

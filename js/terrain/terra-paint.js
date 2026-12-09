@@ -1168,6 +1168,60 @@ void terrainSample(vec3 baseCol){
         });
         commit(pebbleSc, st, fadeP, PR * 0.55, PR);
     }
+    // Cek kepadatan kerikil di koordinat dunia (x, z) untuk fitur ambil & lempar kerikil
+    TP.pebbleWeightAt = (x, z) => {
+        if (!TP.ready || !W || !OM || !inMap(x, z, 1)) return 0;
+        const si = sIdx(x, z), o = si * NL;
+        return Math.max((W[o + 3] || 0) + (W[o + 4] || 0) * 0.35 + (W[o + 8] || 0) * 0.15, (OM[2] && OM[2][si] ? OM[2][si] / 255 : 0));
+    };
+    // Cek apakah kaki karakter benar-benar menapak langsung di atas kerikil 3D (TerraPebbles3D)
+    TP.hasPebbleAtFoot = (x, y, z, radius = 0.34) => {
+        if (!TP.ready || !inMap(x, z, 1)) return false;
+        const r2 = radius * radius;
+        if (pebbleSc && pebbleSc.live && pebbleSc.live.size > 0) {
+            for (const m of pebbleSc.live.values()) {
+                if (!m || !m.visible || !m.count) continue;
+                const bs = m.geometry && m.geometry.boundingSphere;
+                if (bs && bs.radius > 0) {
+                    const dx = x - bs.center.x, dz = z - bs.center.z;
+                    const lim = bs.radius + radius + 0.5;
+                    if (dx * dx + dz * dz > lim * lim) continue;
+                }
+                const arr = m.instanceMatrix && m.instanceMatrix.array;
+                if (!arr) continue;
+                for (let i = 0, n = m.count; i < n; i++) {
+                    const o = i * 16;
+                    const dx = arr[o + 12] - x, dz = arr[o + 14] - z;
+                    if (dx * dx + dz * dz <= r2 && Math.abs(arr[o + 13] - y) <= 0.45) return true;
+                }
+            }
+            return false;
+        }
+        return TP.pebbleWeightAt(x, z) >= 0.45 && Math.abs(heightAt(x, z) - y) <= 0.35;
+    };
+    // Distraksi / bubarkan ikan di sekitar titik jatuhnya kerikil ke air
+    TP.scareFishAt = (x, z, radius = 7) => {
+        if (!Array.isArray(TP.fish) || !TP.fishSpecies) return 0;
+        let hit = 0;
+        for (let i = 0; i < TP.fish.length; i++) {
+            const f = TP.fish[i];
+            if (!f || !(f.y === f.y)) continue;
+            const d = Math.hypot(f.x - x, f.z - z);
+            if (d > radius) continue;
+            const P = TP.fishSpecies[f.k];
+            const k = 1 - d / radius;
+            f.st = 'flee';
+            f.t = 2.2 + k * 1.8;
+            f.scare = Math.max(f.scare || 0, 2.4 + k * 1.6);
+            f.fx = x;
+            f.fz = z;
+            f.alert = 2;
+            if (P && P.spd) { f.sp = P.spd[1]; f.tsp = P.spd[1]; }
+            f.h = Math.atan2(f.z - z, f.x - x);
+            hit++;
+        }
+        return hit;
+    };
     function* litterGen(cx, cz, camD) {
         const st = stageFor(litterSc, LN);
         const LR = Math.max(10, Q.gr * 0.8) * Math.min(1.6, Math.max(1, camD / 22)), RP = LR + SCATTER_MARGIN;

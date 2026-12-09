@@ -654,35 +654,42 @@ if (aWing != 0.0) transformed = birdWing(transformed, aBird.x);`);
         slotIndex: -1
     };
 
-    // Ukur jarak vertikal presisi dari tulang Head ke puncak kepala / topi (sekali per model karakter)
-    function getHeadTopOffset(w) {
-        if (!w || !w.modelMesh) return 0.21;
-        if (typeof w._birdHeadTopOff === 'number') return w._birdHeadTopOff;
-        const H = window.PandoraHitboxSystem;
-        const head = H && H.resolveBone ? H.resolveBone(w, 'Head') : null;
-        if (!head) return 0.21;
+    // Ukur titik puncak kepala / topi dalam RUANG LOKAL tulang Head (sekali per model karakter)
+    // sehingga saat kepala menoleh, menunduk, atau miring, posisi X/Y/Z burung ikut bergerak presisi mengikuti topi.
+    const _headInv = new THREE.Matrix4();
+    function getHeadTopLocal(w, head) {
+        if (!w || !w.modelMesh || !head) return new THREE.Vector3(0, 0.21, 0);
+        if (w._birdHeadLocalAnchor) return w._birdHeadLocalAnchor;
         w.root.updateMatrixWorld(true);
         const hp = head.getWorldPosition(_pv1);
-        let maxY = -Infinity;
+        let bestY = -Infinity;
+        let bestX = hp.x, bestZ = hp.z;
         w.modelMesh.traverse((o) => {
             if (!o.isSkinnedMesh || !o.geometry || !o.geometry.attributes.position) return;
             const pos = o.geometry.attributes.position;
-            const step = Math.max(1, Math.floor(pos.count / 900));
+            const step = Math.max(1, Math.floor(pos.count / 1200));
             for (let i = 0; i < pos.count; i += step) {
                 _pv2.fromBufferAttribute(pos, i);
                 o.boneTransform(i, _pv2);
                 _pv2.applyMatrix4(o.matrixWorld);
                 if (_pv2.y > hp.y && Math.hypot(_pv2.x - hp.x, _pv2.z - hp.z) < 0.24) {
-                    if (_pv2.y > maxY) maxY = _pv2.y;
+                    if (_pv2.y > bestY) {
+                        bestY = _pv2.y;
+                        bestX = _pv2.x;
+                        bestZ = _pv2.z;
+                    }
                 }
             }
         });
-        const off = (maxY > hp.y + 0.06 && maxY < hp.y + 0.55) ? (maxY - hp.y - 0.005) : 0.21;
-        w._birdHeadTopOff = off;
-        return off;
+        const worldCrown = (bestY > hp.y + 0.06 && bestY < hp.y + 0.55)
+            ? _pv4.set(bestX, bestY - 0.005, bestZ)
+            : _pv4.set(hp.x, hp.y + 0.21, hp.z);
+        _headInv.copy(head.matrixWorld).invert();
+        w._birdHeadLocalAnchor = worldCrown.clone().applyMatrix4(_headInv);
+        return w._birdHeadLocalAnchor;
     }
 
-    // Hitung titik pijakan dunia yang presisi (ujung joran atau puncak topi/kepala)
+    // Hitung titik pijakan dunia yang presisi (ujung joran atau titik terkunci di tulang Head)
     function computePlayerPerchPoint(spot, out) {
         const w = typeof wolfCharacter !== 'undefined' ? wolfCharacter : window.wolfCharacter;
         if (!w || !w.root || !w.root.visible) return false;
@@ -703,13 +710,12 @@ if (aWing != 0.0) transformed = birdWing(transformed, aBird.x);`);
             out.y += 0.004; // jari-jari batang ujung joran
             return true;
         }
-        // Puncak kepala / topi
+        // Puncak kepala / topi: transformasi titik anchor lokal tulang Head ke dunia tiap frame (ikut rotasi & gerak kepala X/Y/Z)
         const H = window.PandoraHitboxSystem;
         const head = H && H.resolveBone ? H.resolveBone(w, 'Head') : null;
         if (!head) return false;
         w.root.updateMatrixWorld(true);
-        head.getWorldPosition(out);
-        out.y += getHeadTopOffset(w);
+        out.copy(getHeadTopLocal(w, head)).applyMatrix4(head.matrixWorld);
         return true;
     }
 

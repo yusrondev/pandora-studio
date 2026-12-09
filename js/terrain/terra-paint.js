@@ -2797,13 +2797,14 @@ vec3 impN(vec4 n, float a, float th){ vec3 d = n.rgb / max(a, 1e-3) * 2. - 1.; r
     });
     const cpzScene = new THREE.Scene(); { const q = new THREE.Mesh(new THREE.PlaneBufferGeometry(2, 2), cpzMat); q.frustumCulled = false; cpzScene.add(q); }
     // Pantulan planar: scene dicerminkan terhadap permukaan air dekat fokus, dirender kecil lalu didistorsi gelombang
-    const REFL = { rt: null, cam: new THREE.PerspectiveCamera(), uTM: { value: new THREE.Matrix4() }, uRT: { value: null }, uOn: { value: 0 }, n: 0, plane: new THREE.Plane(), cp: new THREE.Vector4(), q: new THREE.Vector4(), v: new THREE.Vector3(), t: new THREE.Vector3(), lvl: 0, sz: new THREE.Vector2() };
-    function reflScale() {
+    // Pantulan air ter-bake (burned) sekali ke CubeMap statis: 0 pass render tambahan per frame saat bermain,
+    // mulus 60fps tanpa sendat saat berjalan, tetap beriak realtime lewat normal gelombang nW.
+    const REFL = { cubeRT: null, cubeCam: null, uCube: { value: null }, uOn: { value: 0 }, bakedKey: '', lvl: 0 };
+    function reflSize() {
         const p = (typeof PandoraSettings !== 'undefined') ? PandoraSettings.preset() : {}, l = p.label || '';
         if (l === 'Sangat rendah') return 0;
-        if (l === 'Rendah') return MOBILE ? 0.22 : 0.35;
-        if (l === 'Rendah+' || l === 'Sedang') return MOBILE ? 0.3 : 0.5;
-        return MOBILE ? 0.4 : 0.6;
+        if (l === 'Rendah') return 128;
+        return (MOBILE || Q.lite) ? 192 : 256;
     }
     // Objek Pandora yang tidak perlu ikut dipantulkan (deklarasi global skrip lain, bisa tidak ada di game hasil export)
     const PANDORA_NO_REFL = {
@@ -2825,55 +2826,76 @@ vec3 impN(vec4 n, float a, float th){ vec3 d = n.rgb / max(a, 1e-3) * 2. - 1.; r
         return u.nw;
     }
     function renderReflection() {
-        const sc = reflScale(); if (!rvMesh || !sc) { REFL.uOn.value = 0; reflLvl = NaN; return; }
-        const seg = SEG(), size = SIZE(), f = getFocus();
-        const ti = Math.round((f.x / size + 0.5) * seg), tj = Math.round((f.z / size + 0.5) * seg); let lvl = NaN;
-        for (let r = 0; r <= 40 && lvl !== lvl; r += 4) for (let a = 0; a < 8 && lvl !== lvl; a++) { const i = Math.min(seg, Math.max(0, ti + Math.round(Math.cos(a * 0.785) * r))), j = Math.min(seg, Math.max(0, tj + Math.round(Math.sin(a * 0.785) * r))), w = WL[j * VNW + i]; if (w === w) lvl = w; if (!r) break; }
-        if (lvl !== lvl) { // fokus jauh dari air: pakai level air yang paling dekat ke kamera dari sampel kasar
-            let bd = 1e18; const cx = camera.position.x, cz = camera.position.z;
-            if (wlBox) for (let j = wlBox[1]; j <= wlBox[3]; j += 4) for (let i = wlBox[0]; i <= wlBox[2]; i += 4) { const w = WL[j * VNW + i]; if (w !== w) continue; const x = (i / seg - 0.5) * size, z = (j / seg - 0.5) * size, d = (x - cx) * (x - cx) + (z - cz) * (z - cz); if (d < bd) { bd = d; lvl = w; } }
+        const res = reflSize(); if (!rvMesh || !res) { REFL.uOn.value = 0; reflLvl = NaN; return; }
+        const seg = SEG(), size = SIZE();
+        if (!wlBox) { REFL.uOn.value = 0; reflLvl = NaN; return; }
+        // Cek apakah sudah ter-bake untuk versi air, resolusi, encoding, dan warna langit saat ini
+        const sc = WU.uSkyCol.value;
+        const skyBucket = `${Math.round(sc.r * 12)}_${Math.round(sc.g * 12)}_${Math.round(sc.b * 12)}`;
+        const key = `${waterVer}|${res}|${renderer.outputEncoding}|${skyBucket}`;
+        if (!warmForce && REFL.bakedKey === key && REFL.cubeRT) {
+            REFL.uOn.value = 1;
+            reflLvl = REFL.lvl;
+            return;
         }
-        if (warmForce && lvl !== lvl && wlBox) { for (let j = wlBox[1]; j <= wlBox[3] && lvl !== lvl; j++) for (let i = wlBox[0]; i <= wlBox[2]; i++) { const w = WL[j * VNW + i]; if (w === w) { lvl = w; break; } } }
-        if (lvl !== lvl || (camera.position.y < lvl && !warmForce)) { REFL.uOn.value = 0; reflLvl = NaN; return; }
-        reflLvl = lvl;
-        REFL.n++;
+        // Hitung pusat permukaan air dan ketinggian rata-rata untuk titik bake CubeMap
+        let sumX = 0, sumZ = 0, sumY = 0, cnt = 0;
+        const step = Math.max(1, Math.floor(Math.max(wlBox[2] - wlBox[0], wlBox[3] - wlBox[1]) / 16));
+        for (let j = wlBox[1]; j <= wlBox[3]; j += step) {
+            for (let i = wlBox[0]; i <= wlBox[2]; i += step) {
+                const w = WL[j * VNW + i];
+                if (w !== w) continue;
+                sumX += (i / seg - 0.5) * size;
+                sumZ += (j / seg - 0.5) * size;
+                sumY += w;
+                cnt++;
+            }
+        }
+        if (!cnt) { REFL.uOn.value = 0; reflLvl = NaN; return; }
+        const cx = sumX / cnt, cz = sumZ / cnt, lvl = sumY / cnt;
         REFL.lvl = lvl;
-        renderer.getDrawingBufferSize(REFL.sz);
-        const Wd = Math.max(64, Math.round(REFL.sz.x * sc)), Hd = Math.max(64, Math.round(REFL.sz.y * sc));
-        if (!REFL.rt || REFL.rt.width !== Wd || REFL.rt.height !== Hd || REFL.rt.texture.encoding !== renderer.outputEncoding) {
-            if (REFL.rt) REFL.rt.dispose();
-            REFL.rt = new THREE.WebGLRenderTarget(Wd, Hd, { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, format: THREE.RGBAFormat, encoding: renderer.outputEncoding, depthBuffer: true });
-            REFL.uRT.value = REFL.rt.texture;
+        reflLvl = lvl;
+
+        if (!REFL.cubeRT || REFL.cubeRT.width !== res || REFL.cubeRT.texture.encoding !== renderer.outputEncoding) {
+            if (REFL.cubeRT) REFL.cubeRT.dispose();
+            REFL.cubeRT = new THREE.WebGLCubeRenderTarget(res, {
+                minFilter: THREE.LinearMipmapLinearFilter,
+                magFilter: THREE.LinearFilter,
+                generateMipmaps: true,
+                format: THREE.RGBAFormat,
+                encoding: renderer.outputEncoding
+            });
+            REFL.cubeCam = new THREE.CubeCamera(0.35, Math.min(camera.far || 500, 420), REFL.cubeRT);
+            REFL.uCube.value = REFL.cubeRT.texture;
         }
-        const c = REFL.cam, v = REFL.v, t = REFL.t;
-        c.fov = camera.fov; c.aspect = camera.aspect; c.near = camera.near; c.far = camera.far;
-        c.position.set(camera.position.x, 2 * lvl - camera.position.y, camera.position.z);
-        camera.getWorldDirection(v); t.copy(camera.position).add(v); t.y = 2 * lvl - t.y;
-        c.up.set(0, 1, 0).applyQuaternion(camera.quaternion); c.up.y = -c.up.y; c.lookAt(t); c.updateMatrixWorld(); c.matrixWorldInverse.copy(c.matrixWorld).invert();
-        // Proyeksi disalin persis dari kamera utama (termasuk setViewOffset kamera bahu & zoom). Dihitung ulang dari
-        // fov/aspect saja, pergeseran samping hilang: pantulan meleset, keluar tekstur dan melar di satu sisi layar.
-        // Kamera cermin membalik sumbu x layar (kanan' = -kanan), jadi geseran horizontal frustum (elemen [8]) dibalik.
-        camera.updateProjectionMatrix(); c.projectionMatrix.copy(camera.projectionMatrix); c.projectionMatrix.elements[8] *= -1; c.projectionMatrixInverse.copy(c.projectionMatrix).invert();
-        REFL.uTM.value.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1).multiply(c.projectionMatrix).multiply(c.matrixWorldInverse);
-        // bidang potong miring (oblique near plane): yang di bawah air tidak ikut terpantul
-        REFL.plane.setFromNormalAndCoplanarPoint(v.set(0, 1, 0), t.set(0, lvl - 0.03, 0)).applyMatrix4(c.matrixWorldInverse);
-        const cp = REFL.cp.set(REFL.plane.normal.x, REFL.plane.normal.y, REFL.plane.normal.z, REFL.plane.constant), e = c.projectionMatrix.elements, q = REFL.q;
-        q.x = (Math.sign(cp.x) + e[8]) / e[0]; q.y = (Math.sign(cp.y) + e[9]) / e[5]; q.z = -1; q.w = (1 + e[10]) / e[14];
-        cp.multiplyScalar(2 / cp.dot(q)); e[2] = cp.x; e[6] = cp.y; e[10] = cp.z + 1; e[14] = cp.w;
+        REFL.cubeCam.position.set(cx, lvl + 1.8, cz);
+
+        // Sembunyikan air, ikan, objek dinamis pemain/AI agar hanya lingkungan statis yang ter-burn ke pantulan
         const hide = [rvMesh, litterSc.group, pebbleSc.group, ...fishMeshes];
-        // Rumput (< 1,5 m) hanya terpantul bila tumbuh di tepi air: petak yang jauh dari air tidak ikut digambar
         for (const m of grassSc.live.values()) if (m.visible && !chunkNearWater(m)) hide.push(m);
         for (const n of ['fallingLeavesMesh']) { const o = pandoraGlobal(n); if (o && o.isObject3D) hide.push(o); }
-        if (MOBILE || Q.lite) { // HP & mode ringan: pantulan hanya pohon, batu & tebing
+        if (typeof wolfCharacter !== 'undefined' && wolfCharacter && wolfCharacter.root) hide.push(wolfCharacter.root);
+        if (window.PandoraRemotePlayers && PandoraRemotePlayers.roots) hide.push(...PandoraRemotePlayers.roots());
+        if (MOBILE || Q.lite) {
             hide.push(grassSc.group);
             for (const n of ['instancedGrassMesh', 'grassChunksGroup']) { const o = pandoraGlobal(n); if (o && o.isObject3D) hide.push(o); }
             PLANTS.forEach((P, k) => { if (!P.tree && !P.solid && fMeshes[k]) hide.push(...fMeshes[k]); });
         }
         const vis = hide.map(o => o.visible); hide.forEach(o => { o.visible = false; });
+        const prevRT = renderer.getRenderTarget();
         const su = renderer.shadowMap.needsUpdate; renderer.shadowMap.needsUpdate = false;
-        renderer.setRenderTarget(REFL.rt); renderer.clear(); plantsReflView(true); try { renderer.render(scene, c); } finally { plantsReflView(false); }
-        renderer.shadowMap.needsUpdate = su; hide.forEach((o, i) => { o.visible = vis[i]; }); REFL.uOn.value = 1;
+        plantsReflView(true);
+        try { REFL.cubeCam.update(renderer, scene); }
+        finally {
+            plantsReflView(false);
+            renderer.setRenderTarget(prevRT);
+            renderer.shadowMap.needsUpdate = su;
+            hide.forEach((o, i) => { o.visible = vis[i]; });
+        }
+        REFL.uOn.value = 1;
+        if (!warmForce) REFL.bakedKey = key;
     }
+    TP.rebakeReflection = () => { REFL.bakedKey = ''; };
     // Cahaya harus aktif juga di layer 1 (layer air), kalau tidak air tampil tanpa cahaya
     let lightSyncN = 0;
     function syncLightLayers() { if (lightSyncN++ % 30) return; scene.traverse(o => { if (o.isLight) o.layers.enable(1); }); }
@@ -3011,11 +3033,11 @@ vec3 impN(vec4 n, float a, float th){ vec3 d = n.rgb / max(a, 1e-3) * 2. - 1.; r
         renderer.setRenderTarget(RAYS.rt); renderer.render(rayScene, compCam); renderer.setRenderTarget(null); renderer.autoClear = ac;
     }
     waterMat.onBeforeCompile = sh => {
-        Object.assign(sh.uniforms, { uTime: GU.uTime, uWN: WU.uWN, uSkyCol: WU.uSkyCol, uFoamT: FOAMU.uFoamT, uFoamB: FOAMU.uFoamB, uRTM: REFL.uTM, uRefl: REFL.uRT, uReflOn: REFL.uOn, uRise: LIFE_U.uRise, uWake: WAKE_U.uWake, uTrail: WAKE_U.uTrail, uUWCol: UW.uCol, uCamUW: UW.uOn, uWader: WAKE_U.uWader, uWaderV: WAKE_U.uWaderV, uSplash: WAKE_U.uSplash, uSceneC: VOL.uCp, uSceneZ: VOL.uZ, uZPack: VOL.uZP, uDS: VOL.uDS, uResInv: VOL.uRI, uNear: VOL.uN, uFar: VOL.uF, uSceneSRGB: VOL.uSRGB });
-        sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aR; attribute vec2 aF; varying vec3 vRU; varying vec2 vRF; varying vec2 vWP; uniform mat4 uRTM; varying vec4 vRP;')
-            .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRU = aR; vRF = aF; vec4 wp4 = modelMatrix*vec4(position,1.); vWP = wp4.xz; vRP = uRTM*wp4;');
+        Object.assign(sh.uniforms, { uTime: GU.uTime, uWN: WU.uWN, uSkyCol: WU.uSkyCol, uFoamT: FOAMU.uFoamT, uFoamB: FOAMU.uFoamB, uReflCube: REFL.uCube, uReflOn: REFL.uOn, uRise: LIFE_U.uRise, uWake: WAKE_U.uWake, uTrail: WAKE_U.uTrail, uUWCol: UW.uCol, uCamUW: UW.uOn, uWader: WAKE_U.uWader, uWaderV: WAKE_U.uWaderV, uSplash: WAKE_U.uSplash, uSceneC: VOL.uCp, uSceneZ: VOL.uZ, uZPack: VOL.uZP, uDS: VOL.uDS, uResInv: VOL.uRI, uNear: VOL.uN, uFar: VOL.uF, uSceneSRGB: VOL.uSRGB });
+        sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aR; attribute vec2 aF; varying vec3 vRU; varying vec2 vRF; varying vec2 vWP; varying vec3 vWP3;')
+            .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRU = aR; vRF = aF; vec4 wp4 = modelMatrix*vec4(position,1.); vWP = wp4.xz; vWP3 = wp4.xyz;');
         sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-uniform float uTime; uniform sampler2D uWN; uniform vec3 uSkyCol; uniform sampler2D uFoamT; uniform vec4 uFoamB; uniform vec4 uRise[4]; uniform vec4 uWake[16]; uniform vec4 uTrail[64]; uniform vec3 uUWCol; uniform float uCamUW; uniform vec4 uWader[2]; uniform vec4 uWaderV[2]; uniform vec4 uSplash[2]; uniform sampler2D uRefl; uniform float uReflOn; varying vec4 vRP;
+uniform float uTime; uniform sampler2D uWN; uniform vec3 uSkyCol; uniform sampler2D uFoamT; uniform vec4 uFoamB; uniform vec4 uRise[4]; uniform vec4 uWake[16]; uniform vec4 uTrail[64]; uniform vec3 uUWCol; uniform float uCamUW; uniform vec4 uWader[2]; uniform vec4 uWaderV[2]; uniform vec4 uSplash[2]; uniform samplerCube uReflCube; uniform float uReflOn; varying vec3 vWP3;
 uniform sampler2D uSceneC; uniform sampler2D uSceneZ; uniform float uZPack; uniform float uDS; uniform vec2 uResInv; uniform float uNear; uniform float uFar; uniform float uSceneSRGB; varying vec3 vRU; varying vec2 vRF; varying vec2 vWP;
 vec2 wnt(vec2 uv){ return texture(uWN, uv).xy*2.-1.; }
 vec3 tpDec(vec4 c){ return uSceneSRGB > .5 ? sRGBToLinear(c).rgb : c.rgb; }`)
@@ -3127,11 +3149,13 @@ vec3 tpDec(vec4 c){ return uSceneSRGB > .5 ? sRGBToLinear(c).rgb : c.rgb; }`)
    hdr = toneMapping(hdr);
    #endif
    vec3 wo = hdr + scn*Tr*(1.-foam)*(1.-frS);
-   if(uReflOn > .5){ vec2 ruv = vRP.xy/vRP.w + nW.xz*vec2(.045,.03)*(.4 + kk);
-    // di luar tekstur pantulan (riak di tepi layar): pudar ke pantulan langit, bukan piksel tepi yang dijepit & melar
-    vec2 eg = min(ruv, 1. - ruv); float inR = smoothstep(0., .025, min(eg.x, eg.y));
-    vec3 rc = tpDec(texture2D(uRefl, clamp(ruv, .002, .998)));
-    wo += mix(uSkyCol*tint, rc, inR)*frS*1.05; }
+   if(uReflOn > .5){
+    vec3 viewW = normalize(cameraPosition - vWP3);
+    vec3 nRefl = normalize(vec3(nW.x * 1.15, max(nW.y, 0.25), nW.z * 1.15));
+    vec3 rDir = reflect(-viewW, nRefl);
+    rDir.y = max(rDir.y, 0.02);
+    vec3 rc = tpDec(textureCube(uReflCube, rDir));
+    wo += rc * frS * 1.05; }
    gl_FragColor = vec4(mix(scn0, min(wo, vec3(1.)), wShore), 1.); }`)
             .replace('#include <tonemapping_fragment>', '')
             .replace('#include <premultiplied_alpha_fragment>', '');

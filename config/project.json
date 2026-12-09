@@ -1,20 +1,17 @@
 {
     "name": "Hookland",
-    "startStageId": "fisher",
+    "startStageId": "terania",
     "stageOrder": [
-        "fisher",
+        "terania",
         "river",
-        "terania"
+        "fisher"
     ],
-    "playableStages": [
-        "river",
-        "terania"
-    ],
+    "playableStages": [],
     "allowedDomains": "",
-    "titleBackground": "assets\/ui\/title-background.jpg",
+    "titleBackground": "",
     "titleBackgroundDim": 45,
     "titleBackgroundPos": "center",
-    "titleTheme": "wood",
-    "titleLogo": "assets\/ui\/hookland-logo.webp",
-    "studioLogo": "assets\/ui\/studio-logo.webp"
+    "titleTheme": "classic",
+    "titleLogo": "",
+    "studioLogo": ""
 }

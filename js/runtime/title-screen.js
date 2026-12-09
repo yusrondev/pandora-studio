@@ -15,18 +15,46 @@
         return btn;
     }
 
-    // Tampil setelah splash studio selesai (kalau masih berjalan), supaya urutannya logo studio -> judul
+    // Tampil tepat saat splash studio selesai (tanpa jeda gelap jika splash sudah berakhir sebelum boot selesai)
     function revealAfterSplash(screen) {
         const splash = document.getElementById('game-splash');
-        if (!splash || !splash.isConnected) { screen.classList.add('title-in'); return; }
+        const alreadyDone = !splash || !splash.isConnected || (() => {
+            try {
+                if (parseFloat(getComputedStyle(splash).opacity) <= 0.02) return true;
+                if (typeof splash.getAnimations === 'function') {
+                    const anims = splash.getAnimations();
+                    if (anims.length && anims.every(a => a.playState === 'finished')) return true;
+                }
+            } catch (_) {}
+            return false;
+        })();
+        if (alreadyDone) {
+            if (splash && splash.isConnected) splash.remove();
+            screen.classList.add('title-in');
+            return;
+        }
         screen.classList.add('title-wait');
         const done = () => {
+            if (!screen.classList.contains('title-wait')) return;
             screen.classList.remove('title-wait');
             screen.classList.add('title-in');
+            if (splash && splash.isConnected) splash.remove();
         };
-        splash.addEventListener('animationend', (e) => { if (e.target === splash) done(); });
-        // jaga-jaga bila animasi tidak berjalan (tab tersembunyi dsb.)
-        setTimeout(() => { if (screen.classList.contains('title-wait')) done(); }, 6000);
+        splash.addEventListener('animationend', (e) => { if (e.target === splash) done(); }, { once: true });
+        // Hitung sisa durasi animasi sebenarnya agar tidak pernah menunggu 6 detik bila event terlewat
+        let waitMs = 3100;
+        try {
+            if (typeof splash.getAnimations === 'function') {
+                const anim = splash.getAnimations()[0];
+                if (anim && anim.effect && anim.effect.getComputedTiming) {
+                    const t = anim.effect.getComputedTiming();
+                    if (t.endTime > 0 && typeof anim.currentTime === 'number') {
+                        waitMs = Math.max(50, Math.min(3400, t.endTime - anim.currentTime + 80));
+                    }
+                }
+            }
+        } catch (_) {}
+        setTimeout(done, waitMs);
     }
 
     // project: { name, titleTheme, titleLogo, titleBackground... }; stages = pilihan map; onStart(stageId)

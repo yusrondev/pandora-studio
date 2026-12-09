@@ -1,6 +1,6 @@
 {
     "success": true,
-    "updatedAt": "2026-12-09T03:30:35+00:00",
+    "updatedAt": "2026-12-09T06:11:22+00:00",
     "general": {
         "basePath": "hero\/general\/",
         "files": [
@@ -132,16 +132,22 @@
                 "idle2.fbx",
                 "idle3.fbx",
                 "square.fbx",
+                "stand-to-sitting.fbx",
+                "swimming.fbx",
+                "treading-water.fbx",
                 "triangle.fbx"
             ],
             "slots": {
                 "idle": "idle.fbx",
                 "idle2": "idle2.fbx",
-                "idle3": "idle3.fbx"
+                "idle3": "idle3.fbx",
+                "swimming": "swimming.fbx",
+                "treadingWater": "treading-water.fbx"
             },
             "extraClips": {
                 "circle": "circle.fbx",
                 "square": "square.fbx",
+                "stand_to_sitting": "stand-to-sitting.fbx",
                 "triangle": "triangle.fbx"
             }
         },

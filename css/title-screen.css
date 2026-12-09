@@ -6,42 +6,44 @@
 /* font 'Hookland' dideklarasikan di game-session.css (dipakai juga layar pemuatan Play Demo) */
 
 /* ---------- Splash logo studio ---------- */
-#game-splash.has-logo { animation: game-splash-out 0.6s 2.9s ease-in forwards; }
+#game-splash.has-logo { animation: game-splash-out 0.45s 2.4s ease-out forwards; }
 #game-splash.has-logo img {
     width: min(62vw, 560px);
     height: auto;
     opacity: 0;
     transform: scale(0.97);
-    animation: studio-logo 2.9s 0.2s ease-in-out forwards;
+    animation: studio-logo 2.45s 0.1s ease-in-out forwards;
     user-select: none;
     -webkit-user-drag: none;
 }
 @keyframes studio-logo {
     0% { opacity: 0; transform: scale(0.97); }
-    32% { opacity: 1; transform: scale(1); }
-    68% { opacity: 1; transform: scale(1.01); }
+    28% { opacity: 1; transform: scale(1); }
+    72% { opacity: 1; transform: scale(1.01); }
     100% { opacity: 0; transform: scale(1.02); }
 }
 
 /* ---------- Masuknya layar judul setelah splash ---------- */
 #game-title-screen.title-wait { opacity: 0; pointer-events: none; }
-#game-title-screen.title-in { animation: title-fade-in 1.1s ease-out both; }
+#game-title-screen.title-in { animation: title-fade-in 0.55s ease-out both; }
 @keyframes title-fade-in { from { opacity: 0; } to { opacity: 1; } }
 
 /* label tombol dibungkus <span>: base.css memberi font ke '*', jadi warisi dari tombol */
 .game-menu button span { font: inherit; letter-spacing: inherit; color: inherit; }
 
-/* ---------- Gaya kayu ---------- */
+/* ---------- Gaya Dark Obsidian RPG (senada dengan Inventory UI; logo tetap dipertahankan) ---------- */
 #game-title-screen.title-wood {
     align-items: center;
     justify-content: center;
     padding: 0 0 4vh;
     background:
-        radial-gradient(70% 55% at 50% 38%, rgba(140, 210, 200, 0.22), transparent 70%),
-        linear-gradient(180deg, #1f4d55 0%, #173b42 45%, #0e2429 100%);
+        radial-gradient(62% 52% at 50% 38%, rgba(44, 68, 96, 0.24), transparent 72%),
+        linear-gradient(180deg, #0c1118 0%, #090d13 55%, #06090e 100%);
+    font-family: 'Inter', 'Segoe UI', sans-serif;
 }
-#game-title-screen.title-wood::after { box-shadow: inset 0 0 180px rgba(0, 0, 0, 0.6); }
+#game-title-screen.title-wood::after { box-shadow: inset 0 0 180px rgba(0, 0, 0, 0.72); }
 
+/* Logo judul tetap persis seperti sebelumnya */
 #game-title-screen.title-wood h1.title-logo { margin: 0 0 clamp(18px, 4vh, 44px); line-height: 0; text-align: center; }
 #game-title-screen.title-wood h1.title-logo::after { display: none; }
 #game-title-screen h1.title-logo img {
@@ -51,115 +53,98 @@
     user-select: none;
     -webkit-user-drag: none;
 }
-#game-title-screen.title-in h1.title-logo img { animation: title-logo-in 1.2s 0.1s cubic-bezier(0.2, 0.9, 0.25, 1.15) both, title-logo-bob 5s 1.4s ease-in-out infinite; }
-@keyframes title-logo-in { from { opacity: 0; transform: translateY(-24px) scale(0.92); } to { opacity: 1; transform: none; } }
+#game-title-screen.title-in h1.title-logo img { animation: title-logo-in 0.85s 0.05s cubic-bezier(0.2, 0.9, 0.25, 1.1) both, title-logo-bob 5s 1s ease-in-out infinite; }
+@keyframes title-logo-in { from { opacity: 0; transform: translateY(-18px) scale(0.94); } to { opacity: 1; transform: none; } }
 @keyframes title-logo-bob { 0%, 100% { transform: translateY(0) rotate(0); } 50% { transform: translateY(-5px) rotate(-0.4deg); } }
 
-#game-title-screen.title-wood .game-menu { align-items: center; gap: clamp(12px, 2.2vh, 20px); }
-#game-title-screen.title-in .game-menu button { animation: plank-in 0.7s cubic-bezier(0.2, 0.9, 0.3, 1.2) both; }
-#game-title-screen.title-in .game-menu button:nth-child(1) { animation-delay: 0.45s; }
-#game-title-screen.title-in .game-menu button:nth-child(2) { animation-delay: 0.58s; }
-#game-title-screen.title-in .game-menu button:nth-child(3) { animation-delay: 0.71s; }
-#game-title-screen.title-in .game-menu button:nth-child(n+4) { animation-delay: 0.8s; }
-@keyframes plank-in { from { opacity: 0; transform: translateY(18px) scale(0.9); } to { opacity: 1; transform: none; } }
+#game-title-screen.title-wood .game-menu { align-items: center; gap: clamp(9px, 1.6vh, 14px); }
+#game-title-screen.title-in .game-menu button { animation: plank-in 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.1) both; }
+#game-title-screen.title-in .game-menu button:nth-child(1) { animation-delay: 0.14s; }
+#game-title-screen.title-in .game-menu button:nth-child(2) { animation-delay: 0.22s; }
+#game-title-screen.title-in .game-menu button:nth-child(3) { animation-delay: 0.30s; }
+#game-title-screen.title-in .game-menu button:nth-child(n+4) { animation-delay: 0.36s; }
+@keyframes plank-in { from { opacity: 0; transform: translateY(12px) scale(0.96); } to { opacity: 1; transform: none; } }
 
-/* papan kayu: serat, tepi gelap, bevel terang di atas, bayangan tebal di bawah, paku di kedua ujung */
+/* Tombol menu bergaya RPG dark tactical (senada Inventory) */
 #game-title-screen.title-wood .game-menu button {
+    position: relative;
     min-width: 0;
-    width: min(400px, 80vw);
-    height: clamp(58px, 9vh, 76px);
-    padding: 0 34px;
-    border: 4px solid #3a1c0b;
-    border-radius: 14px 10px 12px 9px / 11px 14px 10px 13px;
-    background:
-        linear-gradient(180deg, rgba(255, 214, 150, 0.28) 0%, rgba(255, 214, 150, 0) 26%, rgba(0, 0, 0, 0) 70%, rgba(40, 14, 0, 0.32) 100%),
-        repeating-linear-gradient(178.6deg, rgba(60, 24, 4, 0) 0 9px, rgba(60, 24, 4, 0.22) 9px 11px, rgba(60, 24, 4, 0) 11px 17px, rgba(255, 200, 130, 0.1) 17px 18px),
-        radial-gradient(14px 5px at 28% 62%, rgba(60, 24, 4, 0.45), transparent 70%),
-        radial-gradient(10px 4px at 71% 36%, rgba(60, 24, 4, 0.4), transparent 70%),
-        linear-gradient(90deg, #8d4f22 0%, #a7642d 22%, #9a5826 50%, #ad6a31 78%, #8a4c20 100%);
-    box-shadow:
-        inset 0 3px 0 rgba(255, 216, 160, 0.35),
-        inset 0 -5px 0 rgba(48, 20, 4, 0.4),
-        0 6px 0 #2a1306,
-        0 12px 20px rgba(0, 0, 0, 0.45);
-    color: #fff1d2;
-    font: 400 clamp(20px, min(4.2vh, 6.6vw), 36px)/1 'Hookland', 'Pandora Title', sans-serif;
-    letter-spacing: 0.04em;
+    width: min(320px, 78vw);
+    height: clamp(46px, 7vh, 56px);
+    padding: 0 26px;
+    border: 1px solid rgba(224, 234, 248, 0.16);
+    border-left: 3px solid rgba(224, 234, 248, 0.28);
+    border-radius: 3px;
+    background: linear-gradient(165deg, rgba(16, 22, 32, 0.88), rgba(9, 13, 19, 0.94));
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.55);
+    color: rgba(232, 240, 250, 0.88);
+    font: 700 clamp(16px, min(2.8vh, 4.4vw), 21px)/1 var(--ui-cond, 'Barlow Condensed', 'Inter', sans-serif);
+    letter-spacing: 0.16em;
     text-align: center;
     text-transform: uppercase;
-    transition: transform 0.14s ease-out, filter 0.14s, box-shadow 0.14s;
+    transition: transform 0.14s ease-out, background 0.14s, border-color 0.14s, box-shadow 0.14s, color 0.14s;
 }
 #game-title-screen.title-wood .game-menu button span {
     position: relative;
     display: block;
-    text-shadow:
-        -2px -2px 0 #3a1c0b, 2px -2px 0 #3a1c0b, -2px 2px 0 #3a1c0b, 2px 2px 0 #3a1c0b,
-        0 -2px 0 #3a1c0b, 0 2px 0 #3a1c0b, -2px 0 0 #3a1c0b, 2px 0 0 #3a1c0b,
-        0 5px 0 rgba(42, 19, 6, 0.85);
-    transform: translateY(-2px);
+    text-shadow: 0 1px 4px rgba(0, 0, 0, 0.6);
+    transform: none;
 }
 #game-title-screen.title-wood .game-menu button::before,
-#game-title-screen.title-wood .game-menu button::after {
-    content: '';
-    position: absolute;
-    top: 50%;
-    left: 14px;
-    width: 10px;
-    height: 10px;
-    margin-top: -5px;
-    border-radius: 50%;
-    background: radial-gradient(circle at 35% 30%, #e9d3a8 0 18%, #8b7350 40%, #3b2b17 100%);
-    box-shadow: 0 1px 0 rgba(255, 220, 170, 0.35), 0 0 0 2px rgba(40, 16, 2, 0.35);
-    transform: none;
-    transition: none;
+#game-title-screen.title-wood .game-menu button::after { display: none; }
+#game-title-screen.title-wood .game-menu button.active,
+#game-title-screen.title-wood .game-menu button:hover {
+    padding: 0 26px;
+    color: #fff;
+    border-color: rgba(232, 90, 74, 0.55);
+    border-left-color: #e85a4a;
+    background: linear-gradient(165deg, rgba(30, 24, 28, 0.94), rgba(14, 17, 25, 0.96));
+    box-shadow: 0 12px 30px rgba(0, 0, 0, 0.65), 0 0 22px rgba(232, 90, 74, 0.22);
+    transform: translateY(-1px) scale(1.02);
 }
-#game-title-screen.title-wood .game-menu button::after { left: auto; right: 14px; }
-#game-title-screen.title-wood .game-menu button.active {
-    padding: 0 34px;
-    color: #fffbe9;
-    background:
-        linear-gradient(180deg, rgba(255, 225, 170, 0.36) 0%, rgba(255, 214, 150, 0) 30%, rgba(0, 0, 0, 0) 70%, rgba(40, 14, 0, 0.28) 100%),
-        repeating-linear-gradient(178.6deg, rgba(60, 24, 4, 0) 0 9px, rgba(60, 24, 4, 0.2) 9px 11px, rgba(60, 24, 4, 0) 11px 17px, rgba(255, 200, 130, 0.12) 17px 18px),
-        radial-gradient(14px 5px at 28% 62%, rgba(60, 24, 4, 0.4), transparent 70%),
-        radial-gradient(10px 4px at 71% 36%, rgba(60, 24, 4, 0.35), transparent 70%),
-        linear-gradient(90deg, #a35e2a 0%, #c07a3a 22%, #b06a30 50%, #c47e3e 78%, #a05a28 100%);
-    box-shadow:
-        inset 0 3px 0 rgba(255, 225, 175, 0.45),
-        inset 0 -5px 0 rgba(48, 20, 4, 0.35),
-        0 6px 0 #2a1306,
-        0 0 0 3px rgba(255, 214, 120, 0.55),
-        0 14px 26px rgba(0, 0, 0, 0.5),
-        0 0 34px rgba(255, 190, 90, 0.35);
-    transform: scale(1.06) rotate(-0.6deg);
+#game-title-screen.title-wood .game-menu button:active {
+    transform: scale(0.99);
+    box-shadow: 0 6px 14px rgba(0, 0, 0, 0.55);
 }
-#game-title-screen.title-wood .game-menu button:active { transform: scale(1.02) translateY(4px); box-shadow: inset 0 3px 0 rgba(255, 216, 160, 0.3), inset 0 -4px 0 rgba(48, 20, 4, 0.35), 0 2px 0 #2a1306, 0 6px 12px rgba(0, 0, 0, 0.45); }
-#game-title-screen.title-wood .game-menu button.game-menu-back { width: min(260px, 56vw); height: clamp(46px, 7vh, 56px); margin-top: 6px; font-size: clamp(20px, 3.2vh, 26px); color: #f3e2bf; }
+#game-title-screen.title-wood .game-menu button.game-menu-back {
+    width: min(220px, 56vw);
+    height: clamp(40px, 5.8vh, 46px);
+    margin-top: 4px;
+    font-size: clamp(14px, 2.2vh, 17px);
+    color: rgba(214, 224, 238, 0.72);
+    border-left-color: rgba(214, 224, 238, 0.2);
+}
 #game-title-screen.title-wood .game-menu-sub {
-    margin: 0 0 14px;
-    font: 400 clamp(20px, 3vh, 26px) 'Hookland', sans-serif;
-    letter-spacing: 0.08em;
-    color: #ffe7b0;
-    text-shadow: -2px -2px 0 #3a1c0b, 2px -2px 0 #3a1c0b, -2px 2px 0 #3a1c0b, 2px 2px 0 #3a1c0b, 0 4px 0 rgba(42, 19, 6, 0.8);
+    margin: 0 0 12px;
+    font: 700 clamp(13px, 2vh, 16px)/1 var(--ui-cond, 'Barlow Condensed', 'Inter', sans-serif);
+    letter-spacing: 0.22em;
+    text-transform: uppercase;
+    color: #f2c652;
+    text-shadow: 0 2px 8px rgba(0, 0, 0, 0.7);
 }
-#game-title-screen.title-wood .game-menu-hints { left: 50%; transform: translateX(-50%); color: rgba(255, 241, 210, 0.6); text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8); }
-#game-title-screen.title-wood .game-menu-hints kbd { color: #fff1d2; border-color: rgba(255, 241, 210, 0.35); background: rgba(40, 18, 6, 0.35); }
+#game-title-screen.title-wood .game-menu-hints { left: 50%; transform: translateX(-50%); color: rgba(214, 224, 238, 0.52); text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8); }
+#game-title-screen.title-wood .game-menu-hints kbd { color: #eef2f7; border-color: rgba(224, 234, 248, 0.25); background: rgba(11, 15, 22, 0.72); border-radius: 2px; }
 
-/* roda gigi pengaturan: lencana kayu bundar di pojok kanan atas */
+/* Tombol pengaturan: dark obsidian glass di pojok kanan atas */
 .title-gear {
     position: absolute;
-    top: max(20px, env(safe-area-inset-top));
-    right: max(20px, env(safe-area-inset-right));
+    top: max(18px, env(safe-area-inset-top));
+    right: max(18px, env(safe-area-inset-right));
     z-index: 2;
-    width: 52px;
-    height: 52px;
+    width: 44px;
+    height: 44px;
     padding: 9px;
-    border: 3px solid #3a1c0b;
-    border-radius: 50%;
-    background: radial-gradient(circle at 40% 30%, #c07a3a, #8d4f22 70%);
-    box-shadow: inset 0 2px 0 rgba(255, 216, 160, 0.35), 0 4px 0 #2a1306, 0 8px 14px rgba(0, 0, 0, 0.45);
+    border: 1px solid rgba(224, 234, 248, 0.18);
+    border-radius: 3px;
+    background: rgba(11, 15, 22, 0.82);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.55);
     cursor: pointer;
-    transition: transform 0.2s ease-out;
+    transition: transform 0.2s ease-out, border-color 0.16s, background 0.16s;
 }
-.title-gear svg { width: 100%; height: 100%; fill: #fff1d2; stroke: #3a1c0b; stroke-width: 1.2; }
-.title-gear:hover { transform: rotate(40deg) scale(1.06); }
-#game-title-screen.title-in .title-gear { animation: title-fade-in 0.8s 0.9s ease-out both; }
+.title-gear svg { width: 100%; height: 100%; fill: #eef2f7; stroke: none; }
+.title-gear:hover { transform: rotate(35deg) scale(1.05); border-color: rgba(232, 90, 74, 0.65); background: rgba(20, 26, 36, 0.94); }
+#game-title-screen.title-in .title-gear { animation: title-fade-in 0.55s 0.28s ease-out both; }

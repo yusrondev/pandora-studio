@@ -244,8 +244,30 @@ const FoxStaminaState = {
 
         // Syarat sprint: stamina harus lebih dari 15% kapasitas maksimal
         const hasEnoughSprintStamina = (this.current / this.max) > 0.15;
+        const isSwimming = !!window.isFoxShoulderInWater || (typeof isFoxSwimmingDeep !== 'undefined' && isFoxSwimmingDeep);
 
-        if (isSprintRequested && isMovingForward && !this.isExhausted && hasEnoughSprintStamina && this.current > 0) {
+        if (isSwimming) {
+            // BERENANG -> STAMINA TERKURAS LEBIH CEPAT (diam/treading tetap menguras pelan, berenang cepat jauh lebih boros)
+            let swimDrainMul = 0.45; // treading water (diam mengambang)
+            if (isMovingForward) {
+                if (isSprintRequested && !this.isExhausted && hasEnoughSprintStamina && this.current > 0) {
+                    canSprint = true;
+                    swimDrainMul = 2.4;
+                } else {
+                    swimDrainMul = 1.65;
+                }
+            }
+            this.current = Math.max(0, this.current - cfg.staminaDrain * swimDrainMul * dt);
+            if ((this.current / this.max) <= 0.15) canSprint = false;
+            if (this.current <= 0) {
+                this.current = 0;
+                if (!this.isExhausted && typeof foxSoundFX !== 'undefined' && foxSoundFX.playLand) {
+                    foxSoundFX.playLand({ breath: true });
+                }
+                this.isExhausted = true;
+                canSprint = false;
+            }
+        } else if (isSprintRequested && isMovingForward && !this.isExhausted && hasEnoughSprintStamina && this.current > 0) {
             // SEDANG LARI (SPRINT / HUNTING) -> STAMINA BERKURANG
             canSprint = true;
             this.current = Math.max(0, this.current - cfg.staminaDrain * dt);

@@ -9,7 +9,6 @@
 const FISH_BAG_CAPACITY = 30;
 const FISH_RARITY_ORDER = ['Umum', 'Sedang', 'Jarang', 'Langka', 'Epik', 'Legendaris'];
 const FISH_GEAR_SLOTS = [
-    { id: 'hand', kind: 'hand', label: 'Tangan' },
     { id: 'bambu', kind: 'rod', label: 'Bambu' },
     { id: 'karbon', kind: 'rod', label: 'Karbon' },
     { id: 'ultralight', kind: 'rod', label: 'Ultralight' },
@@ -426,24 +425,44 @@ const PandoraCharPreview = {
         const up = new THREE.Vector3(0, 1, 0);
         const rs = B.rArm.getWorldPosition(this._v1);
         const ls = B.lArm ? B.lArm.getWorldPosition(this._v2) : rs;
-        const shoulderY = (rs.y + ls.y) * 0.5;
-        const chest = new THREE.Vector3(root.position.x, shoulderY, root.position.z);
+        const chest = rs.clone().add(ls).multiplyScalar(0.5);
+        const shoulderY = chest.y;
         const sc = THREE.MathUtils.clamp((shoulderY - root.position.y) / 1.6, 0.6, 1.6);
 
-        const spine = [B.spine, B.spine1, B.spine2].filter(Boolean);
-        const shares = spine.length === 3 ? [0.25, 0.35, 0.4] : spine.map(() => 1 / Math.max(1, spine.length));
-        const qT = new THREE.Quaternion();
-        spine.forEach((bn, i) => { qT.setFromAxisAngle(up, -0.09 * shares[i] * wgt); this._rotateWorld(bn, qT); });
-
-        const sway = Math.sin(this.time * 1.45) * 1.2;
-        const pr = THREE.MathUtils.degToRad(62 + sway);
-        const yr = THREE.MathUtils.degToRad(-30);
+        // Samakan persis dengan pose bawa joran in-game (FISH_POSES.carry) agar identik dan natural
+        const breath = Math.sin(this.time * 1.55);
+        const pr = THREE.MathUtils.degToRad(34 + breath * 0.9);
+        const yr = THREE.MathUtils.degToRad(11);
         const hdir = fwd.clone().multiplyScalar(Math.cos(yr)).addScaledVector(right, Math.sin(yr));
         const D = hdir.clone().multiplyScalar(Math.cos(pr)).addScaledVector(up, Math.sin(pr)).normalize();
         const U = hdir.clone().multiplyScalar(-Math.sin(pr)).addScaledVector(up, Math.cos(pr)).normalize();
         const X = new THREE.Vector3().crossVectors(D, U);
         const rodQuat = new THREE.Quaternion().setFromRotationMatrix(this._m1.makeBasis(X, D, U));
-        const grip = chest.clone().addScaledVector(right, 0.23 * sc).addScaledVector(up, -0.34 * sc).addScaledVector(fwd, 0.22 * sc);
+        const grip = chest.clone()
+            .addScaledVector(right, 0.31 * sc)
+            .addScaledVector(up, (-0.29 + breath * 0.01) * sc)
+            .addScaledVector(fwd, 0.34 * sc);
+        // Pelindung silinder torso agar tangan & gagang tidak pernah menembus rompi/badan
+        if (B.hips) {
+            const hipsP = B.hips.getWorldPosition(this._v3);
+            const segY = Math.max(0.25, chest.y - hipsP.y);
+            const tH = THREE.MathUtils.clamp((grip.y - hipsP.y) / segY, -0.15, 1.05);
+            const cX = hipsP.x + (chest.x - hipsP.x) * tH;
+            const cZ = hipsP.z + (chest.z - hipsP.z) * tH;
+            const dx = grip.x - cX, dz = grip.z - cZ;
+            const dXZ = Math.hypot(dx, dz);
+            const torsoR = Math.max(0.21, (rs.distanceTo(ls) * 0.5 || 0.2) * 1.05);
+            const minClear = torsoR + 0.08 * sc;
+            if (dXZ < minClear) {
+                if (dXZ > 1e-4) {
+                    const push = minClear - dXZ;
+                    grip.x += (dx / dXZ) * push;
+                    grip.z += (dz / dXZ) * push;
+                } else {
+                    grip.addScaledVector(fwd, minClear);
+                }
+            }
+        }
         const rodPos = grip.clone().addScaledVector(D, -this.rod.gripY);
 
         const thR = THREE.MathUtils.degToRad(38);
@@ -458,7 +477,7 @@ const PandoraCharPreview = {
             if (!(palmLen > 0.03 && palmLen < 0.25)) palmLen = 0.09;
         }
         const wristTarget = grip.clone().addScaledVector(Fb, -palmLen * 0.6).addScaledVector(Nb, -0.027).addScaledVector(Lb, -0.004);
-        const poleR = chest.clone().addScaledVector(right, 0.55 * sc).addScaledVector(up, -1.0 * sc).addScaledVector(fwd, -0.35 * sc);
+        const poleR = chest.clone().addScaledVector(right, 0.82 * sc).addScaledVector(up, -0.52 * sc).addScaledVector(fwd, -0.22 * sc);
 
         const arm = [B.rArm, B.rFore, B.rHand];
         const before = arm.map((bn) => bn.quaternion.clone());
@@ -649,12 +668,26 @@ const PandoraCharPreview = {
 
     nudgeYaw(rad) { this.yawVel = 0; this.targetYaw = rad; },
 
+    // Sorot zoom halus ke area pinggang tempat ikan dipamerkan -> tahan sebentar -> zoom out kembali normal
+    focusWaistFish() {
+        this.waistFocusActive = true;
+        this.waistFocusT = 0;
+        this.nudgeYaw(-1.12);
+    },
+
+    cancelFocus() {
+        this.waistFocusActive = false;
+    },
+
     reset() {
         this.dragging = false;
         this.dragId = null;
         this.yawVel = 0;
         this.yawOffset = -0.22;
         this.targetYaw = -0.22;
+        this.waistFocusActive = false;
+        this.waistFocusT = 0;
+        this.waistZoomK = 0;
     },
 
     bindStage(stageEl) {
@@ -668,6 +701,7 @@ const PandoraCharPreview = {
             this.lastX = e.clientX;
             this.targetYaw = null;
             this.yawVel = 0;
+            this.waistFocusActive = false;
             stageEl.classList.add('dragging');
             try { stageEl.setPointerCapture(e.pointerId); } catch (_) {}
         });
@@ -725,9 +759,11 @@ const PandoraCharPreview = {
         const prevA = renderer.getClearAlpha();
         const prevShadow = renderer.shadowMap.autoUpdate;
         const prevRootVis = w.root.visible;
+        const prevModelY = w.modelMesh ? w.modelMesh.position.y : null;
 
-        // 1) simpan pose asli, 2) pasang pose preview
+        // 1) simpan pose asli, 2) reset offset grounding dunia & pasang pose preview berdiri netral
         this.snapshot();
+        if (w.modelMesh && w._soleCheck) w.modelMesh.position.y = w._soleCheck.base;
         try {
             if (this.mixer) this.mixer.update(dt);
             w.root.updateMatrixWorld(true);
@@ -757,17 +793,48 @@ const PandoraCharPreview = {
             }
             const fov = 30, tanHalf = Math.tan(THREE.MathUtils.degToRad(fov * 0.5));
             const fitH = charH * (wantRod ? 1.24 : 1.18), fitW = charH * (wantRod ? 0.78 : 0.58);
-            const dist = THREE.MathUtils.clamp(Math.max(
+            const baseDist = THREE.MathUtils.clamp(Math.max(
                 fitH / (2 * tanHalf * Math.max(0.24, sH / cH)),
                 fitW / (2 * tanHalf * Math.max(0.18, sW / cH))), 2.1, 13.0);
+
+            // Animasi zoom sorot ikan di pinggang: zoom in (0..0.55s) -> tahan (0.55..1.45s) -> zoom out normal (1.45..2.25s)
+            const sm = (x) => { const c = Math.max(0, Math.min(1, x)); return c * c * c * (c * (c * 6 - 15) + 10); };
+            let wantZoom = 0;
+            if (this.waistFocusActive) {
+                this.waistFocusT = (this.waistFocusT || 0) + dt;
+                const ft = this.waistFocusT;
+                if (ft < 0.55) {
+                    wantZoom = sm(ft / 0.55);
+                } else if (ft < 1.45) {
+                    wantZoom = 1.0;
+                } else if (ft < 2.25) {
+                    if (!this.dragging && this.targetYaw === -1.12) this.targetYaw = -0.22;
+                    wantZoom = 1.0 - sm((ft - 1.45) / 0.80);
+                } else {
+                    wantZoom = 0;
+                    this.waistFocusActive = false;
+                }
+            }
+            this.waistZoomK = (this.waistZoomK || 0) + (wantZoom - (this.waistZoomK || 0)) * Math.min(1, dt * 10);
+            const zk = this.waistZoomK;
+            const dist = baseDist * (1.0 - 0.48 * zk);
 
             const yaw = w.root.rotation.y + this.yawOffset;
             const fx = Math.sin(yaw), fz = Math.cos(yaw), rx = -fz, rz = fx;
             const target = this._v2.set(rootPos.x, rootPos.y + charH * 0.51, rootPos.z);
+            if (zk > 0.002) {
+                const sf = this.showFish;
+                const wx = (sf && sf.mesh && sf.mesh.visible) ? sf.mesh.position.x : rootPos.x;
+                const wy = (sf && sf.mesh && sf.mesh.visible) ? sf.mesh.position.y : (rootPos.y + charH * 0.37);
+                const wz = (sf && sf.mesh && sf.mesh.visible) ? sf.mesh.position.z : rootPos.z;
+                target.x += (wx - target.x) * zk;
+                target.y += (wy - target.y) * zk;
+                target.z += (wz - target.z) * zk;
+            }
             const cam = this.cam;
             cam.fov = fov;
             cam.aspect = cW / cH;
-            cam.position.set(target.x + fx * dist, target.y + charH * 0.05, target.z + fz * dist);
+            cam.position.set(target.x + fx * dist, target.y + charH * 0.05 * (1 - zk), target.z + fz * dist);
             cam.lookAt(target);
             cam.setViewOffset(cW, cH, cW * 0.5 - cx, cH * 0.5 - cy, cW, cH);
             cam.updateProjectionMatrix();
@@ -807,7 +874,8 @@ const PandoraCharPreview = {
             renderer.setRenderTarget(prevRT);
             renderer.setClearColor(prevCol, prevA);
             renderer.shadowMap.autoUpdate = prevShadow;
-            // 4) kembalikan pose asli persis (dunia & pemain lain tidak melihat pose preview)
+            // 4) kembalikan posisi grounding & pose asli persis (dunia & pemain lain tidak melihat pose preview)
+            if (w.modelMesh && prevModelY !== null) w.modelMesh.position.y = prevModelY;
             this.restore(w);
         }
     }
@@ -880,7 +948,7 @@ const PandoraFishBag = {
                 <section class="inv-view inv-view-gear">
                     <div class="inv-col inv-col-left">
                         <div class="inv-sec">
-                            <div class="inv-sec-hd"><span>Alat Pancing</span><em>Ketuk: pakai / info</em></div>
+                            <div class="inv-sec-hd"><span>Pancing</span><em>Ketuk: pakai · Tahan: stats</em></div>
                             <div class="inv-rod-grid"></div>
                         </div>
                         <div class="inv-sec inv-sec-grow">
@@ -894,11 +962,14 @@ const PandoraFishBag = {
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0115-6.7L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 01-15 6.7L3 16"/><path d="M3 21v-5h5"/></svg>
                             <span>Geser 360°</span>
                         </div>
-                        <div class="inv-hero-stamp">
-                            <div class="inv-hero-meta">
-                                <span class="inv-hero-name">PEMANCING</span>
-                                <small class="inv-hero-sub"></small>
-                            </div>
+                        <div class="inv-stage-side left" aria-hidden="true">
+                            <span class="inv-ss-thin">Pemancing</span>
+                            <b class="inv-ss-bold inv-hero-name">VICTOR</b>
+                        </div>
+                        <div class="inv-stage-side right" aria-hidden="true">
+                            <span class="inv-ss-thin">Tangkapan</span>
+                            <b class="inv-ss-bold inv-hero-catches">0</b>
+                            <small class="inv-ss-sub inv-hero-sub"></small>
                         </div>
                     </div>
 
@@ -959,7 +1030,7 @@ const PandoraFishBag = {
             gearView: q('.inv-view-gear'), rodGrid: q('.inv-rod-grid'), tip: q('.inv-rod-tip'),
             baitFor: q('.inv-bait-for'), baitList: q('.inv-bait-list'),
             stage: q('.inv-stage-viewport'),
-            heroName: q('.inv-hero-name'), heroSub: q('.inv-hero-sub'),
+            heroName: q('.inv-hero-name'), heroCatches: q('.inv-hero-catches'), heroSub: q('.inv-hero-sub'),
             mobBtns: Array.from(el.querySelectorAll('.inv-mob-btn')),
             showTag: q('.inv-show-tag'), showSlot: q('.inv-show-slot'), showList: q('.inv-show-list'),
             toolbar: q('.inv-toolbar'), grid: q('.inv-grid'), empty: q('.inv-empty'),
@@ -988,9 +1059,14 @@ const PandoraFishBag = {
             if (jump) { e.preventDefault(); this.setTab(jump.dataset.jump, jump.dataset.focus); return; }
             if (t.closest('[data-close-tip]')) { e.preventDefault(); this.closeRodTip(); return; }
             const mobBtn = t.closest('.inv-mob-btn');
+            if (t.closest('.inv-confirm-backdrop')) return;
             if (mobBtn) { e.preventDefault(); this.mobileGearSub = mobBtn.dataset.sub; this.renderGearMobileSub(); return; }
             const gearSlot = t.closest('.inv-rod-slot');
-            if (gearSlot) { e.preventDefault(); this.pickGearRod(gearSlot.dataset.rod); return; }
+            if (gearSlot) {
+                e.preventDefault();
+                this.startRodHold(gearSlot.dataset.rod, e.pointerId);
+                return;
+            }
             const buyRod = t.closest('[data-buy-rod]');
             if (buyRod) { e.preventDefault(); this.buyRodInline(buyRod.dataset.buyRod); return; }
             const baitPick = t.closest('[data-set-bait]');
@@ -1012,6 +1088,19 @@ const PandoraFishBag = {
             // ketuk di luar tooltip menutupnya
             if (this.tipRod && !t.closest('.inv-rod-tip')) this.closeRodTip();
         });
+        const endRodHold = (e) => {
+            if (!this._rodHold || (e.pointerId != null && e.pointerId !== this._rodHold.ptr)) return;
+            const h = this._rodHold;
+            this._rodHold = null;
+            clearTimeout(h.timer);
+            if (h.fired) {
+                this.closeRodTip();
+            } else if (e.type === 'pointerup') {
+                this.pickGearRod(h.id);
+            }
+        };
+        window.addEventListener('pointerup', endRodHold);
+        window.addEventListener('pointercancel', endRodHold);
         ['click', 'mousedown', 'mouseup', 'contextmenu', 'touchstart', 'touchend', 'wheel'].forEach((ev) => {
             el.addEventListener(ev, (e) => {
                 e.stopPropagation();
@@ -1059,6 +1148,8 @@ const PandoraFishBag = {
 
     close() {
         if (!this.isOpen) return;
+        this.cancelRodHold();
+        this.closeConfirm();
         this.isOpen = false;
         this.armed = '';
         this.tipRod = null;
@@ -1160,9 +1251,9 @@ const PandoraFishBag = {
     },
 
     playerLabel() {
-        if (window.PandoraNet && PandoraNet.playerName) return PandoraNet.playerName.toUpperCase();
-        if (window.wolfCharacter && wolfCharacter.heroName) return String(wolfCharacter.heroName).toUpperCase();
-        return 'PEMANCING';
+        const netName = window.PandoraNet && PandoraNet.playerName ? String(PandoraNet.playerName).trim() : '';
+        if (netName) return netName.toUpperCase();
+        return 'VICTOR';
     },
 
     // umpan terbaik (milik pemain lebih dulu) untuk satu jenis ikan
@@ -1213,10 +1304,12 @@ const PandoraFishBag = {
         const curRodId = F && F.equipped ? F.rodId : 'hand';
         const catches = this.creel.count || 0;
         ui.heroName.textContent = this.playerLabel();
-        ui.heroSub.textContent = `${catches} Tangkapan · ${knownCount}/${totalSpecies} Jenis`;
+        if (ui.heroCatches) ui.heroCatches.textContent = String(catches);
+        ui.heroSub.textContent = `${knownCount}/${totalSpecies} jenis`;
         this.renderGearMobileSub();
 
-        ui.rodGrid.innerHTML = FISH_GEAR_SLOTS.map((sl) => {
+        const ownedSlots = FISH_GEAR_SLOTS.filter((sl) => !F || F.ownsRod(sl.id));
+        ui.rodGrid.innerHTML = ownedSlots.map((sl) => {
             const isHand = sl.kind === 'hand';
             const rod = isHand ? null : FISHING_ROD_TYPES[sl.id];
             const owned = isHand || !F || F.ownsRod(sl.id);
@@ -1379,29 +1472,61 @@ const PandoraFishBag = {
         this.ui.mobBtns.forEach(b => b.classList.toggle('on', b.dataset.sub === this.mobileGearSub));
     },
 
+    startRodHold(id, pointerId) {
+        this.cancelRodHold();
+        if (!FISHING_ROD_TYPES[id]) return;
+        const hold = { id, ptr: pointerId, fired: false, timer: null };
+        hold.timer = setTimeout(() => {
+            if (this._rodHold !== hold || !this.isOpen) return;
+            hold.fired = true;
+            this.tipRod = id;
+            this.tick(0.45);
+            this.render();
+        }, 260);
+        this._rodHold = hold;
+    },
+
+    cancelRodHold() {
+        if (this._rodHold) {
+            clearTimeout(this._rodHold.timer);
+            this._rodHold = null;
+        }
+    },
+
     pickGearRod(id) {
         const F = window.PandoraFishing;
-        if (!F) return;
-        if (id === 'hand') {
-            this.tipRod = null;
-            if (F.equipped) { F.unequip(false); this.tick(0.55); }
+        if (!F || !FISHING_ROD_TYPES[id]) return;
+        this.tipRod = null;
+        const isActive = F.equipped && F.rodId === id;
+        if (isActive) {
+            if (F.busy) {
+                if (F.toast) F.toast('Kail sedang di air', 'Gulung kail dulu sebelum melepas joran', 'warn');
+                F.sound('thud', 0.7);
+                return;
+            }
+            // Ketuk lagi joran aktif -> langsung lepas kembali ke tangan kosong
+            F.unequip(false);
+            this.tick(0.55);
             PandoraCharPreview.nudgeYaw(-0.22);
             this.render();
             return;
         }
-        if (!FISHING_ROD_TYPES[id]) return;
-        const same = this.tipRod === id;
-        if (F.ownsRod(id) && !(F.equipped && F.rodId === id)) {
+        if (F.ownsRod(id)) {
+            if (F.busy) {
+                if (F.toast) F.toast('Kail sedang di air', 'Gulung kail dulu sebelum mengganti joran', 'warn');
+                F.sound('thud', 0.7);
+                this.render();
+                return;
+            }
             F.equip(id);
-            this.tipRod = id;
             this.tick(0.65);
+            PandoraCharPreview.nudgeYaw(0.28);
+            this.render();
         } else {
-            // joran sama / terkunci: ketuk = buka/tutup tooltip statistik
-            this.tipRod = same ? null : id;
-            this.tick(0.45);
+            // Joran belum dimiliki: ketuk biasa buka Toko untuk membeli; tahan untuk lihat stats
+            this.shopCat = 'rod';
+            this.setTab('shop', id);
         }
-        if (this.tipRod) PandoraCharPreview.nudgeYaw(0.28);
-        this.render();
     },
 
     buyRodInline(id) {
@@ -1430,7 +1555,8 @@ const PandoraFishBag = {
         F.setShown(nextId);
         F.sound('tick', 0.7);
         this.tipRod = null;
-        PandoraCharPreview.nudgeYaw(nextId ? -1.12 : -0.22);
+        if (nextId) PandoraCharPreview.focusWaistFish();
+        else { PandoraCharPreview.cancelFocus(); PandoraCharPreview.nudgeYaw(-0.22); }
         this.render();
     },
 
@@ -1688,7 +1814,14 @@ const PandoraFishBag = {
         if (act === 'preview-fish') { this.setTab('gear', 'fish'); return; }
         if (act === 'goto-gear') { this.setTab('gear'); return; }
         if (act === 'preview-rod') {
-            if (e.kind === 'rod' && F && F.ownsRod(e.id) && (!F.equipped || F.rodId !== e.id)) F.equip(e.id);
+            if (e.kind === 'rod' && F && F.ownsRod(e.id) && (!F.equipped || F.rodId !== e.id)) {
+                if (F.busy) {
+                    if (F.toast) F.toast('Kail sedang di air', 'Gulung kail dulu sebelum mengganti joran', 'warn');
+                    F.sound('thud', 0.7);
+                } else {
+                    F.equip(e.id);
+                }
+            }
             this.setTab('gear');
             PandoraCharPreview.nudgeYaw(0.28);
             return;
@@ -1712,6 +1845,11 @@ const PandoraFishBag = {
                 this.render();
             } else if (act === 'use' || act === 'enter') {
                 if (F.equipped && F.rodId === e.id) return;
+                if (F.busy) {
+                    if (F.toast) F.toast('Kail sedang di air', 'Gulung kail dulu sebelum mengganti joran', 'warn');
+                    F.sound('thud', 0.7);
+                    return;
+                }
                 F.equip(e.id);
                 this.tick(0.65);
                 this.render();
@@ -1728,33 +1866,105 @@ const PandoraFishBag = {
             return;
         }
         if (act !== 'sell' && act !== 'release') return;
-        const precious = FISH_RARITY_ORDER.indexOf(info.rarity) >= 3;
-        if (precious && this.armed !== act) { this.armed = act; this.renderSelection(); return; }
         this.armed = '';
+        const itemRef = e.it;
+        const nameTxt = info ? info.name : e.sp;
+        const kgTxt = fishBagKg(itemRef.kg);
         if (act === 'sell') {
-            const got = F ? F.sellItem(e.it) : 0;
-            if (got) this.flashCoins(got);
+            const val = F && F.fishValue ? F.fishValue(itemRef) : 0;
+            this.askConfirm({
+                title: 'Jual Ikan',
+                body: `Jual <b>${nameTxt}</b> (${kgTxt}) seharga <em>${fishCoinTxt(val)}</em>?`,
+                okLabel: 'Ya, Jual',
+                okCls: 'gold',
+                onConfirm: () => {
+                    const got = F ? F.sellItem(itemRef) : 0;
+                    if (got) this.flashCoins(got);
+                    this.render();
+                }
+            });
         } else {
-            const items = this.items();
-            const idx = items.indexOf(e.it);
-            if (idx >= 0) items.splice(idx, 1);
-            if (this.creel.show === e.it.id) this.creel.show = null;
-            if (window.PandoraFishDrop) PandoraFishDrop.dropLocal(e.it);
-            if (F) { F.saveCreel(); if (!window.PandoraFishDrop) F.sound('plop', 0.7); }
+            this.askConfirm({
+                title: 'Buang Ikan',
+                body: `Buang <b>${nameTxt}</b> (${kgTxt}) di posisi sekarang? Ikan di daratan bisa diambil kembali.`,
+                okLabel: 'Ya, Buang',
+                okCls: 'danger',
+                onConfirm: () => {
+                    const items = this.items();
+                    const idx = items.indexOf(itemRef);
+                    if (idx >= 0) items.splice(idx, 1);
+                    if (this.creel.show === itemRef.id) this.creel.show = null;
+                    if (window.PandoraFishDrop) PandoraFishDrop.dropLocal(itemRef);
+                    if (F) { F.saveCreel(); if (!window.PandoraFishDrop) F.sound('plop', 0.7); }
+                    this.render();
+                }
+            });
         }
-        this.render();
     },
 
     sellAll() {
         const F = window.PandoraFishing;
         const sellable = this.items().filter(it => it.id !== this.creel.show);
         if (!sellable.length) return;
-        if (this.armed !== 'sellall') { this.armed = 'sellall'; this.render(); return; }
         this.armed = '';
-        let total = 0;
-        sellable.forEach((it) => { if (F) total += F.sellItem(it); });
-        if (total) this.flashCoins(total);
-        this.render();
+        let est = 0;
+        sellable.forEach((it) => { est += (F && F.fishValue ? F.fishValue(it) : 0); });
+        this.askConfirm({
+            title: 'Jual Semua Ikan',
+            body: `Jual semua <b>${sellable.length} ikan</b> di tas seharga <em>${fishCoinTxt(est)}</em>?`,
+            okLabel: 'Ya, Jual Semua',
+            okCls: 'gold',
+            onConfirm: () => {
+                let total = 0;
+                sellable.forEach((it) => { if (F) total += F.sellItem(it); });
+                if (total) this.flashCoins(total);
+                this.render();
+            }
+        });
+    },
+
+    // ---------- Dialog Konfirmasi (Ya / Batal) ----------
+    askConfirm(opts) {
+        this.closeConfirm();
+        if (!this.el) return;
+        const wrap = document.createElement('div');
+        wrap.className = 'inv-confirm-backdrop';
+        wrap.innerHTML = `
+            <div class="inv-confirm-box" role="dialog" aria-modal="true">
+                <div class="inv-cf-title">${opts.title || 'Konfirmasi'}</div>
+                <div class="inv-cf-body">${opts.body || ''}</div>
+                <div class="inv-cf-acts">
+                    <button type="button" class="inv-cf-btn cancel">Batal</button>
+                    <button type="button" class="inv-cf-btn ok ${opts.okCls || 'gold'}">${opts.okLabel || 'Ya'}</button>
+                </div>
+            </div>`;
+        const openedAt = performance.now();
+        wrap.addEventListener('pointerdown', (ev) => {
+            ev.stopPropagation();
+            ev.preventDefault();
+            if (performance.now() - openedAt < 120) return;
+            if (ev.target === wrap || ev.target.closest('.cancel')) {
+                this.tick(0.4);
+                this.closeConfirm();
+            } else if (ev.target.closest('.ok')) {
+                const fn = opts.onConfirm;
+                this.closeConfirm();
+                if (fn) fn();
+            }
+        });
+        wrap.addEventListener('click', (ev) => { ev.stopPropagation(); ev.preventDefault(); });
+        this.el.appendChild(wrap);
+        this._confirmEl = wrap;
+        this._confirmOk = opts.onConfirm || null;
+        this.tick(0.45);
+    },
+
+    closeConfirm() {
+        if (this._confirmEl) {
+            this._confirmEl.remove();
+            this._confirmEl = null;
+        }
+        this._confirmOk = null;
     },
 
     flashCoins(delta) {
@@ -1783,6 +1993,11 @@ const PandoraFishBag = {
         event.stopImmediatePropagation();
         event.preventDefault();
         if (event.repeat && /^Key[WASD]$/.test(k)) return;
+        if (this._confirmEl) {
+            if (k === 'Escape') { this.tick(0.4); this.closeConfirm(); }
+            else if (k === 'Enter') { const fn = this._confirmOk; this.closeConfirm(); if (fn) fn(); }
+            return;
+        }
         if (k === 'Escape') {
             if (this.tab === 'gear' && this.tipRod) { this.closeRodTip(); return; }
             this.close();

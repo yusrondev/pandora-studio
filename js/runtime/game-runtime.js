@@ -117,25 +117,31 @@
 
         window.PandoraGamePaused = true;
         window.PandoraRenderHold = true;
-        const essentialsReady = StageLoader.essentials(startStage, progress => reach(progress * 40));
-        const stageAssetsReady = essentialsReady.then(() => {
-            reach(40);
-            setPhase(T.gear, 58);
-            return StageLoader.stageAssets(startStage);
-        });
-        const stagePrepared = stageAssetsReady.then(async () => {
-            reach(60);
-            setPhase(T.world, 80);
-            const ok = await PandoraStageFlow.enterStage(project.startStageId);
-            if (!ok) return false;
-            reach(80);
-            setPhase(T.spawn, 98);
-            await PandoraStageFlow.prepareStage(progress => reach(80 + progress * 18));
-            return true;
-        });
 
-        // Multiplayer (js/multiplayer/lobby.js) memulai permainan sendiri setelah stage awal siap
-        window.PandoraRuntime = { project, stagePrepared, playable };
+        // Tampilkan layar judul terlebih dulu agar siap seketika begitu logo studio memudar (tanpa jeda hitam),
+        // lalu jalankan preloading stage di latar pada tick berikutnya.
+        let stagePrepared = null;
+        const startPreload = () => {
+            const essentialsReady = StageLoader.essentials(startStage, progress => reach(progress * 40));
+            const stageAssetsReady = essentialsReady.then(() => {
+                reach(40);
+                setPhase(T.gear, 58);
+                return StageLoader.stageAssets(startStage);
+            });
+            stagePrepared = stageAssetsReady.then(async () => {
+                reach(60);
+                setPhase(T.world, 80);
+                const ok = await PandoraStageFlow.enterStage(project.startStageId);
+                if (!ok) return false;
+                reach(80);
+                setPhase(T.spawn, 98);
+                await PandoraStageFlow.prepareStage(progress => reach(80 + progress * 18));
+                return true;
+            });
+            window.PandoraRuntime = { project, stagePrepared, playable };
+            stageAssetsReady.then(() => StageLoader.laterStages(startStage));
+        };
+        startPreload();
 
         PandoraTitleScreen.show(project, playable, async (stageId) => {
             loadingView = Session.showLoadingView(cover);
@@ -168,7 +174,6 @@
             Session.revealCover(cover);
             Session.beginRuntime();
         }, project);
-        stageAssetsReady.then(() => StageLoader.laterStages(startStage));
     }
 
     // Safari iOS mengabaikan user-scalable: cubit dan ketuk dua kali harus dicegah sendiri
@@ -187,6 +192,7 @@
     renderer.domElement.addEventListener('webglcontextlost', event => event.preventDefault());
     renderer.domElement.addEventListener('webglcontextrestored', () => location.reload());
 
-    if (document.readyState === 'complete') boot();
-    else window.addEventListener('load', boot);
+    // Jalankan boot segera setelah DOM siap (jangan menunggu window.load agar tidak tertinggal dari animasi splash logo studio)
+    if (document.readyState !== 'loading') boot();
+    else document.addEventListener('DOMContentLoaded', boot, { once: true });
 })();

@@ -566,7 +566,7 @@
             }
             const blend = Math.min(1, dt * WEIGHT_RATE);
             uniqueActions(inst).forEach(([key, action]) => {
-                const entry = this.anim[key];
+                const entry = this.anim[key] || (key === 'treadingWater' ? this.anim.treading_water : null) || (key === 'treading_water' ? this.anim.treadingWater : null);
                 const target = entry ? entry[1] : 0;
                 const current = action.getEffectiveWeight();
                 const next = Math.abs(target - current) < 0.01 ? target : current + (target - current) * blend;

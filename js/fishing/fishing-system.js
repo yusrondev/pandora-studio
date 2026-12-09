@@ -44,19 +44,19 @@ window.fishRarityLabel = fishRarityLabel;
 // yaw = belok ke kanan, twist + = dada memutar ke kiri, lean + = condong ke depan,
 // lw = bobot tangan kiri, lmode = 'butt' (gagang belakang) / 'knob' (engkol reel).
 const FISH_POSES = {
-    carry: { g: [0.2, -0.43, 0.25], pitch: 36, yaw: 9, roll: 0, twist: 0, lean: 0, side: 0, lw: 0, lmode: 'butt', poleR: [0.55, -1, -0.35], poleL: [-0.5, -1, -0.1], curl: 1 },
-    ready: { g: [0.11, -0.3, 0.36], pitch: 30, yaw: 2, roll: 0, twist: 0.04, lean: 0.04, side: 0, lw: 1, lmode: 'butt', poleR: [0.5, -1, -0.25], poleL: [-0.95, -0.8, 0.25], curl: 1 },
-    windup: { g: [0.21, 0.13, 0.07], pitch: 116, yaw: 9, roll: 0.15, twist: -0.34, lean: -0.08, side: 0.05, lw: 1, lmode: 'butt', poleR: [0.7, -0.45, 0.15], poleL: [-0.9, -0.7, 0.3], curl: 1 },
-    release: { g: [0.17, -0.02, 0.34], pitch: 64, yaw: 4, roll: 0.05, twist: 0.04, lean: 0.07, side: 0, lw: 1, lmode: 'butt', poleR: [0.55, -0.8, -0.05], poleL: [-0.9, -0.8, 0.3], curl: 1 },
-    follow: { g: [0.13, -0.22, 0.44], pitch: 12, yaw: 0, roll: 0, twist: 0.2, lean: 0.15, side: -0.03, lw: 1, lmode: 'butt', poleR: [0.45, -1, -0.15], poleL: [-0.9, -0.8, 0.3], curl: 1 },
-    flight: { g: [0.11, -0.25, 0.41], pitch: 22, yaw: 0, roll: 0, twist: 0.12, lean: 0.08, side: 0, lw: 1, lmode: 'butt', poleR: [0.45, -1, -0.2], poleL: [-0.9, -0.8, 0.25], curl: 1 },
+    carry: { g: [0.31, -0.29, 0.34], pitch: 34, yaw: 11, roll: 0, twist: 0, lean: 0, side: 0, lw: 0, lmode: 'butt', poleR: [0.82, -0.52, -0.22], poleL: [-0.55, -0.85, -0.1], curl: 1 },
+    ready: { g: [0.16, -0.24, 0.42], pitch: 30, yaw: 3, roll: 0, twist: 0.04, lean: 0.04, side: 0, lw: 1, lmode: 'butt', poleR: [0.72, -0.62, -0.22], poleL: [-0.95, -0.75, 0.25], curl: 1 },
+    windup: { g: [0.24, 0.13, 0.12], pitch: 116, yaw: 9, roll: 0.15, twist: -0.34, lean: -0.08, side: 0.05, lw: 1, lmode: 'butt', poleR: [0.78, -0.42, 0.14], poleL: [-0.9, -0.7, 0.3], curl: 1 },
+    release: { g: [0.21, -0.02, 0.37], pitch: 64, yaw: 4, roll: 0.05, twist: 0.04, lean: 0.07, side: 0, lw: 1, lmode: 'butt', poleR: [0.68, -0.68, -0.06], poleL: [-0.9, -0.8, 0.3], curl: 1 },
+    follow: { g: [0.17, -0.2, 0.46], pitch: 12, yaw: 0, roll: 0, twist: 0.2, lean: 0.15, side: -0.03, lw: 1, lmode: 'butt', poleR: [0.65, -0.72, -0.15], poleL: [-0.9, -0.8, 0.3], curl: 1 },
+    flight: { g: [0.16, -0.22, 0.44], pitch: 22, yaw: 0, roll: 0, twist: 0.12, lean: 0.08, side: 0, lw: 1, lmode: 'butt', poleR: [0.65, -0.72, -0.18], poleL: [-0.9, -0.8, 0.25], curl: 1 },
     // lengan kiri memutar engkol: dada diputar sedikit ke kanan (twist negatif) supaya bahu kiri maju,
     // genggaman setinggi dada bawah & agak jauh di depan, siku kiri dibuka ke samping-depan.
     // Kalau dada menghadap lurus/ke kiri, lengan kiri lurus menyilang perut dan tampak tenggelam di rompi.
-    wait: { g: [0.1, -0.2, 0.45], pitch: 30, yaw: 0, roll: 0, twist: -0.25, lean: 0.03, side: 0, lw: 1, lmode: 'knob', poleR: [0.5, -1, -0.3], poleL: [-1.2, -0.6, 0.35], curl: 1 },
-    strike: { g: [0.12, -0.02, 0.34], pitch: 82, yaw: 0, roll: 0, twist: -0.25, lean: -0.12, side: 0, lw: 1, lmode: 'knob', poleR: [0.6, -0.8, -0.2], poleL: [-1.2, -0.7, 0.3], curl: 1 },
-    fight: { g: [0.1, -0.13, 0.42], pitch: 54, yaw: 0, roll: 0, twist: -0.22, lean: -0.06, side: 0, lw: 1, lmode: 'knob', poleR: [0.55, -1, -0.25], poleL: [-1.25, -0.55, 0.35], curl: 1 },
-    lift: { g: [0.1, -0.02, 0.36], pitch: 74, yaw: 0, roll: 0, twist: -0.22, lean: -0.08, side: 0, lw: 1, lmode: 'knob', poleR: [0.6, -0.9, -0.2], poleL: [-1.2, -0.7, 0.3], curl: 1 }
+    wait: { g: [0.14, -0.19, 0.48], pitch: 30, yaw: 0, roll: 0, twist: -0.25, lean: 0.03, side: 0, lw: 1, lmode: 'knob', poleR: [0.68, -0.65, -0.25], poleL: [-1.2, -0.6, 0.35], curl: 1 },
+    strike: { g: [0.15, -0.02, 0.38], pitch: 82, yaw: 0, roll: 0, twist: -0.25, lean: -0.12, side: 0, lw: 1, lmode: 'knob', poleR: [0.72, -0.65, -0.18], poleL: [-1.2, -0.7, 0.3], curl: 1 },
+    fight: { g: [0.14, -0.13, 0.45], pitch: 54, yaw: 0, roll: 0, twist: -0.22, lean: -0.06, side: 0, lw: 1, lmode: 'knob', poleR: [0.7, -0.72, -0.22], poleL: [-1.25, -0.55, 0.35], curl: 1 },
+    lift: { g: [0.14, -0.02, 0.4], pitch: 74, yaw: 0, roll: 0, twist: -0.22, lean: -0.08, side: 0, lw: 1, lmode: 'knob', poleR: [0.72, -0.68, -0.18], poleL: [-1.2, -0.7, 0.3], curl: 1 }
 };
 
 const FISH_LINE_MAIN = 22;          // ruas senar ujung joran -> pelampung
@@ -193,6 +193,16 @@ const PandoraFishing = {
     get busy() { return !['none', 'held', 'equip', 'unequip'].includes(this.state); },
 
     equip(rodId) {
+        if (window.isFoxShoulderInWater || (typeof isFoxSwimmingDeep !== 'undefined' && isFoxSwimmingDeep)) {
+            this.toast('Sedang berenang', 'Naik ke darat atau air dangkal untuk memakai joran', 'warn');
+            return;
+        }
+        if (this.busy) {
+            if (rodId && rodId !== this.rodId) {
+                this.toast('Kail sedang di air', 'Gulung kail dulu sebelum mengganti joran', 'warn');
+            }
+            return;
+        }
         if (rodId && FISHING_ROD_TYPES[rodId] && !this.ownsRod(rodId)) {
             this.toast('Joran belum dimiliki', 'Beli ' + FISHING_ROD_TYPES[rodId].name + ' di Toko · tas [I]', 'warn');
             return;
@@ -222,6 +232,10 @@ const PandoraFishing = {
 
     unequip(instant) {
         if (this.state === 'none') return;
+        if (this.busy && !instant) {
+            this.toast('Kail sedang di air', 'Gulung kail dulu sebelum melepas joran', 'warn');
+            return;
+        }
         this.abortFish(true);
         if (instant) {
             this.finishUnequip();
@@ -403,8 +417,13 @@ const PandoraFishing = {
             PandoraFishingRig.release();
             return;
         }
-        // kena pukul / masuk air dalam: semua aktivitas memancing batal
-        if (this.busy && (w.isTakingHit || (typeof isFoxSwimmingDeep !== 'undefined' && isFoxSwimmingDeep))) {
+        // kena pukul: batalkan lemparan; mulai berenang: joran otomatis disimpan ke mode tangan kosong
+        const isSwimmingNow = !!window.isFoxShoulderInWater || (typeof isFoxSwimmingDeep !== 'undefined' && isFoxSwimmingDeep);
+        if (isSwimmingNow && this.equipped) {
+            this.abortFish(true);
+            this.snapRigHome();
+            this.setState('unequip');
+        } else if (this.busy && w.isTakingHit) {
             this.abortFish(true);
             this.snapRigHome();
             this.setState('held');
@@ -1179,39 +1198,48 @@ const PandoraFishing = {
         this.releaseNibbleFish(true);
         this.biteWindow = 0;
         this.candidate = null;
+        this.reelHoldT = 0;
         this.reelQueue = Math.max(this.reelQueue, FISH_REEL_TAP);
         this.setState('reelin');
     },
 
     // O diketuk: pelampung mendekat sedikit (sekitar satu meter), lalu kembali menunggu sambaran.
-    // O ditahan: terus menggulung sampai pelampung keluar dari air.
+    // O ditahan (saat tidak ada ikan mengincar): gulungan dipercepat drastis ke permukaan.
     stepReelIn(dt) {
         const tip = this.rod.tip.getWorldPosition(_fv1);
         const rod = FISHING_ROD_TYPES[this.rodId];
         const reeling = this.circleHeld || this.reelQueue > 0;
         this.reelQueue = Math.max(0, this.reelQueue - dt);
         if (!reeling) {
+            this.reelHoldT = 0;
             this.crankSpeed = 0;
             this.setState('wait');
             this.nextCheck = Math.min(this.nextCheck || 1, 1.2);
             return;
         }
-        this.crankSpeed = 15;
+        const noFishInterest = !this.nibbleFish && !(this.biteWindow > 0) && !(this.candidate && this.candidate.nibbling);
+        if (this.circleHeld && noFishInterest) this.reelHoldT = (this.reelHoldT || 0) + dt;
+        else this.reelHoldT = 0;
+        // Tahan O: ramp cepat 0.12s -> 0.45s menjadi 2.8x kecepatan gulung biasa
+        const boostK = THREE.MathUtils.smoothstep(this.reelHoldT, 0.12, 0.45);
+        const speedMul = 1 + boostK * 1.85;
+        this.crankSpeed = 15 + boostK * 20;
         const dx = tip.x - this.bob.x, dz = tip.z - this.bob.z;
         const d = Math.hypot(dx, dz);
-        const step = Math.min(d, (1.2 + rod.reelSpeed * 0.75) * dt);
-        this.lureAcc = (this.lureAcc || 0) + step * 1.6; // umpan ditarik tersentak: lebih menarik perhatian
+        const step = Math.min(d, (1.2 + rod.reelSpeed * 0.75) * speedMul * dt);
+        this.lureAcc = (this.lureAcc || 0) + step * (boostK > 0.3 ? 0.5 : 1.6); // sentakan pelan menarik ikan; gulung cepat langsung pulang
         this.bob.x += dx / (d || 1) * step;
         this.bob.z += dz / (d || 1) * step;
         const info = this.waterInfo(this.bob.x, this.bob.z);
         this.onWater = info.depth > 0.05;
-        if (this.onWater && Math.random() < dt * 6) {
+        if (this.onWater && Math.random() < dt * (6 + boostK * 8)) {
             const TP = window.TerraPaint;
-            if (TP && TP.waterRing) TP.waterRing(this.bob.x, this.bob.z, 0.12);
+            if (TP && TP.waterRing) TP.waterRing(this.bob.x, this.bob.z, 0.12 + boostK * 0.05);
         }
         this.mainLen = Math.max(FISH_HELD_LINE, tip.distanceTo(this.pointVec(FISH_BOB, _fv2)) * 1.0);
         if (d < 1.3) {
             // pelampung keluar dari air & menggantung lagi
+            this.reelHoldT = 0;
             this.pinned[FISH_BOB] = 0;
             this.setState('held');
             if (this.baitStolen) {
@@ -1772,7 +1800,8 @@ const PandoraFishing = {
         if (this.rod) this.rod.setCrank(this.crank);
     },
 
-    // Frame badan: depan, kanan, atas dari putaran root; titik dada setinggi bahu ikut naik-turun pinggul
+    // Frame badan: mengikuti titik tengah bahu aktual (bukan sekadar root kaku) agar lengan ikut bergerak alami
+    // saat berjalan/berlari/idle dan tidak menembus dada atau rompi.
     bodyFrame() {
         const root = wolfCharacter.root;
         const yaw = root.rotation.y;
@@ -1780,10 +1809,19 @@ const PandoraFishing = {
         const right = new THREE.Vector3(-Math.cos(yaw), 0, Math.sin(yaw));
         const M = PandoraFishingRig.measure;
         const B = PandoraFishingRig.bones;
-        let bob = 0;
-        if (B.hips) bob = B.hips.getWorldPosition(_fv4).y - root.position.y - M.hipsH;
-        const chest = root.position.clone().addScaledVector(_fUp, M.shoulderH + THREE.MathUtils.clamp(bob, -0.3, 0.15));
-        return { fwd, right, up: _fUp.clone(), chest, scale: THREE.MathUtils.clamp(M.shoulderH / 1.6, 0.6, 1.6) };
+        const chest = new THREE.Vector3();
+        if (B.rArm && B.lArm) {
+            const rs = B.rArm.getWorldPosition(_fv4);
+            const ls = B.lArm.getWorldPosition(_fv3);
+            chest.addVectors(rs, ls).multiplyScalar(0.5);
+        } else {
+            let bob = 0;
+            if (B.hips) bob = B.hips.getWorldPosition(_fv4).y - root.position.y - M.hipsH;
+            chest.copy(root.position).addScaledVector(_fUp, M.shoulderH + THREE.MathUtils.clamp(bob, -0.3, 0.2));
+        }
+        const torsoAxis = B.hips ? B.hips.getWorldPosition(new THREE.Vector3()) : root.position.clone().addScaledVector(_fUp, M.hipsH);
+        const torsoR = Math.max(0.21, (M.shoulderHalf || 0.2) * 1.05);
+        return { fwd, right, up: _fUp.clone(), chest, hips: torsoAxis, torsoR, scale: THREE.MathUtils.clamp(M.shoulderH / 1.6, 0.6, 1.6) };
     },
 
     bodyPoint(frame, v, out) {
@@ -1796,13 +1834,19 @@ const PandoraFishing = {
         // pose menuju target
         if (this.poseRate > 0) fishLerpPose(this.pose, this.poseTarget, Math.min(1, dt * this.poseRate), this.pose);
         const pose = this.pose;
-        // pose tangan kiri: berpindah antara gagang belakang & engkol reel lewat bobot nol
+        // pose tangan kiri:
+        // - saat bertarung dengan ikan ('strike' / 'fight' / 'land'): kedua tangan selalu memegang joran/reel
+        // - saat menunggu umpan ('wait' / 'settle' / 'reelin'): tangan kiri natural ke bawah, naik memutar engkol hanya saat O / Q ditekan
         const wantLeft = this.poseTarget.lmode;
+        const inFight = this.state === 'fight' || this.state === 'strike' || this.state === 'land';
+        const crankingNow = !!(this.circleHeld || this.reelQueue > 0.02);
+        const targetLW = (wantLeft === 'knob' && !inFight) ? (crankingNow ? pose.lw : 0) : pose.lw;
         if (wantLeft !== this.leftMode) {
             this.leftW = Math.max(0, this.leftW - dt * 9);
             if (this.leftW <= 0.02) this.leftMode = wantLeft;
         } else {
-            this.leftW += (pose.lw - this.leftW) * Math.min(1, dt * 8);
+            const rateL = targetLW > this.leftW ? 11 : 7;
+            this.leftW += (targetLW - this.leftW) * Math.min(1, dt * rateL);
         }
         const F = this.bodyFrame();
         const W = this.weight * THREE.MathUtils.smoothstep(this.equipT, 0, 1);
@@ -1810,6 +1854,23 @@ const PandoraFishing = {
         // pitch yang dinamis saat tarik-ulur: joran makin tegak saat ikan menarik
         let pitch = pose.pitch;
         let yaw = pose.yaw + THREE.MathUtils.radToDeg(this.steerVis);
+        // ayunan halus organik saat membawa joran (bernapas waktu diam, ikut langkah saat jalan/lari)
+        let carryBobY = 0, carryBobF = 0, carryBobR = 0;
+        if (this.state === 'held' || this.state === 'equip') {
+            const spd = Math.abs((w && w.currentSpeed) || 0);
+            const t = this.stateT || 0;
+            if (spd > 0.25) {
+                const walkK = Math.min(1, spd / 4.5);
+                const freq = 4.6 + walkK * 4.4;
+                carryBobY = Math.sin(t * freq) * (0.016 + walkK * 0.018);
+                carryBobF = Math.cos(t * freq * 0.5) * (0.014 + walkK * 0.018);
+                carryBobR = Math.sin(t * freq * 0.5) * 0.012;
+                pitch += Math.sin(t * freq) * (1.8 + walkK * 2.2);
+            } else {
+                carryBobY = Math.sin(t * 1.55) * 0.01;
+                pitch += Math.sin(t * 1.55) * 0.9;
+            }
+        }
         if (this.state === 'fight') pitch += this.tension * 16 - 6 + Math.sin(this.stateT * 9) * this.tension * 2;
         if (this.state === 'wait') pitch += Math.sin(this.stateT * 0.9) * 1.5;
         const pr = THREE.MathUtils.degToRad(pitch);
@@ -1828,7 +1889,8 @@ const PandoraFishing = {
         // saat bertarung badan ikut condong ke arah sentakan (makin cepat ayunan, makin dalam condongnya)
         const fightSide = this.state === 'fight'
             ? THREE.MathUtils.clamp(this.steerVis * FISH_SIDE_LEAN + this.steerVisV * 0.025, -0.22, 0.22) : 0;
-        rig.applySpine(pose.twist - this.steerVis * (this.steerVis < 0 ? 0.12 : 0.4), pose.lean, pose.side + fightSide, W, F.right, F.up);
+        const twistBase = (this.leftMode === 'knob') ? (pose.twist * this.leftW) : pose.twist;
+        rig.applySpine(twistBase - this.steerVis * (this.steerVis < 0 ? 0.12 : 0.4), pose.lean, pose.side + fightSide, W, F.right, F.up);
 
         // rangka joran prosedural
         const hdir = F.fwd.clone().multiplyScalar(Math.cos(yr)).addScaledVector(F.right, Math.sin(yr));
@@ -1840,8 +1902,27 @@ const PandoraFishing = {
         const gs = Math.sin(this.steerVis);
         // geser ke kanan: genggaman ke samping kanan; ke kiri: sedikit ke tengah tapi lebih maju, menjauhi perut
         const grip = this.bodyPoint(F, gs >= 0
-            ? [pose.g[0] + gs * 0.1, pose.g[1], pose.g[2] - gs * 0.04]
-            : [pose.g[0] + gs * 0.05, pose.g[1], pose.g[2] - gs * 0.06], new THREE.Vector3());
+            ? [pose.g[0] + gs * 0.1 + carryBobR, pose.g[1] + carryBobY, pose.g[2] - gs * 0.04 + carryBobF]
+            : [pose.g[0] + gs * 0.05 + carryBobR, pose.g[1] + carryBobY, pose.g[2] - gs * 0.06 + carryBobF], new THREE.Vector3());
+        // Tolak titik genggam keluar dari silinder badan (pinggul -> dada) agar tangan & gagang tidak pernah menembus rompi/perut
+        if (F.hips) {
+            const segY = Math.max(0.25, F.chest.y - F.hips.y);
+            const tH = THREE.MathUtils.clamp((grip.y - F.hips.y) / segY, -0.15, 1.05);
+            const cX = F.hips.x + (F.chest.x - F.hips.x) * tH;
+            const cZ = F.hips.z + (F.chest.z - F.hips.z) * tH;
+            const dx = grip.x - cX, dz = grip.z - cZ;
+            const dXZ = Math.hypot(dx, dz);
+            const minClear = F.torsoR + 0.08 * F.scale;
+            if (dXZ < minClear) {
+                if (dXZ > 1e-4) {
+                    const push = minClear - dXZ;
+                    grip.x += (dx / dXZ) * push;
+                    grip.z += (dz / dXZ) * push;
+                } else {
+                    grip.addScaledVector(F.fwd, minClear);
+                }
+            }
+        }
         const rodPos = grip.clone().addScaledVector(D, -this.rod.gripY);
 
         // tangan kanan menggenggam dudukan reel (genggaman diagonal di telapak)

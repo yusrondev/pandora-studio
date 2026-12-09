@@ -708,6 +708,7 @@ window.HeroAssetManager = {
                     console.warn('[HeroAssetManager] Could not load idle3.fbx:', i3Err);
                 }
 
+                // 3b. Load Sitting & Stand-to-Sitting Animation Clips (opsional, mis. hero/fisher)
                 reportProgress('Memuat Animasi Berjalan (walk.fbx)...', 45);
 
                 // 3. Load Walk Animation Clip (Prioritaskan hero/general/walk.fbx agar bebas error 404 di console)
@@ -2955,8 +2956,47 @@ function createWolfCharacterModel(speciesKey = 'red') {
             }
 
             const blendSpeed = this.isTakingHit ? 35.0 : (this.isBlocking ? 28.0 : ((this.isKicking || this.isPunching) ? 28.0 : (isMoving ? 18.0 : (inputLocked ? 22.0 : (isGrounded ? 12.0 : 16.0)))));
+            // Transisi super mulus berdiri/jalan/lari <-> treading-water.fbx (diam di air) <-> swimming.fbx (berenang)
+            let swimTotalW = 0;
+            const swimAct = this.actions.swimming;
+            const treadAct = this.actions.treadingWater;
+            if (swimAct || treadAct) {
+                const isPlayer = this === (typeof wolfCharacter !== 'undefined' ? wolfCharacter : null);
+                const shoulderSwim = isPlayer && !!window.isFoxShoulderInWater &&
+                    !this.isDead && !this.isTakingHit && !this.isJumping &&
+                    !this.isKicking && !this.isPunching && !this.isBlocking;
+                const floatingDeep = isPlayer && typeof isFoxSwimmingDeep !== 'undefined' && isFoxSwimmingDeep;
+                const locoW = (this.targetWeights.walk || 0) + (this.targetWeights.run || 0) + (this.targetWeights.backward || 0);
+                const movingInWater = isMoving || absSpeed > 0.14 || locoW > 0.05;
+                const wantWaterAnim = shoulderSwim && (floatingDeep || movingInWater);
+
+                const sm = (x) => { const c = Math.max(0, Math.min(1, x)); return c * c * c * (c * (c * 6 - 15) + 10); };
+                const prevPhase = this.swimBlendPhase || 0;
+                this.swimBlendPhase = wantWaterAnim
+                    ? Math.min(1.0, prevPhase + dt / 0.58)
+                    : Math.max(0.0, prevPhase - dt / 0.50);
+                swimTotalW = sm(this.swimBlendPhase);
+
+                const prevMove = this.swimMovePhase != null ? this.swimMovePhase : (movingInWater ? 1 : 0);
+                this.swimMovePhase = movingInWater
+                    ? Math.min(1.0, prevMove + dt / 0.36)
+                    : Math.max(0.0, prevMove - dt / 0.42);
+                const moveK = treadAct ? sm(this.swimMovePhase) : 1.0;
+
+                const swimW = swimAct ? (swimTotalW * moveK) : 0;
+                const treadW = treadAct ? (swimTotalW * (1.0 - moveK)) : 0;
+                if (swimAct) {
+                    this.currentWeights.swimming = swimW;
+                    swimAct.setEffectiveWeight(swimW);
+                }
+                if (treadAct) {
+                    this.currentWeights.treadingWater = treadW;
+                    treadAct.setEffectiveWeight(treadW);
+                }
+            }
             // Landing yang terpotong (hit, mati, dsb.) tidak boleh tertinggal ter-blend
             if (!(this.isJumping && this.activeJumpKey === 'landing')) this.targetWeights.landing = 0.0;
+            const landKeep = 1.0 - swimTotalW;
             for (const key of ['idle', 'idle2', 'idle3', 'walk', 'backward', 'run', 'jump', 'jumpRun', 'jumpNormal', 'landing', 'kick1', 'kick2', 'kick3', 'flyingKick', 'punch1', 'punch2', 'punch3', 'flyingPunch', 'hit1', 'hit2', 'block']) {
                 if (this.actions[key]) {
                     this.currentWeights[key] = THREE.MathUtils.lerp(
@@ -2964,7 +3004,7 @@ function createWolfCharacterModel(speciesKey = 'red') {
                         this.targetWeights[key] || 0,
                         Math.min(1.0, blendSpeed * dt)
                     );
-                    this.actions[key].setEffectiveWeight(this.currentWeights[key]);
+                    this.actions[key].setEffectiveWeight(this.currentWeights[key] * landKeep);
                 }
             }
 
@@ -2986,6 +3026,13 @@ function createWolfCharacterModel(speciesKey = 'red') {
             if (this.actions.run) {
                 const runPace = Math.max(0.70, Math.min(1.6, absSpeed / 5.2));
                 this.actions.run.timeScale = runPace;
+            }
+            if (this.actions.swimming) {
+                const targetSwimPace = THREE.MathUtils.clamp(0.8 + absSpeed * 0.22, 0.8, 1.4) * ((speed < -0.1) ? -1 : 1);
+                this.actions.swimming.timeScale = THREE.MathUtils.lerp(this.actions.swimming.timeScale || 0.9, targetSwimPace, Math.min(1.0, 6.0 * dt));
+            }
+            if (this.actions.treadingWater) {
+                this.actions.treadingWater.timeScale = 1.0;
             }
 
             // Pose jutsu menimpa semua animasi lain selama menu L1 terbuka
@@ -4296,8 +4343,12 @@ window.createEnemyCharacterModel = createEnemyFoxTreeModel;
                 instance.mixer = mixer;
                 instance.actions = {};
 
-                // Pasang klip lokomosi & idle (LoopRepeat)
-                ['idle', 'idle2', 'idle3', 'walk', 'backward', 'run', 'block'].forEach(k => {
+                // Pasang klip lokomosi, idle & renang (LoopRepeat)
+                if (!this.clips.treadingWater && this.clips.treading_water) {
+                    this.clips.treadingWater = this.clips.treading_water;
+                    delete this.clips.treading_water;
+                }
+                ['idle', 'idle2', 'idle3', 'walk', 'backward', 'run', 'swimming', 'treadingWater', 'block'].forEach(k => {
                     if (this.clips[k]) {
                         const sanitized = sanitizeAnimationClipForModel(this.clips[k], modelClone);
                         const act = mixer.clipAction(sanitized);
@@ -4920,7 +4971,7 @@ const PandoraFootGrounding = {
         if (rec === undefined) {
             parent.updateMatrixWorld(true);
             this._inv.copy(parent.matrixWorld).invert();
-            let minY = Infinity;
+            let minY = Infinity, maxY = -Infinity;
             const v = this._v;
             const mainY = [];
             mesh.traverse((o) => {
@@ -4931,47 +4982,59 @@ const PandoraFootGrounding = {
                     o.boneTransform(i, v);
                     v.applyMatrix4(o.matrixWorld).applyMatrix4(this._inv);
                     if (v.y < minY) minY = v.y;
+                    if (v.y > maxY) maxY = v.y;
                     if (o === skinned) mainY.push(i, v.y);
                 }
             });
             // titik-titik telapak (tumit, telapak, ujung jari) untuk dicek tiap frame: maks. ~120 titik
             const cand = [];
-            for (let q = 0; q < mainY.length; q += 2) if (mainY[q + 1] < minY + 0.035) cand.push(mainY[q]);
+            const lowerCand = [];
+            const lowerCut = minY + Math.max(0.3, (maxY - minY) * 0.56);
+            for (let q = 0; q < mainY.length; q += 2) {
+                if (mainY[q + 1] < minY + 0.035) cand.push(mainY[q]);
+                if (mainY[q + 1] < lowerCut) lowerCand.push(mainY[q]);
+            }
             const stepI = Math.max(1, Math.ceil(cand.length / 120));
             const idx = [];
             for (let q = 0; q < cand.length; q += stepI) idx.push(cand[q]);
-            rec = { sole: minY - mesh.position.y, idx: new Int32Array(idx) };
+            // sampel tubuh bagian bawah (telapak + betis + paha + pinggul) untuk penapakan akurat saat duduk
+            const stepL = Math.max(1, Math.ceil(lowerCand.length / 110));
+            const lowerIdx = [];
+            for (let q = 0; q < lowerCand.length; q += stepL) lowerIdx.push(lowerCand[q]);
+            rec = { sole: minY - mesh.position.y, idx: new Int32Array(idx), lowerIdx: new Int32Array(lowerIdx) };
             this.offsets.set(key, rec);
         }
         // Batas aman: model dengan titik asal yang aneh tidak digeser
         if (isFinite(rec.sole) && Math.abs(rec.sole) < 0.5) {
             mesh.position.y = -rec.sole;
-            if (rec.idx.length) model._soleCheck = { mesh: skinned, idx: rec.idx, base: -rec.sole };
+            if (rec.idx.length) model._soleCheck = { mesh: skinned, idx: rec.idx, lowerIdx: rec.lowerIdx, base: -rec.sole };
         }
         model._footLift = 0;
         model._feetGrounded = true;
     },
 
-    /** Telapak tidak boleh masuk ke tanah saat berjalan/berlari: badan diangkat secukupnya. */
+    /** Telapak kaki tidak boleh melayang maupun masuk ke tanah saat berdiri, duduk di box, berjalan, atau berlari. */
     lift(model, now) {
         const S = model._soleCheck;
         if (!S || !model.root || !model.root.visible || !model.modelMesh || !model.modelMesh.parent) return;
-        const sk = S.mesh, pos = sk.geometry.attributes.position, idx = S.idx, v = this._v;
+        const sk = S.mesh, pos = sk.geometry.attributes.position, v = this._v;
+        const sample = S.idx;
         let minY = Infinity;
-        for (let q = 0; q < idx.length; q++) {
-            v.fromBufferAttribute(pos, idx[q]);
-            sk.boneTransform(idx[q], v);
+        for (let q = 0; q < sample.length; q++) {
+            v.fromBufferAttribute(pos, sample[q]);
+            sk.boneTransform(sample[q], v);
             v.applyMatrix4(sk.matrixWorld);
             if (v.y < minY) minY = v.y;
         }
-        const cur = model._footLift || 0;               // angkatan saat ini (satuan dunia), sudah termasuk di minY
-        let need = Math.max(0, model.root.position.y + 0.004 - (minY - cur));
-        // Berenang: kaki memang di bawah permukaan air, jangan angkat badan
+        const cur = model._footLift || 0;               // pergeseran Y saat ini (satuan dunia), sudah termasuk di minY
+        const rawNeed = model.root.position.y + 0.004 - (minY - cur);
+        let need = Math.max(0, Math.min(rawNeed, 0.25));
+        // Berenang: kaki memang di bawah permukaan air, jangan geser badan
         if (model === (typeof wolfCharacter !== 'undefined' ? wolfCharacter : null) && typeof isFoxSwimmingDeep !== 'undefined' && isFoxSwimmingDeep) need = 0;
-        need = Math.min(need, 0.25);
         const dt = Math.min(0.1, Math.max(0, (now - (model._footLiftT || now)) / 1000));
         model._footLiftT = now;
-        const next = cur + (need - cur) * Math.min(1, (need > cur ? 30 : 8) * dt);
+        const rate = need > cur ? 30 : 8;
+        const next = cur + (need - cur) * Math.min(1, rate * dt);
         model._footLift = next;
         const scaleY = this._s.setFromMatrixScale(model.modelMesh.parent.matrixWorld).y || 1;
         model.modelMesh.position.y = S.base + next / scaleY;

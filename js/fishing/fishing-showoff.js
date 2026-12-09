@@ -11,7 +11,9 @@
     const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3(), _d = new THREE.Vector3();
     const _r = new THREE.Vector3(), _up = new THREE.Vector3(), _x = new THREE.Vector3(), _y = new THREE.Vector3();
     const _m = new THREE.Matrix4();
-    const lineMat = new THREE.LineBasicMaterial({ color: 0x3a2a18 });
+    const _upAxis = new THREE.Vector3(0, 1, 0);
+    const cordGeo = new THREE.CylinderGeometry(0.0042, 0.0042, 1, 6);
+    const cordMat = new THREE.MeshLambertMaterial({ color: 0xdfd3ba, emissive: 0x262016 });
 
     function bone(inst, name) {
         const H = window.PandoraHitboxSystem;
@@ -47,11 +49,11 @@
             mesh.name = 'ShowFish';
             mesh.visible = false;
             scene.add(mesh);
-            const geo = new THREE.BufferGeometry();
-            geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(6), 3));
-            const line = new THREE.Line(geo, lineMat);
+            const line = new THREE.Mesh(cordGeo, cordMat);
+            line.name = 'ShowFishCord';
             line.frustumCulled = false;
             line.visible = false;
+            line.castShadow = false;
             line.raycast = () => {};
             scene.add(line);
             return {
@@ -68,7 +70,6 @@
             scene.remove(h.mesh);
             if (h.mesh.geometry) h.mesh.geometry.dispose();
             scene.remove(h.line);
-            h.line.geometry.dispose();
             this.holders.delete(inst);
         },
 
@@ -111,23 +112,24 @@
             _r.y = 0;
             if (_r.lengthSq() < 1e-6) _r.set(1, 0, 0);
             _r.normalize();
-            // titik ikat di sabuk: sisi luar paha kanan, sedikit di atas sendi
-            const A = _d.copy(T).addScaledVector(_r, 0.085 * s);
-            A.y += 0.05 * s;
+            // titik ikat di sabuk: samakan persis dengan Gear Preview agar bebas tembus paha/rompi
+            const A = _d.copy(T).addScaledVector(_r, 0.115 * s);
+            A.y += 0.055 * s;
             const L = h.L;
-            const R = 0.045 * s + L * 0.48; // tali + setengah badan ikan sampai titik tengah
+            const R = 0.068 * s + L * 0.48; // tali terlihat jelas (~7cm) + setengah badan ikan
             if (!h.init || h.C.distanceTo(A) > R * 4) {
-                h.C.set(A.x, A.y - R, A.z).addScaledVector(_r, 0.02 * s);
+                h.C.set(A.x, A.y - R, A.z).addScaledVector(_r, (0.045 + L * 0.07) * s);
                 h.P.copy(h.C);
                 h.init = true;
             }
             // bandul verlet: inersia + gravitasi + redaman
-            const damp = Math.exp(-dt * 2.2);
+            const damp = Math.exp(-dt * 2.4);
             const vx = (h.C.x - h.P.x) * damp, vy = (h.C.y - h.P.y) * damp, vz = (h.C.z - h.P.z) * damp;
             h.P.copy(h.C);
             h.C.x += vx; h.C.y += vy + G * dt * dt; h.C.z += vz;
-            const legR = 0.075 * s, thick = 0.025 + L * 0.07;
-            for (let it = 0; it < 2; it++) {
+            const legR = 0.105 * s, thick = 0.035 + L * 0.09;
+            const minSide = (0.025 + L * 0.05) * s;
+            for (let it = 0; it < 3; it++) {
                 // panjang tali tetap
                 _up.subVectors(h.C, A);
                 const d = _up.length() || 1e-4;
@@ -143,9 +145,9 @@
                     if (dq < 1e-4) _up.copy(_r); else _up.divideScalar(dq);
                     h.C.copy(Q).addScaledVector(_up, minD);
                 }
-                // tetap di sisi luar (tidak terselip di antara kedua kaki)
+                // tetap di sisi luar pinggul/paha
                 const side = _up.subVectors(h.C, A).dot(_r);
-                if (side < 0.01 * s) h.C.addScaledVector(_r, 0.01 * s - side);
+                if (side < minSide) h.C.addScaledVector(_r, minSide - side);
             }
             // orientasi: kepala (+z) ke titik ikat, sisi badan menempel ke paha
             _up.subVectors(A, h.C).normalize();
@@ -173,12 +175,18 @@
                 ph.array[3] = h.bend;
                 ph.needsUpdate = true;
             }
-            // tali dari sabuk ke mulut ikan
-            const pos = h.line.geometry.attributes.position;
+            // tali 3D dari sabuk ke mulut ikan (terlihat jelas di in-game)
             const M = _c.copy(h.C).addScaledVector(_up, L * 0.48);
-            pos.setXYZ(0, A.x, A.y, A.z);
-            pos.setXYZ(1, M.x, M.y, M.z);
-            pos.needsUpdate = true;
+            const cordDir = _x.subVectors(M, A);
+            const cordLen = cordDir.length();
+            if (cordLen > 0.005) {
+                h.line.visible = true;
+                h.line.position.copy(A).addScaledVector(cordDir, 0.5);
+                h.line.quaternion.setFromUnitVectors(_upAxis, cordDir.divideScalar(cordLen));
+                h.line.scale.set(1, cordLen, 1);
+            } else {
+                h.line.visible = false;
+            }
         }
     };
 

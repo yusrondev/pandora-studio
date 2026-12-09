@@ -2836,7 +2836,7 @@ vec3 impN(vec4 n, float a, float th){ vec3 d = n.rgb / max(a, 1e-3) * 2. - 1.; r
         if (warmForce && lvl !== lvl && wlBox) { for (let j = wlBox[1]; j <= wlBox[3] && lvl !== lvl; j++) for (let i = wlBox[0]; i <= wlBox[2]; i++) { const w = WL[j * VNW + i]; if (w === w) { lvl = w; break; } } }
         if (lvl !== lvl || (camera.position.y < lvl && !warmForce)) { REFL.uOn.value = 0; reflLvl = NaN; return; }
         reflLvl = lvl;
-        REFL.n++; if (!warmForce && (MOBILE || Q.lite) && REFL.n % 2 && REFL.uOn.value && Math.abs(lvl - REFL.lvl) < 0.05) return; // HP: diperbarui tiap 2 frame
+        REFL.n++;
         REFL.lvl = lvl;
         renderer.getDrawingBufferSize(REFL.sz);
         const Wd = Math.max(64, Math.round(REFL.sz.x * sc)), Hd = Math.max(64, Math.round(REFL.sz.y * sc));

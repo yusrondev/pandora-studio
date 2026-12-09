@@ -1043,9 +1043,9 @@ function updateWolfPhysics(dt, elapsed) {
         inputX /= inputMag;
         inputY /= inputMag;
     }
-    // Saat membidik/melempar kerikil: simpan input analog untuk mengarahkan target & kunci gerak jalan karakter
+    // Saat membidik/melempar kerikil atau sedang memancing: kunci gerak jalan karakter dari analog/WASD
     window._pebbleAimInput = { x: inputX, y: inputY };
-    if (window.PandoraPebbleThrow && (PandoraPebbleThrow.state === 'aim' || PandoraPebbleThrow.state === 'throw')) {
+    if (window.PandoraFishingBusy || (window.PandoraPebbleThrow && (PandoraPebbleThrow.state === 'aim' || PandoraPebbleThrow.state === 'throw'))) {
         inputX = 0;
         inputY = 0;
         inputMag = 0;
@@ -1482,6 +1482,11 @@ function updateWolfPhysics(dt, elapsed) {
                 }
             }
         }
+    }
+
+    // Collision presisi (OBB) terhadap rak masak wood-cook.glb yang di-spawn pemain lokal maupun pemain lain
+    if (window.PandoraFishCook && PandoraFishCook.resolveCollision) {
+        PandoraFishCook.resolveCollision(foxRoot.position, 0.36 * (bodyScale / 1.85));
     }
 
     // ========================================================
@@ -1968,8 +1973,8 @@ function updateWolfPhysics(dt, elapsed) {
         currentTargetPos.addScaledVector(combatFocusOffset, combatWeight);
     }
 
-    // Kamera bidik lempar kerikil: geser pivot secara fisik ke sisi kanan karakter & sedikit lebih tinggi
-    const aimingPebble = !!(window.PandoraPebbleThrow && PandoraPebbleThrow.state === 'aim');
+    // Kamera bidik lempar kerikil: baru zoom & geser ke kanan karakter setelah sampai posisi menahan (frame 65)
+    const aimingPebble = !!(window.PandoraPebbleThrow && PandoraPebbleThrow.state === 'aim' && PandoraPebbleThrow.aimReady);
     window._pebbleAimCamBlend = THREE.MathUtils.lerp(window._pebbleAimCamBlend || 0, aimingPebble ? 1 : 0, Math.min(1, dt * 8.5));
     const aimK = window._pebbleAimCamBlend;
     if (aimK > 0.001 && foxRoot) {
@@ -2075,12 +2080,29 @@ function updateWolfPhysics(dt, elapsed) {
         camOrbitPitch += (goal - camOrbitPitch) * Math.min(1, EXPLORE_CAM_PITCH_RETURN * dt) * exploreWeight * camMoveK;
     }
 
-    // Saat membidik kerikil, kamera over-the-right-shoulder mengikuti hadap karakter & agak ke atas
-    if (aimingPebble && foxRoot) {
-        const behindYaw = (foxRoot.rotation.y || 0) + Math.PI;
-        const diffYaw = Math.atan2(Math.sin(behindYaw - camOrbitYaw), Math.cos(behindYaw - camOrbitYaw));
-        camOrbitYaw += diffYaw * Math.min(1, dt * 7.5);
-        if (!isUserHoldingCamera) {
+    // Saat membidik kerikil:
+    // - Awalnya kamera sejajar di belakang punggung/bahu kanan karakter.
+    // - Jika user menggeser kamera manual (swipe/drag), posisi kamera dibiarkan sesuai keinginan user.
+    // - Jika user memutar hadap karakter dengan analog (termasuk putar penuh 360°), kamera kembali mengikuti
+    //   punggung karakter secara mulus tanpa nyangkut di sudut tertentu (pitch tetap sesuai pilihan user).
+    if (!aimingPebble) {
+        window._pebbleAimCamManual = false;
+        window._pebbleAimPitchManual = false;
+    } else if (foxRoot) {
+        const ai = window._pebbleAimInput;
+        const steeringYaw = !!(ai && Math.abs(ai.x) > 0.08);
+        if (isCameraSwipeActive) {
+            window._pebbleAimCamManual = true;
+            window._pebbleAimPitchManual = true;
+        } else if (steeringYaw) {
+            window._pebbleAimCamManual = false;
+        }
+        if (!window._pebbleAimCamManual) {
+            const behindYaw = (foxRoot.rotation.y || 0) + Math.PI;
+            const diffYaw = Math.atan2(Math.sin(behindYaw - camOrbitYaw), Math.cos(behindYaw - camOrbitYaw));
+            camOrbitYaw = Math.atan2(Math.sin(camOrbitYaw + diffYaw * Math.min(1, dt * 8.5)), Math.cos(camOrbitYaw + diffYaw * Math.min(1, dt * 8.5)));
+        }
+        if (!window._pebbleAimPitchManual) {
             const aimGoalPitch = THREE.MathUtils.degToRad(22);
             camOrbitPitch += (aimGoalPitch - camOrbitPitch) * Math.min(1, dt * 5.0);
         }

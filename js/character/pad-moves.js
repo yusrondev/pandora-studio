@@ -142,8 +142,9 @@ window.PandoraPadMoves = PandoraPadMoves;
         promptEl: null,
         nearPebble: false,
         holdingCircle: false,
-        pickupHoldT: 0,
+        aimHoldT: 0,
         aimRangeBias: 0,      // dikendalikan analog atas/bawah saat membidik (-1 dekat .. +1 jauh)
+        aimReady: false,      // true setelah animasi sampai frame 65 (posisi menahan bidik)
         aimPos: new THREE.Vector3(),
         aimVel: new THREE.Vector3(),
         aimStart: new THREE.Vector3(),
@@ -290,7 +291,7 @@ window.PandoraPadMoves = PandoraPadMoves;
         },
 
         // Hitung arah & lintasan parabola lemparan dari tangan kanan mengikuti hadap karakter (analog) + pitch kamera
-        computeAim(c) {
+        computeAim(c, showVisual = true) {
             if (!c || !c.root || typeof camera === 'undefined') { this.aimValid = false; return; }
             const yaw = c.root.rotation.y || 0;
             const horiz = this._v2.set(Math.sin(yaw), 0, Math.cos(yaw)).normalize();
@@ -339,6 +340,11 @@ window.PandoraPadMoves = PandoraPadMoves;
             this.aimValid = true;
 
             const col = hitWater ? 0x6ce5e8 : 0xf2c652;
+            if (!showVisual) {
+                if (this.arcDots) this.arcDots.group.visible = false;
+                if (this.crosshair) this.crosshair.visible = false;
+                return;
+            }
             // Perbarui titik-titik lintasan parabola 3D (jelas terlihat menembus siluet bahu)
             if (this.arcDots) {
                 if (this.arcDotMat) this.arcDotMat.color.setHex(col);
@@ -384,37 +390,19 @@ window.PandoraPadMoves = PandoraPadMoves;
                 this.throwAct = act;
             }
             this.aimRangeBias = 0;
+            this.aimReady = !act;
             this.state = 'aim';
             this.launched = false;
+            if (this.crosshair) this.crosshair.visible = false;
+            if (this.arcDots) this.arcDots.group.visible = false;
         },
 
-        // Tombol O / Q ditekan: langsung ambil kerikil (jika ditahan, otomatis lanjut membidik)
-        onCircleDown() {
-            const c = this.char();
-            if (!this.canUse(c)) return false;
-            this.ensureVisuals();
-
-            if (!this.hasPebble) {
-                if (!this.checkNearPebble(c)) return false;
-                this.hasPebble = true;
-                this.holdingCircle = true;
-                this.pickupHoldT = 0;
-                if (window.PandoraFishing && PandoraFishing.sound) PandoraFishing.sound('tick', 0.8);
-                return true;
-            }
-
-            this.holdingCircle = true;
-            if (this.state !== 'idle') return true;
-            this.startAim(c);
-            return true;
-        },
-
-        // Tombol O / Q dilepas: lanjutkan animasi lempar dari frame 65 & luncurkan kerikil
-        onCircleUp() {
-            this.holdingCircle = false;
-            this.pickupHoldT = 0;
+        triggerThrow(c) {
             if (this.state !== 'aim') return false;
-            const c = this.char();
+            if (!this.aimReady) this.computeAim(c, false);
+            this.aimReady = false;
+            this.holdingCircle = false;
+            this.aimHoldT = 0;
             this.state = 'throw';
             this.launched = false;
             if (this.crosshair) this.crosshair.visible = false;
@@ -431,6 +419,41 @@ window.PandoraPadMoves = PandoraPadMoves;
                 this.state = 'idle';
             }
             return true;
+        },
+
+        // Tombol O / Q ditekan: langsung ambil kerikil & masuk posisi tahan membidik (baik tap maupun hold)
+        // Jika sudah dalam posisi membidik, tekan lagi akan langsung melempar
+        onCircleDown() {
+            const c = this.char();
+            if (!this.canUse(c)) return false;
+            this.ensureVisuals();
+
+            if (this.state === 'aim') {
+                return this.triggerThrow(c);
+            }
+            if (this.state !== 'idle') return true;
+
+            if (!this.hasPebble) {
+                if (!this.checkNearPebble(c)) return false;
+                this.hasPebble = true;
+                if (window.PandoraFishing && PandoraFishing.sound) PandoraFishing.sound('tick', 0.8);
+            }
+
+            this.holdingCircle = true;
+            this.aimHoldT = 0;
+            this.startAim(c);
+            return true;
+        },
+
+        // Tombol O / Q dilepas: jika sebelumnya ditahan saat membidik -> lempar; jika hanya tap -> tetap di posisi tahan membidik
+        onCircleUp() {
+            const wasHeldToAim = this.holdingCircle && this.aimReady && this.aimHoldT >= 0.22;
+            this.holdingCircle = false;
+            this.aimHoldT = 0;
+            if (this.state === 'aim' && wasHeldToAim) {
+                return this.triggerThrow(this.char());
+            }
+            return this.state === 'aim';
         },
 
         launchPebble(c) {
@@ -474,9 +497,10 @@ window.PandoraPadMoves = PandoraPadMoves;
 
         cancel(c) {
             this.state = 'idle';
+            this.aimReady = false;
             this.launched = false;
             this.holdingCircle = false;
-            this.pickupHoldT = 0;
+            this.aimHoldT = 0;
             if (this.crosshair) this.crosshair.visible = false;
             if (this.arcDots) this.arcDots.group.visible = false;
             if (c && this.throwAct && c.castAction === this.throwAct) {
@@ -502,14 +526,9 @@ window.PandoraPadMoves = PandoraPadMoves;
                 if (this.state !== 'idle') this.cancel(c);
                 if (!this.isEmptyHand()) this.hasPebble = false;
             }
-            // Jika user menahan O tepat saat mengambil kerikil -> langsung lanjut membidik tanpa perlu lepas dulu
-            if (this.holdingCircle && this.hasPebble && this.state === 'idle' && this.canUse(c)) {
-                this.pickupHoldT += dt;
-                if (this.pickupHoldT >= 0.16) this.startAim(c);
-            }
-
-            // Update pose membidik (tahan frame 65/146); analog mengarahkan target (kiri/kanan putar hadap, atas/bawah atur jarak)
+            // Update pose membidik (tahan frame 65/146); kamera zoom & crosshair baru muncul setelah sampai posisi menahan
             if (this.state === 'aim') {
+                if (this.aimReady && this.holdingCircle) this.aimHoldT += dt;
                 const ai = window._pebbleAimInput;
                 if (ai) {
                     if (Math.abs(ai.x) > 0.08) {
@@ -525,9 +544,17 @@ window.PandoraPadMoves = PandoraPadMoves;
                     if (act.time >= aimT) {
                         act.time = aimT;
                         act.paused = true;
+                        this.aimReady = true;
                     }
+                } else {
+                    this.aimReady = true;
                 }
-                this.computeAim(c);
+                if (this.aimReady) {
+                    this.computeAim(c, true);
+                } else {
+                    if (this.crosshair) this.crosshair.visible = false;
+                    if (this.arcDots) this.arcDots.group.visible = false;
+                }
             } else if (this.state === 'throw') {
                 const act = this.throwAct;
                 if (act && act.getClip) {
@@ -587,13 +614,19 @@ window.PandoraPadMoves = PandoraPadMoves;
 
                 const surf = this.surfaceAt(p.x, p.z, p.y);
                 if (surf.isWater && p.y <= surf.waterY + 0.02) {
-                    // Jatuh ke air: riak + bunyi cebur + distraksi semua ikan di sekitar!
+                    // Jatuh ke air: pakai efek cipratan, busa, dan riak radial bawaan TerraPaint (sedikit dilebihkan agar jelas terlihat)
                     const TP = window.TerraPaint;
-                    if (TP && TP.waterRing) {
-                        TP.waterRing(p.x, p.z, 0.28);
-                        setTimeout(() => { if (TP.waterRing) TP.waterRing(p.x, p.z, 0.16); }, 140);
+                    if (TP) {
+                        if (TP.waterSplash) TP.waterSplash(p.x, surf.waterY, p.z, 0.72, 0.14);
+                        if (TP.waterFoam) TP.waterFoam(p.x, p.z, 0.95);
+                        if (TP.waterRing) {
+                            TP.waterRing(p.x, p.z, 1.05);
+                            TP.waterRing(p.x, p.z, 0.72, 0.22);
+                            TP.waterRing(p.x, p.z, 0.45, 0.46);
+                        }
+                        if (TP.waterSpray) TP.waterSpray(p.x, surf.waterY, p.z, 12, 0.55, 0, 0);
+                        if (TP.scareFishAt) TP.scareFishAt(p.x, p.z, PEBBLE_SCARE_R);
                     }
-                    if (TP && TP.scareFishAt) TP.scareFishAt(p.x, p.z, PEBBLE_SCARE_R);
                     if (window.PandoraFishing) {
                         if (PandoraFishing.birdStartle) PandoraFishing.birdStartle(p.x, p.z, PEBBLE_SCARE_R);
                         if (PandoraFishing.sound) PandoraFishing.sound('plop', 0.9);
@@ -640,8 +673,8 @@ window.PandoraPadMoves = PandoraPadMoves;
             const coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
             const key = coarse ? '<span class="fh-key"><span class="fh-o"></span></span>' : '<span class="fh-key"><span class="fh-o"></span>Q</span>';
             let txt = 'Ambil kerikil';
-            if (this.state === 'aim') txt = 'Lepas untuk lempar';
-            else if (this.hasPebble) txt = 'Lempar kerikil · tahan untuk bidik';
+            if (this.state === 'aim') txt = this.aimReady ? 'Lempar kerikil' : 'Mengambil kerikil…';
+            else if (this.hasPebble) txt = 'Lempar kerikil';
             this.promptEl.innerHTML = `${key}<span>${txt}</span>`;
             this.promptEl.classList.add('visible');
         }

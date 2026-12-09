@@ -358,6 +358,12 @@ function startPlayMode() {
         brushReticleGroup.visible = false;
     }
 
+    // Pulihkan visibilitas CinematicWorld SEBELUM menampilkan wolfCharacter & musuh agar
+    // syncWorldVisibility() di frame pertama Play Mode tidak menimpa wolfCharacter.root.visible kembali jadi false
+    if (window.CinematicWorld && CinematicWorld.hidden) {
+        CinematicWorld.restore();
+    }
+
     // Inisialisasi atau sinkronisasi model rubah sesuai karakter yang dipilih di Player Spawn Inspector / switcher
     const selPlayerHero = document.getElementById('select-player-hero-folder');
     // Online: karakter pilihan di lobby menimpa karakter bawaan stage
@@ -365,16 +371,20 @@ function startPlayMode() {
     const targetSpecies = onlineCharacter || window._pendingStageCharacter || (selPlayerHero && selPlayerHero.value) || window.currentFoxSpeciesKey || currentFoxSpeciesKey || 'red';
     window._pendingStageCharacter = null;
 
-    if (!wolfCharacter || currentFoxSpeciesKey !== targetSpecies) {
+    // Di Studio Demo, bangun ulang instance wolfCharacter dari cache HeroAssetManager (instan ~2ms)
+    // agar sesi Play Demo ke-2+ selalu punya mesh, material, attachment, & mixer yang 100% bersih seperti sesi pertama
+    const forceFreshDemoChar = !window.PANDORA_RUNTIME && !(window.PandoraStageFlow && PandoraStageFlow.isTransitioning);
+    if (!wolfCharacter || currentFoxSpeciesKey !== targetSpecies || forceFreshDemoChar) {
         if (wolfCharacter && wolfCharacter.root) {
             scene.remove(wolfCharacter.root);
         }
         currentFoxSpeciesKey = targetSpecies;
         wolfCharacter = createWolfCharacterModel(targetSpecies);
         scene.add(wolfCharacter.root);
+        if (window.PandoraBakedShadow) PandoraBakedShadow._dynAt = -1e9;
     }
     // Ganti karakter yang gagal di tengah jalan bisa meninggalkan root di luar scene
-    if (wolfCharacter.root && !wolfCharacter.root.parent) scene.add(wolfCharacter.root);
+    if (wolfCharacter.root && wolfCharacter.root.parent !== scene) scene.add(wolfCharacter.root);
     window.wolfCharacter = wolfCharacter;
     window.currentFoxSpeciesKey = currentFoxSpeciesKey;
     // Skala hero bisa berubah di editor setelah model dibuat: pakai nilai terbaru
@@ -416,9 +426,12 @@ function startPlayMode() {
     wolfCharacter.root.rotation.y = spawnRotY;
     wolfCharacter.root.visible = true;
     wolfCharacter.root.traverse(child => {
-        child.visible = true;
+        if (!child.userData || (!child.userData.isEagleVisionTwin && !child.userData.isShadowProxy)) {
+            child.visible = true;
+        }
         if (child.isMesh) child.frustumCulled = false;
     });
+    if (wolfCharacter.modelMesh) wolfCharacter.modelMesh.visible = true;
     wolfCharacter.root.updateMatrix();
     wolfCharacter.root.updateMatrixWorld(true);
 
@@ -428,6 +441,12 @@ function startPlayMode() {
     huntBlend = 0;
     velocityY = 0;
     isGrounded = true;
+    if (typeof isFoxSwimmingDeep !== 'undefined') isFoxSwimmingDeep = false;
+    if (typeof foxInWaterState !== 'undefined') foxInWaterState = false;
+    window.isFoxShoulderInWater = false;
+    window._pebbleAimCamBlend = 0;
+    window._pebbleAimCamManual = false;
+    window._pebbleAimPitchManual = false;
     gaitPhase = 0;
     landingSquash = 0;
     if (window.plasmaWeaponInstance && typeof window.plasmaWeaponInstance.clearMissiles === 'function') {
@@ -576,11 +595,14 @@ function startPlayMode() {
     if (window.PandoraUltimate) PandoraUltimate.resetForPlay();
     if (window.PandoraGearWheel) PandoraGearWheel.close(false);
     if (window.PandoraFishing) PandoraFishing.reset();
+    if (window.PandoraFishCook) PandoraFishCook.preload();
     if (window.PandoraDodge) {
         PandoraDodge.stop(wolfCharacter);
         PandoraDodge.load();
     }
     if (window.PandoraPadMoves) PandoraPadMoves.stop(wolfCharacter, true);
+    if (window.PandoraPebbleThrow) PandoraPebbleThrow.cancel(wolfCharacter);
+    if (window.PandoraFishBag && PandoraFishBag.isOpen) PandoraFishBag.close();
 
     if (window.plasmaWeaponInstance && typeof window.plasmaWeaponInstance.prewarm === 'function') {
         window.plasmaWeaponInstance.prewarm(renderer, scene, camera);
@@ -606,6 +628,8 @@ function stopPlayMode() {
     if (window.PandoraBackflip) PandoraBackflip.stop(wolfCharacter);
     if (window.PandoraDodge) PandoraDodge.stop(wolfCharacter);
     if (window.PandoraPadMoves) PandoraPadMoves.stop(wolfCharacter, true);
+    if (window.PandoraPebbleThrow) PandoraPebbleThrow.cancel(wolfCharacter);
+    if (window.PandoraFishBag && PandoraFishBag.isOpen) PandoraFishBag.close();
     const transitioning = !!(window.PandoraStageFlow && PandoraStageFlow.isTransitioning);
     // Game hasil generate tidak punya mode editor untuk dituju
     if (window.PANDORA_RUNTIME && !transitioning) return;
@@ -648,6 +672,7 @@ function stopPlayMode() {
     if (window.PandoraUltimate) PandoraUltimate.resetForPlay();
     if (window.PandoraGearWheel) PandoraGearWheel.close(false);
     if (window.PandoraFishing) PandoraFishing.reset();
+    if (window.PandoraFishCook) PandoraFishCook.clear();
     if (typeof ItemSystem !== 'undefined') {
         ItemSystem.reset();
     }

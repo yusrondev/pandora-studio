@@ -1689,7 +1689,8 @@ const PandoraFishBag = {
             rows = [['Panjang', e.it.cm + ' cm'], ['Berat', fishBagKg(e.it.kg) + (rec ? ' <s>Rekor</s>' : '')], ['Harga Jual', fishCoinTxt(price)], ['Ditangkap', fishBagAgo(e.it.t)]];
             const acts = [
                 { act: 'sell', key: 'J', label: this.armed === 'sell' ? 'Yakin jual?' : 'Jual · ' + fishCoinTxt(price), cls: 'gold span2' + (this.armed === 'sell' ? ' armed' : '') },
-                { act: 'release', key: 'X', label: this.armed === 'release' ? 'Yakin buang?' : 'Buang Ikan', cls: 'span2' + (this.armed === 'release' ? ' armed' : '') }
+                { act: 'cook', key: 'M', label: 'Masak', cls: 'primary' },
+                { act: 'release', key: 'X', label: this.armed === 'release' ? 'Yakin buang?' : 'Buang', cls: this.armed === 'release' ? 'armed' : '' }
             ];
             if (shown) acts.push({ act: 'preview-fish', label: 'Lihat di Karakter', cls: 'span2 subtle' });
             this.setActs(acts);
@@ -1800,7 +1801,7 @@ const PandoraFishBag = {
         const nextLbl = { gear: 'Tas', bag: 'Koleksi', dex: 'Toko', shop: 'Gear' }[this.tab];
         let h = `<span><kbd>Tab</kbd> ${nextLbl}</span>`;
         if (this.tab === 'gear') h += '<span>Geser karakter untuk putar 360°</span><span><kbd>E</kbd> Tutup</span>';
-        else if (this.tab === 'bag') h += '<span><kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd> Pilih</span><span><kbd>J</kbd> Jual</span><span><kbd>X</kbd> Buang</span><span><kbd>I</kbd> Tutup</span>';
+        else if (this.tab === 'bag') h += '<span><kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd> Pilih</span><span><kbd>J</kbd> Jual</span><span><kbd>M</kbd> Masak</span><span><kbd>X</kbd> Buang</span><span><kbd>I</kbd> Tutup</span>';
         else if (this.tab === 'shop') h += '<span><kbd>Q</kbd> Joran / Umpan</span><span><kbd>Enter</kbd> Beli / Pakai</span><span><kbd>Esc</kbd> Tutup</span>';
         else h += '<span><kbd>←</kbd><kbd>→</kbd> Pilih</span><span><kbd>Esc</kbd> Tutup</span>';
         ui.foot.innerHTML = h;
@@ -1865,11 +1866,41 @@ const PandoraFishBag = {
             this.render();
             return;
         }
-        if (act !== 'sell' && act !== 'release') return;
+        if (act !== 'sell' && act !== 'release' && act !== 'cook') return;
         this.armed = '';
         const itemRef = e.it;
         const nameTxt = info ? info.name : e.sp;
         const kgTxt = fishBagKg(itemRef.kg);
+        if (act === 'cook') {
+            const chk = window.PandoraFishCook && PandoraFishCook.canSpawnHere ? PandoraFishCook.canSpawnHere() : { ok: false, reason: 'Sistem masak belum siap.' };
+            if (!chk.ok) {
+                this.askConfirm({
+                    title: 'Tidak Bisa Memasak di Sini',
+                    body: chk.reason || 'Area terlalu dekat air / sungai. Pindah ke tempat kering terlebih dahulu.',
+                    okLabel: 'Mengerti',
+                    okCls: 'subtle',
+                    onConfirm: () => {}
+                });
+                if (F && F.sound) F.sound('thud', 0.7);
+                return;
+            }
+            this.askConfirm({
+                title: 'Masak Ikan',
+                body: `Masak <b>${nameTxt}</b> (${kgTxt}) di api unggun sekarang?`,
+                okLabel: 'Ya, Masak',
+                okCls: 'gold',
+                onConfirm: () => {
+                    if (!window.PandoraFishCook || !PandoraFishCook.spawnFromBag(itemRef)) return;
+                    const items = this.items();
+                    const idx = items.indexOf(itemRef);
+                    if (idx >= 0) items.splice(idx, 1);
+                    if (this.creel.show === itemRef.id) this.creel.show = null;
+                    if (F) F.saveCreel();
+                    this.close();
+                }
+            });
+            return;
+        }
         if (act === 'sell') {
             const val = F && F.fishValue ? F.fishValue(itemRef) : 0;
             this.askConfirm({
@@ -2019,6 +2050,7 @@ const PandoraFishBag = {
             this.sel = 0; this.armed = ''; this.render();
         } else if (k === 'KeyX' || k === 'Delete' || k === 'Backspace') this.action('release');
         else if (k === 'KeyJ') this.action('sell');
+        else if (k === 'KeyM') this.action('cook');
         else if (k === 'Enter' || k === 'KeyB') this.action(this.tab === 'shop' ? 'enter' : '');
         else if (!n) return;
         else if (k === 'ArrowRight' || k === 'KeyD') this.select(Math.min(n - 1, this.sel + 1));

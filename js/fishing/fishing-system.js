@@ -145,6 +145,11 @@ const PandoraFishing = {
     thrash: 0,         // tingkat rontaan ikan di kail 0..1 (tampilan & sinkron)
     thrashSt: window.PandoraFishThrash ? PandoraFishThrash.state() : null,      // laju ayun joran (pegas saat bertarung), juga dipakai untuk condong badan
     steerTouch: 0,     // tombol panah layar sentuh
+    steerArrowL: false,
+    steerArrowR: false,
+    castCrosshair: null,
+    castCrossMat: null,
+    castCrossInner: null,
     reelQueue: 0,      // sisa putaran engkol dari ketukan O
     catchCam: null,
     circleHeld: false,
@@ -398,10 +403,13 @@ const PandoraFishing = {
         if (!FISH_CRANK_STATES[s]) { this.crankSpeed = 0; this.tickAcc = 0; }
         window.PandoraFishingBusy = this.busy;
         document.body.classList.toggle('fishing-busy', this.busy);
-        // analog disembunyikan selama memancing: nilainya dinolkan supaya tidak "macet" menahan arah
-        if (this.busy && typeof mobileJoystickForward !== 'undefined') {
-            mobileJoystickForward = 0;
-            mobileJoystickTurn = 0;
+        // analog dimatikan total saat memancing (termasuk begitu O/Q ditahan) supaya sentuhan analog tidak nyantol
+        if (this.busy) {
+            if (typeof window.resetMobileJoystick === 'function') window.resetMobileJoystick();
+            else if (typeof mobileJoystickForward !== 'undefined') {
+                mobileJoystickForward = 0;
+                mobileJoystickTurn = 0;
+            }
         }
         if (!this.busy) this.steerTouch = 0;
         this.updateHint(true);
@@ -488,6 +496,9 @@ const PandoraFishing = {
         document.body.classList.remove('fishing-rod-equipped', 'fishing-busy');
         this.endCatchCam(true);
         this.steerTouch = 0;
+        this.steerArrowL = false;
+        this.steerArrowR = false;
+        if (this.castCrosshair) this.castCrosshair.visible = false;
         this.setVisible(false);
         this.weight = 0;
         this.equipT = 0;
@@ -508,6 +519,15 @@ const PandoraFishing = {
             this.chargeT += realDt;
             const ph = (this.chargeT / FISH_CHARGE_PERIOD) % 2;
             this.charge = ph < 1 ? ph : 2 - ph;
+            // Geser arah jatuh kail kiri/kanan saat menahan O / Q (tombol panah layar, ArrowLeft/Right, atau A/D)
+            const st = this.steerInput();
+            if (Math.abs(st) > 0.05) {
+                if (this.aimYaw == null) this.aimYaw = wolfCharacter.root.rotation.y;
+                this.aimYaw -= st * 1.45 * realDt;
+                if (!this.castDir) this.castDir = new THREE.Vector3();
+                this.castDir.set(Math.sin(this.aimYaw), 0, Math.cos(this.aimYaw));
+            }
+            this.updateCastCrosshair();
             if (this.releaseQueued && this.stateT >= FISH_WINDUP_MIN) this.startCast();
             this.mainLen += (0.32 - this.mainLen) * Math.min(1, dt * 5);
         } else if (s === 'cast') {
@@ -572,6 +592,9 @@ const PandoraFishing = {
                 else this.startReelIn();
             }
         }
+        if (s !== 'windup' && this.castCrosshair && this.castCrosshair.visible) {
+            this.castCrosshair.visible = false;
+        }
         this.updateFacing(dt);
     },
 
@@ -612,8 +635,47 @@ const PandoraFishing = {
         this.charge = 0;
         this.chargeT = 0;
         this.aimYaw = null;
+        if (this.castCrosshair) this.castCrosshair.visible = false;
         this.setState('held');
         return true;
+    },
+
+    ensureCastCrosshair() {
+        if (this.castCrosshair || typeof THREE === 'undefined' || typeof scene === 'undefined') return this.castCrosshair;
+        const g = new THREE.Group();
+        g.name = 'FishingCastCrosshair';
+        const mat = new THREE.MeshBasicMaterial({
+            color: 0xf2c652, transparent: true, opacity: 0.95,
+            side: THREE.DoubleSide, depthWrite: false, depthTest: false
+        });
+        const barGeo = new THREE.PlaneGeometry(0.64, 0.09);
+        const bar1 = new THREE.Mesh(barGeo, mat);
+        bar1.rotation.set(-Math.PI / 2, 0, Math.PI / 4);
+        const bar2 = new THREE.Mesh(barGeo, mat);
+        bar2.rotation.set(-Math.PI / 2, 0, -Math.PI / 4);
+        g.add(bar1, bar2);
+        // Layer 1 + renderOrder 30 (> rvMesh 10) agar X kuning selalu tergambar tajam di atas permukaan air
+        g.traverse((o) => { o.raycast = () => {}; o.renderOrder = 30; o.layers.enable(1); });
+        g.visible = false;
+        scene.add(g);
+        this.castCrosshair = g;
+        this.castCrossMat = mat;
+        return g;
+    },
+
+    updateCastCrosshair() {
+        const g = this.ensureCastCrosshair();
+        if (!g || !wolfCharacter || !wolfCharacter.root || !this.castDir) return;
+        const rod = FISHING_ROD_TYPES[this.rodId];
+        if (!rod) return;
+        const power = Math.max(0.25, this.charge);
+        const dist = rod.cast[0] + power * (rod.cast[1] - rod.cast[0]);
+        const land = this.pickLanding(wolfCharacter.root.position, this.castDir, dist);
+        const y = land.water ? (land.level + 0.09) : (land.y + 0.05);
+        g.position.set(land.x, y, land.z);
+        const s = 0.82 + power * 0.36;
+        g.scale.setScalar(s);
+        g.visible = true;
     },
 
     startCast() {
@@ -1586,6 +1648,7 @@ const PandoraFishing = {
         if (window.PandoraGearWheel && PandoraGearWheel.isOpen) return 0;
         let v = this.steerTouch;
         if (typeof keys !== 'undefined') v += (keys.d ? 1 : 0) - (keys.a ? 1 : 0);
+        v += (this.steerArrowR ? 1 : 0) - (this.steerArrowL ? 1 : 0);
         return THREE.MathUtils.clamp(v, -1, 1);
     },
 
@@ -2433,7 +2496,52 @@ const PandoraFishing = {
         root.id = 'fishing-hud';
         root.innerHTML = `
             <div class="fh-hint"><span class="fh-key"><i class="fh-o"></i><em>Q</em></span><span class="fh-hint-text"></span></div>
-            <div class="fh-power"><div class="fh-power-label">Tenaga lempar</div><div class="fh-power-bar"><i></i><b></b></div></div>
+            <div class="fh-power" aria-hidden="true">
+                <svg class="fh-power-svg" viewBox="0 0 44 164" preserveAspectRatio="xMidYMid meet">
+                    <defs>
+                        <linearGradient id="fhp-wood-out" x1="0" y1="0" x2="1" y2="0">
+                            <stop offset="0%" stop-color="#a57a49"/>
+                            <stop offset="22%" stop-color="#5d3b1e"/>
+                            <stop offset="50%" stop-color="#8b5e34"/>
+                            <stop offset="80%" stop-color="#4e3017"/>
+                            <stop offset="100%" stop-color="#b58955"/>
+                        </linearGradient>
+                        <linearGradient id="fhp-wood-in" x1="0" y1="0" x2="1" y2="0">
+                            <stop offset="0%" stop-color="#3c2310"/>
+                            <stop offset="50%" stop-color="#6b4423"/>
+                            <stop offset="100%" stop-color="#2e1a0b"/>
+                        </linearGradient>
+                        <linearGradient id="fhp-fill-grad" x1="0" y1="1" x2="0" y2="0">
+                            <stop offset="0%" stop-color="#1ca235"/>
+                            <stop offset="22%" stop-color="#68c93b"/>
+                            <stop offset="48%" stop-color="#f2d538"/>
+                            <stop offset="72%" stop-color="#f57c24"/>
+                            <stop offset="100%" stop-color="#ef2d24"/>
+                        </linearGradient>
+                        <clipPath id="fhp-clip">
+                            <polygon points="9,12 35,12 26,152 18,152"/>
+                        </clipPath>
+                    </defs>
+                    <polygon points="6,3 38,3 42,8 30,157 26,161 18,161 14,157 2,8" fill="url(#fhp-wood-out)" stroke="#2c190a" stroke-width="1.3" stroke-linejoin="round"/>
+                    <polygon points="8,7 36,7 38,10 28,154 25,157 19,157 16,154 6,10" fill="url(#fhp-wood-in)" stroke="#c79b5e" stroke-width="0.9" stroke-linejoin="round"/>
+                    <polygon points="9,12 35,12 26,152 18,152" fill="rgba(16,13,10,0.82)"/>
+                    <g clip-path="url(#fhp-clip)">
+                        <rect class="fh-power-fill" x="8" y="152" width="28" height="0" fill="url(#fhp-fill-grad)"/>
+                        <g stroke="rgba(255,255,255,0.28)" stroke-width="0.85">
+                            <line x1="8" y1="26" x2="36" y2="26"/>
+                            <line x1="9" y1="40" x2="35" y2="40"/>
+                            <line x1="10" y1="54" x2="34" y2="54"/>
+                            <line x1="11" y1="68" x2="33" y2="68"/>
+                            <line x1="12" y1="82" x2="32" y2="82"/>
+                            <line x1="13" y1="96" x2="31" y2="96"/>
+                            <line x1="14" y1="110" x2="30" y2="110"/>
+                            <line x1="15" y1="124" x2="29" y2="124"/>
+                            <line x1="16" y1="138" x2="28" y2="138"/>
+                        </g>
+                    </g>
+                    <polygon points="9,12 35,12 26,152 18,152" fill="none" stroke="rgba(255,220,160,0.3)" stroke-width="0.8"/>
+                </svg>
+            </div>
             <div class="fh-bite-edge"></div>
             <div class="fh-bite">
                 <i class="sk-burst"></i>
@@ -2496,7 +2604,7 @@ const PandoraFishing = {
         this.hud = {
             root,
             hint: q('.fh-hint'), hintText: q('.fh-hint-text'),
-            power: q('.fh-power'), powerFill: q('.fh-power-bar i'),
+            power: q('.fh-power'), powerFill: q('.fh-power-fill'), powerX: null, powerY: null,
             bite: q('.fh-bite'), biteEdge: q('.fh-bite-edge'), biteTime: q('.sk-time'),
             vig: q('.ff-vig'), boss: q('.ff-boss'), bRar: q('.ff-rar'), bName: q('.ff-name'), bDist: q('.ff-dist b'), hpFill: q('.ff-hp-fill'), hpLag: q('.ff-hp-lag'), bState: q('.ff-state'),
             gauge: q('.ff-gauge'), gFill: q('.ff-fill'), needle: q('.ff-needle'), cue: q('.ff-cue'), cueTxt: q('.ff-txt'), pct: q('.ff-pct b'),
@@ -2573,7 +2681,7 @@ const PandoraFishing = {
         const s = this.state;
         if ((s === 'held' || s === 'equip') && this.bagFull()) return ['Tas penuh · buang beberapa ikan dulu', 'Tas'];
         if (s === 'held' || s === 'equip') return ['Lempar kail · tahan untuk tenaga', 'Lempar'];
-        if (s === 'windup') return ['Lepas untuk melempar', 'Lepas'];
+        if (s === 'windup') return ['◀ ▶ geser arah · lepas untuk melempar', 'Lepas'];
         if (s === 'wait') {
             if (this.biteWindow > 0) return ['', 'Sentak'];
             if (!this.onWater) return ['Kail di darat · tahan untuk menggulung', 'Gulung'];
@@ -2601,8 +2709,18 @@ const PandoraFishing = {
     updateHud(realDt) {
         const hud = this.buildHud();
         this.updateHint(false);
-        hud.power.classList.toggle('visible', this.state === 'windup');
-        if (this.state === 'windup') hud.powerFill.style.transform = `scaleX(${Math.max(0.04, this.charge).toFixed(3)})`;
+        const charging = this.state === 'windup';
+        hud.power.classList.toggle('visible', charging);
+        if (charging) {
+            const p = THREE.MathUtils.clamp(this.charge, 0.04, 1);
+            const h = 140 * p;
+            hud.powerFill.setAttribute('y', (152 - h).toFixed(1));
+            hud.powerFill.setAttribute('height', h.toFixed(1));
+            this.positionPowerMeter(hud, realDt);
+        } else {
+            hud.powerX = null;
+            hud.powerY = null;
+        }
         // SENTAK: banner menegangkan + lingkar waktu yang menyusut selama jendela sambaran masih terbuka
         const biting = this.state === 'wait' && this.biteWindow > 0;
         if (biting !== !!hud.biteOn) {
@@ -2710,6 +2828,48 @@ const PandoraFishing = {
         }
     },
 
+    // Posisikan meter tenaga vertikal di sebelah kanan bahu karakter (ukuran statis dari CSS, tidak berubah saat kamera bergerak)
+    positionPowerMeter(hud, dt) {
+        if (!hud || !hud.power || typeof wolfCharacter === 'undefined' || !wolfCharacter || !wolfCharacter.root || typeof camera === 'undefined') return;
+        const root = wolfCharacter.root;
+        let sh = 0;
+        if (typeof StaminaGauge !== 'undefined' && typeof StaminaGauge.shoulderHeight === 'function') {
+            sh = StaminaGauge.shoulderHeight(root);
+        }
+        if (!(sh > 0.2)) {
+            const R = window.PandoraHitboxSystem;
+            const neck = R && R.resolveBone ? (R.resolveBone(wolfCharacter, 'Neck') || R.resolveBone(wolfCharacter, 'Head')) : null;
+            if (neck) {
+                neck.updateWorldMatrix(true, false);
+                sh = (neck.getWorldPosition(_fv1).y - root.position.y) * 0.95;
+            }
+        }
+        if (!(sh > 0.2)) sh = 1.45;
+
+        // Jangkar setinggi bahu/dada atas agar berada rapi di samping atas bahu kanan & jauh di atas alert bawah
+        _fv1.set(root.position.x, root.position.y + sh * 1.12, root.position.z);
+        camera.updateMatrixWorld();
+        _fv2.setFromMatrixColumn(camera.matrixWorld, 0).multiplyScalar(sh * 0.56).add(_fv1).project(camera);
+        _fv1.project(camera);
+        if (_fv1.z > 1) return;
+
+        const vw = window.innerWidth, vh = window.innerHeight;
+        const w = hud.power.offsetWidth || 26;
+        const h = hud.power.offsetHeight || 96;
+        const worldGap = (_fv2.x - _fv1.x) * 0.5 * vw;
+        const gap = Math.max(44, Math.min(110, Math.max(0.085 * vh, worldGap)));
+        const tx = (_fv1.x * 0.5 + 0.5) * vw + gap;
+        const ty = (0.5 - _fv1.y * 0.5) * vh - h * 0.5;
+        const alpha = hud.powerX === null ? 1 : 1 - Math.exp(-18 * (dt || 0.016));
+        hud.powerX = hud.powerX === null ? tx : hud.powerX + (tx - hud.powerX) * alpha;
+        hud.powerY = hud.powerY === null ? ty : hud.powerY + (ty - hud.powerY) * alpha;
+        const cx = Math.max(12, Math.min(vw - w - 12, hud.powerX));
+        // Pastikan tidak pernah menabrak / menutupi bar alert .fh-hint di bawah layar
+        const maxBottomY = Math.max(12, vh - h - 84);
+        const cy = Math.max(12, Math.min(maxBottomY, hud.powerY));
+        hud.power.style.transform = `translate3d(${cx.toFixed(1)}px, ${cy.toFixed(1)}px, 0)`;
+    },
+
     // Banner pesan bergaya game. tone: 'bad' (gagal), 'warn' (peringatan), 'good' (berhasil).
     // Token [O] di teks menjadi chip tombol: Q di keyboard, lingkaran di layar sentuh.
     toast(title, text, tone = 'warn') {
@@ -2783,8 +2943,63 @@ const PandoraFishing = {
         hud.cardFoot.textContent = foot;
         hud.card.classList.add('visible');
         this.saveCreel();
+        const myName = (window.PandoraNet && PandoraNet.playerName && String(PandoraNet.playerName).trim()) || 'Victor';
+        this.pushCatchFeed({ name: myName, species: fish.species, kg, cm, rarity: info.rarity, isSelf: true });
+        if (window.PandoraNet && PandoraNet.inGame && PandoraNet.room && PandoraNet.sendEvent) {
+            PandoraNet.sendEvent('fnote', {
+                nm: myName, sp: fish.species, kg: +kg.toFixed(2), cm,
+                st: window.currentStageId || null
+            });
+        }
         if (navigator.vibrate) navigator.vibrate([30, 40, 30]);
         this.sound('catch', 1);
+    },
+
+    // Notifikasi global ringan tangkapan ikan (semua jenis, lokal + multiplayer) di bawah ikon inventory
+    pushCatchFeed(entry) {
+        if (!entry || typeof document === 'undefined') return;
+        let feed = document.getElementById('fish-catch-feed');
+        if (!feed) {
+            feed = document.createElement('div');
+            feed.id = 'fish-catch-feed';
+            document.body.appendChild(feed);
+        }
+        const info = FISH_SPECIES_INFO[entry.species] || FISH_SPECIES_INFO.Mas;
+        const rar = (entry.rarity || info.rarity || 'Umum');
+        const rarCls = 'rar-' + rar.toLowerCase();
+        const kg = Number(entry.kg) || 0;
+        const wStr = kg >= 1 ? kg.toFixed(2) + ' kg' : Math.round(kg * 1000) + ' g';
+        const esc = (s) => String(s || '').replace(/[&<>"']/g, (m) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+        const item = document.createElement('div');
+        item.className = 'fcf-item ' + rarCls + (entry.isSelf ? ' is-self' : '');
+        item.innerHTML =
+            `<span class="fcf-player">${esc(entry.name || 'Pemancing')}</span>` +
+            `<span class="fcf-ico" aria-hidden="true"><svg viewBox="0 0 24 14" fill="currentColor"><path d="M16.5 7c-2.2-3.3-6.2-5-10.2-3.8L2.2 1.4 3.4 7 2.2 12.6l4.1-1.8c4 1.2 8-.5 10.2-3.8zm5.3 0c-1.1-1.8-2.9-3.1-4.8-3.7 1.4 1.2 2.2 2.4 2.8 3.7-.6 1.3-1.4 2.5-2.8 3.7 1.9-.6 3.7-1.9 4.8-3.7z"/><circle cx="13.4" cy="6.1" r="1.05" fill="#0a0d13"/></svg></span>` +
+            `<strong class="fcf-fish">${esc(info.name)}</strong>` +
+            `<span class="fcf-wt">${wStr}</span>` +
+            `<span class="fcf-bar"></span>`;
+        feed.appendChild(item);
+        while (feed.children.length > 4) feed.firstChild.remove();
+        requestAnimationFrame(() => item.classList.add('in'));
+        const ttl = (rar === 'Legendaris' || rar === 'Epik') ? 6800 : 5000;
+        setTimeout(() => {
+            item.classList.remove('in');
+            item.classList.add('out');
+            setTimeout(() => { if (item.parentNode) item.remove(); }, 280);
+        }, ttl);
+    },
+
+    onNetCatch(msg) {
+        if (!msg || !msg.sp) return;
+        const info = FISH_SPECIES_INFO[msg.sp] || FISH_SPECIES_INFO.Mas;
+        this.pushCatchFeed({
+            name: msg.nm || 'Pemancing',
+            species: msg.sp,
+            kg: +msg.kg || 0,
+            cm: +msg.cm || 0,
+            rarity: info.rarity,
+            isSelf: false
+        });
     },
 
     hideCatchCard() {
@@ -2804,6 +3019,7 @@ const PandoraFishing = {
         }
         this.saveCreel();
         if (window.PandoraFishDrop) PandoraFishDrop.clear();
+        if (window.PandoraFishCook) PandoraFishCook.clear();
         if (window.PandoraFishBag && PandoraFishBag.isOpen && PandoraFishBag.close) PandoraFishBag.close();
         if (this.hud) this.updateCreelBadge();
     },
@@ -3081,3 +3297,16 @@ const PandoraFishing = {
 
 window.PandoraFishing = PandoraFishing;
 window.PandoraFishingBusy = false;
+
+window.addEventListener('keydown', (e) => {
+    if (e.code === 'ArrowLeft') PandoraFishing.steerArrowL = true;
+    else if (e.code === 'ArrowRight') PandoraFishing.steerArrowR = true;
+});
+window.addEventListener('keyup', (e) => {
+    if (e.code === 'ArrowLeft') PandoraFishing.steerArrowL = false;
+    else if (e.code === 'ArrowRight') PandoraFishing.steerArrowR = false;
+});
+window.addEventListener('blur', () => {
+    PandoraFishing.steerArrowL = false;
+    PandoraFishing.steerArrowR = false;
+});

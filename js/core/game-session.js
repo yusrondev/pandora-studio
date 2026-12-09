@@ -342,6 +342,13 @@
                 loading.phase(LOAD_TEXT.spawn, 98);
                 await PandoraStageFlow.prepareStage(progress => loading.reach(60 + progress * 38));
                 if (token !== this.token) return;
+                // Pastikan karakter utama tetap di dalam scene & terlihat setelah seluruh warmup selesai
+                if (window.CinematicWorld && CinematicWorld.hidden) CinematicWorld.restore();
+                if (typeof wolfCharacter !== 'undefined' && wolfCharacter && wolfCharacter.root) {
+                    if (wolfCharacter.root.parent !== scene) scene.add(wolfCharacter.root);
+                    wolfCharacter.root.visible = true;
+                    if (wolfCharacter.modelMesh) wolfCharacter.modelMesh.visible = true;
+                }
                 ok = true;
             } catch (err) {
                 console.error('[Demo] Gagal menyiapkan Play Demo:', err);

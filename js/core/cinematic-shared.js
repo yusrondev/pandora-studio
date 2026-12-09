@@ -169,7 +169,15 @@ const CinematicWorld = {
 
     restore() {
         if (!this.hidden) return;
-        this.hidden.forEach((visible, object) => { object.visible = visible; });
+        const playing = typeof isPlayMode !== 'undefined' && isPlayMode;
+        const playerRoot = (typeof wolfCharacter !== 'undefined' && wolfCharacter) ? wolfCharacter.root : null;
+        this.hidden.forEach((visible, object) => {
+            if (playing && playerRoot && object === playerRoot) {
+                object.visible = true;
+                return;
+            }
+            object.visible = visible;
+        });
         this.hidden = null;
     }
 };

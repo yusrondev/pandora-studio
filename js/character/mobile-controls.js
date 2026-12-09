@@ -59,8 +59,10 @@ function initMobileControls() {
         joystickBase.style.transform = '';
         joystickBase.classList.remove('active');
     }
+    window.resetMobileJoystick = resetJoystick;
 
     function processJoystickMove(clientX, clientY) {
+        if (window.PandoraFishingBusy) { resetJoystick(); return; }
         const dx = clientX - baseCenter.x;
         const dy = clientY - baseCenter.y;
         const dist = Math.hypot(dx, dy);
@@ -102,6 +104,7 @@ function initMobileControls() {
 
     // Touch Event Listeners untuk Joystick
     joystickZone.addEventListener('touchstart', (e) => {
+        if (window.PandoraFishingBusy) { resetJoystick(); return; }
         e.preventDefault();
         e.stopPropagation();
         if (activeTouchId !== null) return;
@@ -117,6 +120,7 @@ function initMobileControls() {
 
     window.addEventListener('touchmove', (e) => {
         if (activeTouchId === null) return;
+        if (window.PandoraFishingBusy) { resetJoystick(); return; }
         for (let i = 0; i < e.changedTouches.length; i++) {
             const touch = e.changedTouches[i];
             if (touch.identifier === activeTouchId) {

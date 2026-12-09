@@ -3066,8 +3066,14 @@ function createWolfCharacterModel(speciesKey = 'red') {
         },
 
         resetAnimation() {
-            this.currentWeights = { idle: 1.0, idle2: 0.0, idle3: 0.0, walk: 0.0, backward: 0.0, run: 0.0, jump: 0.0, jumpRun: 0.0, jumpNormal: 0.0, kick1: 0.0, kick2: 0.0, kick3: 0.0, flyingKick: 0.0, punch1: 0.0, punch2: 0.0, punch3: 0.0, flyingPunch: 0.0, hit1: 0.0, hit2: 0.0, block: 0.0 };
-            this.targetWeights = { idle: 1.0, idle2: 0.0, idle3: 0.0, walk: 0.0, backward: 0.0, run: 0.0, jump: 0.0, jumpRun: 0.0, jumpNormal: 0.0, kick1: 0.0, kick2: 0.0, kick3: 0.0, flyingKick: 0.0, punch1: 0.0, punch2: 0.0, punch3: 0.0, flyingPunch: 0.0, hit1: 0.0, hit2: 0.0, block: 0.0 };
+            this.currentWeights = { idle: 1.0, idle2: 0.0, idle3: 0.0, walk: 0.0, backward: 0.0, run: 0.0, jump: 0.0, jumpRun: 0.0, jumpNormal: 0.0, landing: 0.0, swimming: 0.0, treadingWater: 0.0, kick1: 0.0, kick2: 0.0, kick3: 0.0, flyingKick: 0.0, punch1: 0.0, punch2: 0.0, punch3: 0.0, flyingPunch: 0.0, hit1: 0.0, hit2: 0.0, block: 0.0 };
+            this.targetWeights = { idle: 1.0, idle2: 0.0, idle3: 0.0, walk: 0.0, backward: 0.0, run: 0.0, jump: 0.0, jumpRun: 0.0, jumpNormal: 0.0, landing: 0.0, swimming: 0.0, treadingWater: 0.0, kick1: 0.0, kick2: 0.0, kick3: 0.0, flyingKick: 0.0, punch1: 0.0, punch2: 0.0, punch3: 0.0, flyingPunch: 0.0, hit1: 0.0, hit2: 0.0, block: 0.0 };
+            this.swimBlendPhase = 0;
+            this.swimMovePhase = 0;
+            if (this.castAction) { try { this.castAction.stop(); } catch (_) {} }
+            this.castAction = null;
+            this.castWeight = 0;
+            this.castTarget = 0;
             this.isBlocking = false;
             this.isBlockHeld = false;
             this.blockDrainPool = 0;
@@ -3129,13 +3135,13 @@ function createWolfCharacterModel(speciesKey = 'red') {
                 if (this.actions.idle) { this.actions.idle.reset().play(); this.actions.idle.setEffectiveWeight(1.0); }
                 if (this.actions.idle2) { this.actions.idle2.stop(); this.actions.idle2.setEffectiveWeight(0.0); }
                 if (this.actions.idle3) { this.actions.idle3.stop(); this.actions.idle3.setEffectiveWeight(0.0); }
-                ['walk', 'backward', 'run', 'jump', 'jumpRun', 'jumpNormal'].forEach(k => {
+                ['walk', 'backward', 'run', 'jump', 'jumpRun', 'jumpNormal', 'swimming', 'treadingWater'].forEach(k => {
                     if (this.actions[k]) {
                         this.actions[k].enabled = true;
                         this.actions[k].setEffectiveWeight(0.0);
                     }
                 });
-                ['kick1', 'kick2', 'kick3', 'flyingKick', 'punch1', 'punch2', 'punch3', 'flyingPunch', 'hit1', 'hit2', 'dead1', 'dead2', 'block'].forEach(k => {
+                ['kick1', 'kick2', 'kick3', 'flyingKick', 'punch1', 'punch2', 'punch3', 'flyingPunch', 'hit1', 'hit2', 'dead1', 'dead2', 'block', 'throwObject'].forEach(k => {
                     if (this.actions[k]) {
                         this.actions[k].stop();
                         this.actions[k].enabled = true;

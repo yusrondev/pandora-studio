@@ -464,6 +464,11 @@ function animate(rafTs) {
     if (typeof CinematicPlayer !== 'undefined' && CinematicPlayer.active) {
         CinematicPlayer.update(delta);
     } else if (isPlayMode && wolfCharacter) {
+        if (wolfCharacter.root) {
+            if (wolfCharacter.root.parent !== scene) scene.add(wolfCharacter.root);
+            if (!wolfCharacter.root.visible) wolfCharacter.root.visible = true;
+            if (wolfCharacter.modelMesh && !wolfCharacter.modelMesh.visible) wolfCharacter.modelMesh.visible = true;
+        }
         updateWolfPhysics(delta, elapsedTime);
     } else if (typeof CinematicManager !== 'undefined' && CinematicManager.isPlaying) {
         CinematicManager.update(delta, elapsedTime);
@@ -487,6 +492,7 @@ function animate(rafTs) {
     // ikan yang dipamerkan (digantung di pinggang kanan) & ikan yang dibuang/dibagikan di dunia
     if (window.PandoraFishShow) PandoraFishShow.update(delta);
     if (window.PandoraFishDrop) PandoraFishDrop.update(delta);
+    if (window.PandoraFishCook) PandoraFishCook.update(delta);
     if (window.PandoraPebbleThrow) PandoraPebbleThrow.update(delta);
     // suara rekaman: langkah dari kontak telapak kaki + loop suasana (hutan, angin, air)
     if (window.PandoraSFX) PandoraSFX.update(delta);

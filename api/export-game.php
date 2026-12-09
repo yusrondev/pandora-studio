@@ -487,6 +487,7 @@ $attachmentFiles = [];
 array_walk_recursive($attachments['characters'], function ($value, $key) use (&$attachmentFiles) {
     if (is_string($value) && strpos($value, 'assets/attachments/') === 0) $attachmentFiles[$value] = true;
 });
+if (is_file($root . '/assets/attachments/wood-cook.glb')) $attachmentFiles['assets/attachments/wood-cook.glb'] = true;
 // Model batu selalu ikut, jadi pemuat GLB selalu dibutuhkan
 $hasAttachments = true;
 

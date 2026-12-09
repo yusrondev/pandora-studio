@@ -54,6 +54,7 @@ body.fish-bag-open #fishing-hud,
 body.fish-bag-open #mobile-play-controls,
 body.fish-bag-open #btn-ultimate,
 body.fish-bag-open #btn-hud-bag,
+body.fish-bag-open #fish-catch-feed,
 body.fish-bag-open #player-combat-hud,
 body.fish-bag-open #stamina-gauge,
 body.fish-bag-open #btn-pause,
@@ -1432,18 +1433,23 @@ body.gear-wheel-open #fishing-hud > :not(.fh-card) { display: none; }
 .fh-key em { font: 700 11px 'Inter', 'Segoe UI', sans-serif; font-style: normal; color: rgba(239, 230, 210, 0.8); }
 @media (pointer: coarse) { .fh-key em { display: none; } }
 
-/* Tenaga lempar */
-.fh-power {
-    left: 50%;
-    bottom: max(72px, calc(env(safe-area-inset-bottom) + 64px));
-    width: min(260px, 60vw);
-    transform: translateX(-50%);
+/* Tenaga lempar: meter vertikal berbingkai kayu di sisi kanan bahu karakter (ukuran statis proporsional) */
+#fishing-hud > .fh-power {
+    top: 0;
+    left: 0;
+    height: clamp(82px, 16vh, 110px);
+    aspect-ratio: 44 / 164;
+    width: auto;
+    will-change: transform, opacity;
+    transition: opacity 0.14s ease-out;
+    filter: drop-shadow(0 3px 8px rgba(0, 0, 0, 0.55));
 }
-.fh-power-label { margin-bottom: 5px; text-align: center; font-size: 10px; font-weight: 700; letter-spacing: 0.2em; text-transform: uppercase; color: var(--fish-slate); text-shadow: 0 1px 2px #000; }
-.fh-power-bar { position: relative; height: 8px; background: rgba(20, 20, 18, 0.75); border-radius: 4px; overflow: hidden; box-shadow: inset 0 0 0 1px rgba(239, 230, 210, 0.18); }
-.fh-power-bar i { position: absolute; inset: 0; background: linear-gradient(90deg, var(--fish-moss), var(--fish-amber) 70%, var(--fish-brick)); transform-origin: left; transform: scaleX(0.04); }
-/* tanda zona lemparan terbaik */
-.fh-power-bar b { position: absolute; top: 0; bottom: 0; left: 78%; width: 12%; border-left: 1px solid rgba(255, 255, 255, 0.55); border-right: 1px solid rgba(255, 255, 255, 0.55); }
+.fh-power-svg {
+    width: 100%;
+    height: 100%;
+    display: block;
+    overflow: visible;
+}
 
 /* Ikan menyambar: SENTAK!
    Pita gelap bersudut miring dengan dua tebasan merah yang menyambar dari samping, judul kapital besar yang
@@ -2222,4 +2228,122 @@ body.fishing-catch-cam #fishing-hud .fh-card { top: max(7%, calc(env(safe-area-i
     .ff-steer.r { right: calc(50% - 160px); }
     .ffs-chev { height: 34px; }
     .ffs-chev i { width: 17px; height: 30px; }
+}
+
+/* ---------- Notifikasi Global Tangkapan Ikan (kanan, gaya PUBG Mobile kill-feed + tema inventory) ---------- */
+#fish-catch-feed {
+    position: fixed;
+    top: calc(max(10px, env(safe-area-inset-top)) + 52px);
+    right: max(12px, env(safe-area-inset-right));
+    z-index: 9500;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 5px;
+    max-width: min(320px, 78vw);
+    pointer-events: none;
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+}
+#fish-catch-feed .fcf-item {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    height: 26px;
+    padding: 0 0 0 12px;
+    background: linear-gradient(90deg, rgba(10, 13, 19, 0.25) 0%, rgba(10, 13, 19, 0.84) 24%, rgba(12, 16, 24, 0.94) 100%);
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    border-left: 1px solid rgba(255, 255, 255, 0.05);
+    border-radius: 2px;
+    overflow: hidden;
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.36);
+    opacity: 0;
+    transform: translateX(18px);
+    transition: opacity 0.2s ease, transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+    white-space: nowrap;
+}
+#fish-catch-feed .fcf-item.in {
+    opacity: 1;
+    transform: translateX(0);
+}
+#fish-catch-feed .fcf-item.out {
+    opacity: 0;
+    transform: translateX(14px);
+}
+#fish-catch-feed .fcf-item.is-self {
+    background: linear-gradient(90deg, rgba(28, 24, 16, 0.32) 0%, rgba(22, 20, 18, 0.88) 26%, rgba(18, 20, 26, 0.95) 100%);
+}
+#fish-catch-feed .fcf-player {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    color: #eef3fa;
+    max-width: 96px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+#fish-catch-feed .fcf-item.is-self .fcf-player {
+    color: #f6d574;
+}
+#fish-catch-feed .fcf-ico {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 13px;
+    color: rgba(210, 220, 235, 0.78);
+    flex-shrink: 0;
+}
+#fish-catch-feed .fcf-ico svg {
+    width: 100%;
+    height: 100%;
+    display: block;
+}
+#fish-catch-feed .fcf-fish {
+    font-size: 11.5px;
+    font-weight: 700;
+    letter-spacing: 0.015em;
+    color: #ffffff;
+}
+#fish-catch-feed .fcf-wt {
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.03em;
+    color: rgba(196, 206, 222, 0.78);
+    padding: 1px 6px 1px 5px;
+    background: rgba(255, 255, 255, 0.06);
+    border-radius: 2px;
+    margin-right: 4px;
+}
+#fish-catch-feed .fcf-bar {
+    width: 3px;
+    height: 100%;
+    flex-shrink: 0;
+    background: #8c96a6;
+}
+#fish-catch-feed .rar-umum .fcf-bar { background: #8c96a6; }
+#fish-catch-feed .rar-umum .fcf-fish { color: #dce3ee; }
+#fish-catch-feed .rar-sedang .fcf-bar { background: #52c47c; }
+#fish-catch-feed .rar-sedang .fcf-fish { color: #7ae8a2; }
+#fish-catch-feed .rar-sedang .fcf-ico { color: #52c47c; }
+#fish-catch-feed .rar-jarang .fcf-bar { background: #4da3ff; }
+#fish-catch-feed .rar-jarang .fcf-fish { color: #82c0ff; }
+#fish-catch-feed .rar-jarang .fcf-ico { color: #4da3ff; }
+#fish-catch-feed .rar-langka .fcf-bar { background: #b178ff; }
+#fish-catch-feed .rar-langka .fcf-fish { color: #cfa8ff; }
+#fish-catch-feed .rar-langka .fcf-ico { color: #b178ff; }
+#fish-catch-feed .rar-epik .fcf-bar { background: #e86b42; }
+#fish-catch-feed .rar-epik .fcf-fish { color: #ff9c7a; }
+#fish-catch-feed .rar-epik .fcf-ico { color: #e86b42; }
+#fish-catch-feed .rar-epik { border-top-color: rgba(232, 107, 66, 0.28); border-bottom-color: rgba(232, 107, 66, 0.28); }
+#fish-catch-feed .rar-legendaris .fcf-bar { background: #f2c652; }
+#fish-catch-feed .rar-legendaris .fcf-fish { color: #ffe79e; }
+#fish-catch-feed .rar-legendaris .fcf-ico { color: #f2c652; }
+#fish-catch-feed .rar-legendaris {
+    border-top-color: rgba(242, 198, 82, 0.42);
+    border-bottom-color: rgba(242, 198, 82, 0.42);
+    background: linear-gradient(90deg, rgba(44, 34, 14, 0.35) 0%, rgba(28, 22, 12, 0.9) 28%, rgba(20, 18, 16, 0.96) 100%);
 }

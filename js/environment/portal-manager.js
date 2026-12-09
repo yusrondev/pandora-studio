@@ -518,6 +518,8 @@ const PandoraStageFlow = {
         // Batch instanced pakis/rumpun dibangun sekarang agar shader instancing-nya ikut dikompilasi
         if (typeof flushFernBatches === 'function') flushFernBatches();
         if (typeof BossKillCam !== 'undefined') BossKillCam.prewarm();
+        // Muat & burn wood-cook.glb + bayangan panggang + shader api di awal game (balik layar loading)
+        if (window.PandoraFishCook && PandoraFishCook.warmup) await PandoraFishCook.warmup();
         // Bayangan statis dari data bake stage (tanpa menghitung). Hanya bila belum ada / scene Studio sudah diubah,
         // dipanggang sekali di sini, di balik layar loading (js/core/baked-shadow.js)
         if (window.PandoraBakedShadow) {

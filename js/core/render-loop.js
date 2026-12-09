@@ -483,8 +483,9 @@ function animate(rafTs) {
     // lalu joran, senar, pelampung, dan ikan. Roda L1 memulihkan waktu lambat dengan detik nyata.
     if (window.PandoraGearWheel) PandoraGearWheel.update(realDelta);
     if (window.PandoraFishing) PandoraFishing.update(delta, realDelta);
-    // ikan yang dipamerkan (digantung di pinggang kanan) mengikuti tulang paha yang sudah final
+    // ikan yang dipamerkan (digantung di pinggang kanan) & ikan yang dibuang/dibagikan di dunia
     if (window.PandoraFishShow) PandoraFishShow.update(delta);
+    if (window.PandoraFishDrop) PandoraFishDrop.update(delta);
     // suara rekaman: langkah dari kontak telapak kaki + loop suasana (hutan, angin, air)
     if (window.PandoraSFX) PandoraSFX.update(delta);
 
@@ -499,6 +500,7 @@ function animate(rafTs) {
         CombatHUD.update(delta, elapsedTime);
     }
     if (window.PandoraRemotePlayers) PandoraRemotePlayers.updateTags();
+    if (window.PandoraFishDrop) PandoraFishDrop.updateTags();
 
     } catch (frameError) {
         if (!window._pandoraFrameErrorLogged) {
@@ -533,7 +535,10 @@ function animate(rafTs) {
         renderWaterDepthPass(renderer, scene, camera);
     }
 
-    if (typeof BossKillCam !== 'undefined' && BossKillCam.active) {
+    const invCharPreview = !!(window.PandoraFishBag && PandoraFishBag.wantsCharPreview && PandoraFishBag.wantsCharPreview() && window.PandoraCharPreview);
+    if (invCharPreview) {
+        PandoraCharPreview.render(realDelta);
+    } else if (typeof BossKillCam !== 'undefined' && BossKillCam.active) {
         BossKillCam.render();
         BossKillCam.afterRender();
     } else if (PandoraPostFX.enabled()) {

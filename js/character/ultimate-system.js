@@ -609,40 +609,24 @@ const PandoraUltimate = {
         button.type = 'button';
         button.id = 'btn-ultimate';
         button.className = 'hud-tool-btn';
-        button.setAttribute('aria-label', 'Perlengkapan (L1)');
-        // ikon perkakas (kunci pas) menggantikan tulisan L1
-        button.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
-            '<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>';
+        button.setAttribute('aria-label', 'Inventory');
+        button.title = 'Inventory (E / I)';
+        // ikon ransel inventory yang jelas (menggantikan ikon kunci pas + tombol tas terpisah)
+        button.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">' +
+            '<path d="M9 6V5a3 3 0 0 1 6 0v1"/>' +
+            '<path d="M5 10a4 4 0 0 1 4-4h6a4 4 0 0 1 4 4v8a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2z"/>' +
+            '<path d="M5 11.5h14"/><rect x="9.5" y="10" width="5" height="3" rx="0.8"/>' +
+            '<path d="M8.5 16h7"/></svg>';
         const press = (event) => {
             event.preventDefault();
             event.stopPropagation();
-            // L1 sekarang membuka roda pilihan (joran, umpan, dan jurus)
             if (window.PandoraGearWheel) PandoraGearWheel.toggle();
+            else if (window.PandoraFishBag) PandoraFishBag.toggle('gear');
             else this.toggleMenu();
         };
         button.addEventListener('touchstart', press, { passive: false });
         button.addEventListener('click', press);
         document.body.appendChild(button);
-
-        // tombol Tas di kanan tombol perkakas: langsung membuka tas ikan (sama dengan tombol I)
-        const bag = document.createElement('button');
-        bag.type = 'button';
-        bag.id = 'btn-hud-bag';
-        bag.className = 'hud-tool-btn';
-        bag.setAttribute('aria-label', 'Tas');
-        bag.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
-            '<path d="M5 9h14l-1.4 11H6.4z"/><path d="M8.5 9c0-3.2 1.6-5.2 3.5-5.2s3.5 2 3.5 5.2"/>' +
-            '<path d="M9 14.6c1.8-1.4 4.2-1.4 6 0l1.6-1.2-.4 1.8.4 1.8-1.6-1.2c-1.8 1.4-4.2 1.4-6 0z" fill="currentColor" stroke="none"/></svg>';
-        const pressBag = (event) => {
-            event.preventDefault();
-            event.stopPropagation();
-            if (!window.PandoraFishBag) return;
-            if (window.PandoraGearWheel && PandoraGearWheel.isOpen) PandoraGearWheel.close();
-            PandoraFishBag.toggle();
-        };
-        bag.addEventListener('touchstart', pressBag, { passive: false });
-        bag.addEventListener('click', pressBag);
-        document.body.appendChild(bag);
 
         const menu = document.createElement('div');
         menu.id = 'ultimate-menu';

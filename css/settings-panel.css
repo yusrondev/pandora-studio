@@ -1,148 +1,247 @@
-/* Panel pengaturan, layar judul, dan penghitung FPS. Kontrol sendiri, tanpa widget bawaan browser. */
+/* Panel pengaturan: senada dengan Inventory UI (dark obsidian, garis tipis, aksen coral, rapat & ramah mobile) */
 #pset-overlay {
+    --ps-bg: rgba(11, 15, 22, 0.96);
+    --ps-bg-2: rgba(16, 21, 30, 0.96);
+    --ps-line: rgba(224, 234, 248, 0.11);
+    --ps-line-hi: rgba(224, 234, 248, 0.26);
+    --ps-ink: #eef2f7;
+    --ps-muted: rgba(214, 224, 238, 0.58);
+    --ps-dim: rgba(214, 224, 238, 0.4);
+    --ps-accent: #e85a4a;
+    --ps-accent-soft: rgba(232, 90, 74, 0.2);
+    --ps-cond: 'DIN Condensed', 'Bahnschrift SemiCondensed', 'Bahnschrift', 'Roboto Condensed', 'Arial Narrow', sans-serif-condensed, sans-serif;
     position: fixed;
     inset: 0;
     z-index: 2000002;
     display: flex;
     align-items: center;
     justify-content: center;
-    background: rgba(0, 0, 0, 0.45);
+    padding: max(8px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
+    background: rgba(5, 7, 11, 0.78);
+    backdrop-filter: blur(6px);
     font-family: 'Inter', 'Segoe UI', Roboto, sans-serif;
     user-select: none;
     -webkit-user-select: none;
+    -webkit-tap-highlight-color: transparent;
     cursor: default;
 }
 
 .pset-panel {
-    width: 500px;
-    max-width: calc(100vw - 24px);
-    max-height: calc(100vh - 24px);
+    width: min(520px, 100%);
+    max-width: 100%;
+    max-height: 100%;
     display: flex;
     flex-direction: column;
-    background: #2b2b2b;
-    border: 1px solid #111;
-    border-radius: 5px;
-    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.65);
-    color: #d6d6d6;
+    background: var(--ps-bg);
+    border: 1px solid var(--ps-line);
+    border-top: 2px solid var(--ps-accent);
+    border-radius: 2px;
+    box-shadow: 0 22px 54px rgba(0, 0, 0, 0.72), 0 0 24px rgba(232, 90, 74, 0.08);
+    color: var(--ps-ink);
     overflow: hidden;
+    animation: inv-fade 0.14s ease-out;
 }
 
 .pset-head {
-    height: 28px;
+    position: relative;
+    height: 40px;
     flex-shrink: 0;
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 0 4px 0 11px;
-    background: #1f1f1f;
-    font-size: 12px;
+    padding: 0 10px 0 14px;
+    background: var(--ps-bg-2);
+    border-bottom: 1px solid var(--ps-line);
 }
-.pset-head span { font-size: 12px; }
+.pset-head span {
+    font: 700 14px/1 var(--ps-cond);
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: #fff;
+}
 
 .pset-close {
-    width: 22px;
-    height: 20px;
-    background: transparent;
-    border: none;
-    border-radius: 3px;
-    color: #aaa;
-    font-size: 15px;
-    line-height: 18px;
-    cursor: default;
+    width: 28px;
+    height: 26px;
+    display: grid;
+    place-items: center;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid var(--ps-line);
+    border-radius: 2px;
+    color: var(--ps-muted);
+    font: 400 19px/1 'Inter', sans-serif;
+    cursor: pointer;
+    transition: border-color 0.12s, background 0.12s, color 0.12s;
 }
-.pset-close:hover { background: #a03232; color: #fff; }
+.pset-close:hover { background: rgba(232, 90, 74, 0.18); border-color: var(--ps-accent); color: #fff; }
 
-.pset-body { padding: 4px 12px 10px; overflow-y: auto; }
+.pset-body {
+    padding: 8px 14px 10px;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(224, 234, 248, 0.2) transparent;
+}
 
 .pset-section {
-    height: 24px;
-    margin: 6px -6px 7px;
-    padding: 0 8px;
+    height: auto;
+    margin: 10px 0 6px;
+    padding: 0;
     display: flex;
     align-items: center;
-    background: #3d3d3d;
-    border-radius: 3px;
-    font-size: 12px;
+    gap: 10px;
+    background: none;
+    border-radius: 0;
+    font: 700 11px/1 var(--ps-cond);
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: var(--ps-muted);
+}
+.pset-section:first-child { margin-top: 2px; }
+.pset-section::after {
+    content: '';
+    flex: 1;
+    height: 1px;
+    background: var(--ps-line);
 }
 
 .pset-row {
     display: grid;
-    grid-template-columns: 112px 1fr;
+    grid-template-columns: 122px 1fr;
     align-items: center;
-    column-gap: 10px;
-    min-height: 24px;
-    margin-bottom: 4px;
+    column-gap: 12px;
+    min-height: 30px;
+    margin-bottom: 5px;
 }
 
-.pset-label { text-align: right; color: #a6a6a6; font-size: 11px; }
+.pset-label {
+    text-align: right;
+    color: rgba(224, 234, 248, 0.78);
+    font: 600 11.5px/1.2 'Inter', sans-serif;
+}
 
-.pset-seg { display: flex; gap: 1px; min-width: 0; }
+.pset-seg {
+    display: flex;
+    gap: 2px;
+    padding: 2px;
+    min-width: 0;
+    background: rgba(6, 8, 12, 0.65);
+    border: 1px solid var(--ps-line);
+    border-radius: 2px;
+}
 .pset-seg button {
     flex: 1 1 auto;
     min-width: 0;
-    height: 22px;
-    padding: 0 3px;
-    background: #545454;
-    border: none;
-    color: #e0e0e0;
-    font-size: 11px;
-    cursor: default;
+    height: 24px;
+    padding: 0 5px;
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 1px;
+    color: var(--ps-muted);
+    font: 700 11px/1 var(--ps-cond);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    cursor: pointer;
+    transition: background 0.1s, color 0.1s, border-color 0.1s;
 }
-.pset-seg button:first-child { border-radius: 3px 0 0 3px; }
-.pset-seg button:last-child { border-radius: 0 3px 3px 0; }
-.pset-seg button:hover { background: #656565; }
-.pset-seg button.active { background: #4772b3; color: #fff; }
+.pset-seg button:hover { background: rgba(255, 255, 255, 0.06); color: #fff; }
+.pset-seg button.active {
+    background: var(--ps-accent-soft);
+    border-color: var(--ps-accent);
+    color: #fff;
+}
 
 .pset-check {
     position: relative;
-    width: 15px;
-    height: 15px;
+    width: 22px;
+    height: 22px;
     padding: 0;
-    background: #545454;
-    border: 1px solid #2c2c2c;
-    border-radius: 3px;
-    cursor: default;
+    background: rgba(6, 8, 12, 0.7);
+    border: 1px solid var(--ps-line-hi);
+    border-radius: 2px;
+    cursor: pointer;
+    transition: background 0.12s, border-color 0.12s;
 }
-.pset-check:hover { background: #656565; }
-.pset-check.on { background: #4772b3; border-color: #2f4f80; }
+.pset-check:hover { border-color: #fff; }
+.pset-check.on {
+    background: var(--ps-accent);
+    border-color: var(--ps-accent);
+    box-shadow: 0 0 10px rgba(232, 90, 74, 0.35);
+}
 .pset-check.on::after {
     content: '';
     position: absolute;
-    left: 4px;
-    top: 1px;
-    width: 3px;
-    height: 7px;
+    left: 6px;
+    top: 2px;
+    width: 5px;
+    height: 10px;
     border: solid #fff;
-    border-width: 0 1.6px 1.6px 0;
+    border-width: 0 2px 2px 0;
     transform: rotate(40deg);
 }
 
-.pset-hint { margin: 6px 0 0 122px; color: #8d8d8d; font-size: 11px; line-height: 1.35; min-height: 0; }
+.pset-hint {
+    margin: 2px 0 6px 134px;
+    color: var(--ps-dim);
+    font: 400 11px/1.35 'Inter', sans-serif;
+    min-height: 0;
+}
 .pset-hint:empty { display: none; }
 
 .pset-foot {
     flex-shrink: 0;
     display: flex;
     justify-content: flex-end;
-    gap: 5px;
-    padding: 8px 12px;
-    background: #262626;
+    gap: 6px;
+    padding: 8px 14px;
+    background: var(--ps-bg-2);
+    border-top: 1px solid var(--ps-line);
 }
 
 .pset-action {
-    min-width: 84px;
-    height: 24px;
-    padding: 0 12px;
-    background: #545454;
-    border: 1px solid #2c2c2c;
-    border-radius: 3px;
-    color: #e6e6e6;
-    font-size: 12px;
-    cursor: default;
+    min-width: 92px;
+    height: 30px;
+    padding: 0 14px;
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid var(--ps-line-hi);
+    border-radius: 2px;
+    color: var(--ps-ink);
+    font: 700 12px/1 var(--ps-cond);
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    cursor: pointer;
+    transition: background 0.12s, border-color 0.12s, color 0.12s;
 }
-.pset-action:hover { background: #656565; }
-.pset-action.primary { background: #4772b3; border-color: #2f4f80; color: #fff; }
-.pset-action.primary:hover { background: #5680c2; }
+.pset-action:hover { background: rgba(255, 255, 255, 0.11); border-color: #fff; color: #fff; }
+.pset-action.primary {
+    background: var(--ps-accent-soft);
+    border-color: var(--ps-accent);
+    color: #fff;
+}
+.pset-action.primary:hover { background: var(--ps-accent); }
+
+/* Mobile landscape & layar pendek: rapat seperti Inventory */
+@media (max-height: 500px) {
+    #pset-overlay { padding: max(4px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) max(4px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left)); }
+    .pset-panel { width: min(560px, 100%); }
+    .pset-head { height: 32px; padding: 0 8px 0 12px; }
+    .pset-head span { font-size: 12.5px; }
+    .pset-close { width: 24px; height: 22px; font-size: 16px; }
+    .pset-body { padding: 4px 12px 6px; }
+    .pset-section { margin: 6px 0 4px; font-size: 10px; }
+    .pset-row { grid-template-columns: 108px 1fr; column-gap: 8px; min-height: 26px; margin-bottom: 3px; }
+    .pset-label { font-size: 10.5px; }
+    .pset-seg button { height: 21px; font-size: 10px; }
+    .pset-check { width: 19px; height: 19px; }
+    .pset-check.on::after { left: 5px; top: 1px; width: 4px; height: 9px; }
+    .pset-hint { margin: 1px 0 4px 116px; font-size: 10px; }
+    .pset-foot { padding: 6px 12px; }
+    .pset-action { min-width: 82px; height: 26px; font-size: 11px; }
+}
+@media (max-width: 520px) {
+    .pset-row { grid-template-columns: 1fr; row-gap: 4px; }
+    .pset-label { text-align: left; }
+    .pset-hint { margin-left: 0; }
+}
 
 #pset-fps {
     position: fixed;

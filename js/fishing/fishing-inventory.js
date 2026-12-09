@@ -1,15 +1,22 @@
 /* =========================================================
-   TAS IKAN (inventory hasil pancingan)
-   - Tiap tangkapan disimpan sebagai item: jenis, panjang, berat, waktu. Kapasitas terbatas.
-   - Tab "Tas": grid slot + panel detail (lepas ikan kembali ke air).
-   - Tab "Koleksi": 14 jenis ikan, yang belum pernah didapat tampil sebagai siluet.
-   - Gambar ikan di slot di-render dari mesh ikan 3D yang sama dengan di danau (sekali per jenis, lalu disimpan).
-   Buka: tombol I atau irisan "Tas" di roda L1. Tab "Toko": jual ikan & beli joran.
+   INVENTORY TERPADU & PRATINJAU KARAKTER (PandoraFishBag + PandoraCharPreview)
+   - GEAR: alat pancing + umpan per joran (kiri), karakter asli dengan pose preview sendiri
+     (idle / pegang joran, tidak ikut aktivitas di dunia) di tengah, pamerkan ikan (kanan),
+     tooltip statistik joran melayang (toggle).
+   - TAS, KOLEKSI, TOKO (kategori Joran / Umpan).
+   Membuka inventory tidak memperlambat waktu: dunia & karakter tetap berjalan normal.
    ========================================================= */
 const FISH_BAG_CAPACITY = 30;
 const FISH_RARITY_ORDER = ['Umum', 'Sedang', 'Jarang', 'Langka', 'Epik', 'Legendaris'];
+const FISH_GEAR_SLOTS = [
+    { id: 'hand', kind: 'hand', label: 'Tangan' },
+    { id: 'bambu', kind: 'rod', label: 'Bambu' },
+    { id: 'karbon', kind: 'rod', label: 'Karbon' },
+    { id: 'ultralight', kind: 'rod', label: 'Ultralight' },
+    { id: 'fiber', kind: 'rod', label: 'Fiber' }
+];
 
-// ---------- Gambar ikan (thumbnail) ----------
+// ---------- Gambar ikan 3D (thumbnail) ----------
 const PandoraFishThumbs = {
     cache: {},
     W: 384,
@@ -24,7 +31,6 @@ const PandoraFishThumbs = {
         return url;
     },
 
-    // render mesh ikan Terra Paint ke render target, baca pikselnya, kecilkan 2x (antialias manual)
     render3D(species) {
         const TP = window.TerraPaint;
         if (!TP || !TP.fishSpecies || !TP.fishGeometry || !TP.fishMaterial || typeof renderer === 'undefined') return null;
@@ -32,7 +38,7 @@ const PandoraFishThumbs = {
         const src = k >= 0 ? TP.fishGeometry(k) : null;
         if (!src) return null;
         const geo = src.clone();
-        const ph = new THREE.InstancedBufferAttribute(new Float32Array([0, -0.6, 0, 0]), 4); // amplitudo kibasan 0: badan lurus
+        const ph = new THREE.InstancedBufferAttribute(new Float32Array([0, -0.6, 0, 0]), 4);
         geo.setAttribute('aPh', ph);
         const mesh = new THREE.InstancedMesh(geo, TP.fishMaterial, 1);
         mesh.setMatrixAt(0, new THREE.Matrix4());
@@ -53,7 +59,6 @@ const PandoraFishThumbs = {
         const len = bb.max.z - bb.min.z, hgt = bb.max.y - bb.min.y;
         const half = Math.max(len * 0.54, hgt * asp * 0.56);
         const cam = new THREE.OrthographicCamera(-half, half, half / asp, -half / asp, 0.1, 20);
-        // dari sisi kiri ikan, sedikit dari atas: kepala (+z) menghadap kanan
         cam.position.set(-6, 1.3, 0.9);
         cam.lookAt(0, 0, 0);
         const rt = new THREE.WebGLRenderTarget(W, H);
@@ -80,7 +85,7 @@ const PandoraFishThumbs = {
         big.width = W; big.height = H;
         const bctx = big.getContext('2d');
         const img = bctx.createImageData(W, H);
-        for (let y = 0; y < H; y++) img.data.set(buf.subarray((H - 1 - y) * W * 4, (H - y) * W * 4), y * W * 4); // balik sumbu Y
+        for (let y = 0; y < H; y++) img.data.set(buf.subarray((H - 1 - y) * W * 4, (H - y) * W * 4), y * W * 4);
         bctx.putImageData(img, 0, 0);
         const out = document.createElement('canvas');
         out.width = W / 2; out.height = H / 2;
@@ -90,7 +95,6 @@ const PandoraFishThumbs = {
         return out.toDataURL('image/png');
     },
 
-    // cadangan bila Terra Paint tidak ada: siluet ikan diwarnai sesuai jenis
     svgFallback(species) {
         const info = FISH_SPECIES_INFO[species] || FISH_SPECIES_INFO.Mas;
         const c = '#' + info.color.toString(16).padStart(6, '0');
@@ -100,20 +104,735 @@ const PandoraFishThumbs = {
     }
 };
 
-// ---------- Tas ----------
+// ---------- Gambar umpan 3D realistis (kail + umpan dari PandoraFishingGear.buildHook) ----------
+const PandoraBaitThumbs = {
+    cache: {},
+    S: 384,
+
+    get(id) {
+        if (id in this.cache) return this.cache[id];
+        let url = null;
+        try { url = this.render(id); } catch (e) { url = null; }
+        if (url) this.cache[id] = url;
+        return url;
+    },
+
+    render(id) {
+        if (typeof renderer === 'undefined' || !window.PandoraFishingGear || !FISHING_TACKLE_TYPES[id]) return null;
+        const built = PandoraFishingGear.buildHook(id);
+        const g = built.group;
+        // sudut 3/4 realistis agar kail logam & tekstur 3D umpan tampak berdimensi
+        g.rotation.set(0.18, 0.42, -0.22);
+        g.updateMatrixWorld(true);
+        const bb = new THREE.Box3().setFromObject(g);
+        const center = bb.getCenter(new THREE.Vector3());
+        const size = bb.getSize(new THREE.Vector3());
+        g.position.sub(center);
+        g.updateMatrixWorld(true);
+
+        const half = Math.max(size.x, size.y, size.z) * 0.62;
+        const sc = new THREE.Scene();
+        sc.add(g);
+        sc.add(new THREE.HemisphereLight(0xf2f6ff, 0x262018, 1.05));
+        const key = new THREE.DirectionalLight(0xfff4e2, 1.75);
+        key.position.set(-1.2, 2.2, 2.6);
+        sc.add(key);
+        const rim = new THREE.DirectionalLight(0x8ec4e8, 0.95);
+        rim.position.set(1.8, -0.6, -2.0);
+        sc.add(rim);
+        const fill = new THREE.DirectionalLight(0xffcf9e, 0.45);
+        fill.position.set(1.4, 0.8, 1.8);
+        sc.add(fill);
+
+        const cam = new THREE.OrthographicCamera(-half, half, half, -half, 0.001, 10);
+        cam.position.set(0, 0, 2);
+        cam.lookAt(0, 0, 0);
+
+        const S = this.S;
+        const rt = new THREE.WebGLRenderTarget(S, S, { samples: 4 });
+        rt.texture.encoding = THREE.sRGBEncoding;
+        const prevRT = renderer.getRenderTarget();
+        const prevCol = renderer.getClearColor(new THREE.Color()), prevA = renderer.getClearAlpha();
+        const prevShadow = renderer.shadowMap.autoUpdate;
+        renderer.shadowMap.autoUpdate = false;
+        renderer.setRenderTarget(rt);
+        renderer.setClearColor(0x000000, 0);
+        renderer.clear();
+        renderer.render(sc, cam);
+        const buf = new Uint8Array(S * S * 4);
+        renderer.readRenderTargetPixels(rt, 0, 0, S, S, buf);
+        renderer.setRenderTarget(prevRT);
+        renderer.setClearColor(prevCol, prevA);
+        renderer.shadowMap.autoUpdate = prevShadow;
+        rt.dispose();
+        g.traverse((o) => { if (o.isMesh && o.geometry) o.geometry.dispose(); });
+
+        let any = false;
+        for (let i = 3; i < buf.length; i += 32) if (buf[i] > 8) { any = true; break; }
+        if (!any) return null;
+        const big = document.createElement('canvas');
+        big.width = S; big.height = S;
+        const bctx = big.getContext('2d');
+        const img = bctx.createImageData(S, S);
+        for (let y = 0; y < S; y++) img.data.set(buf.subarray((S - 1 - y) * S * 4, (S - y) * S * 4), y * S * 4);
+        bctx.putImageData(img, 0, 0);
+        const out = document.createElement('canvas');
+        out.width = S / 2; out.height = S / 2;
+        const octx = out.getContext('2d');
+        octx.imageSmoothingQuality = 'high';
+        octx.drawImage(big, 0, 0, S / 2, S / 2);
+        return out.toDataURL('image/png');
+    }
+};
+window.PandoraBaitThumbs = PandoraBaitThumbs;
+
+// ---------- Pratinjau Karakter 3D (model asli, pose preview sendiri) ----------
+const PandoraCharPreview = {
+    // Pratinjau memakai MODEL KARAKTER ASLI (wolfCharacter), tetapi dengan pose sendiri:
+    // tiap frame tulang disimpan -> dipasangi animasi idle preview (+ pegang joran yang dipilih) ->
+    // dirender di studio gelap -> tulang dikembalikan persis. Jadi karakter di dunia (memancing,
+    // berjalan, dsb.) dan yang dilihat pemain lain sama sekali tidak terpengaruh.
+    group: null,
+    cam: null,
+    keyLight: null,
+    rimLight: null,
+    accentLight: null,
+    pedestal: null,
+
+    model: null,
+    boneList: null,
+    snapQ: null,
+    snapP: null,
+    snapS: null,
+    mixer: null,
+    hand: null,
+
+    rodId: null,
+    hookBait: null,
+    rod: null,
+    bobber: null,
+    hook: null,
+    line: null,
+    rodWeight: 0,
+
+    showKey: '',
+    showFish: null,
+
+    yawOffset: -0.22,
+    targetYaw: -0.22,
+    yawVel: 0,
+    time: 0,
+    dragging: false,
+    dragId: null,
+    lastX: 0,
+
+    _v1: new THREE.Vector3(),
+    _v2: new THREE.Vector3(),
+    _v3: new THREE.Vector3(),
+    _v4: new THREE.Vector3(),
+    _v5: new THREE.Vector3(),
+    _q1: new THREE.Quaternion(),
+    _q2: new THREE.Quaternion(),
+    _q3: new THREE.Quaternion(),
+    _m1: new THREE.Matrix4(),
+    _col: new THREE.Color(),
+    _clearCol: new THREE.Color(0x090c11),
+
+    ensureStudio() {
+        if (this.group) return;
+        this.cam = new THREE.PerspectiveCamera(30, 1, 0.1, 60);
+        const g = new THREE.Group();
+        g.name = 'InvPreviewStudio';
+        g.add(new THREE.HemisphereLight(0xd8e6f6, 0x1a1f2a, 0.98));
+        const key = new THREE.DirectionalLight(0xfff4e6, 1.55);
+        const rim = new THREE.DirectionalLight(0x6ea8e0, 1.0);
+        const accent = new THREE.DirectionalLight(0xe86452, 0.36);
+        [key, rim, accent].forEach((l) => { g.add(l); g.add(l.target); });
+        this.keyLight = key; this.rimLight = rim; this.accentLight = accent;
+
+        const cv = document.createElement('canvas');
+        cv.width = 256; cv.height = 256;
+        const c = cv.getContext('2d');
+        const grd = c.createRadialGradient(128, 128, 12, 128, 128, 124);
+        grd.addColorStop(0, 'rgba(34, 42, 58, 0.65)');
+        grd.addColorStop(0.55, 'rgba(20, 26, 38, 0.32)');
+        grd.addColorStop(0.82, 'rgba(14, 18, 26, 0.08)');
+        grd.addColorStop(1, 'rgba(9, 12, 17, 0)');
+        c.fillStyle = grd;
+        c.fillRect(0, 0, 256, 256);
+        c.strokeStyle = 'rgba(232, 90, 74, 0.24)';
+        c.lineWidth = 2;
+        c.beginPath(); c.arc(128, 128, 88, 0, Math.PI * 2); c.stroke();
+        c.strokeStyle = 'rgba(220, 232, 248, 0.12)';
+        c.lineWidth = 1.5;
+        c.beginPath(); c.arc(128, 128, 108, 0, Math.PI * 2); c.stroke();
+        const discGeo = new THREE.CircleGeometry(1.18, 48);
+        discGeo.rotateX(-Math.PI / 2);
+        const disc = new THREE.Mesh(discGeo, new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(cv), transparent: true, depthWrite: false }));
+        g.add(disc);
+        this.pedestal = disc;
+        this.group = g;
+    },
+
+    bone(w, name) {
+        const H = window.PandoraHitboxSystem;
+        return H && H.resolveBone ? H.resolveBone(w, name) : null;
+    },
+
+    // Siapkan daftar tulang, mixer preview (idle), dan info telapak kanan untuk model aktif
+    bindModel(w) {
+        const model = w.modelMesh || w.meshContainer;
+        if (!model) return false;
+        if (this.model === model && this.boneList) return true;
+        if (this.mixer) { this.mixer.stopAllAction(); this.mixer = null; }
+        this.model = model;
+        const list = [];
+        model.traverse((o) => { if (o.isBone) list.push(o); });
+        this.boneList = list;
+        this.snapQ = list.map(() => new THREE.Quaternion());
+        this.snapP = list.map(() => new THREE.Vector3());
+        this.snapS = list.map(() => new THREE.Vector3());
+
+        let clip = w.actions && w.actions.idle && w.actions.idle.getClip ? w.actions.idle.getClip() : null;
+        if (!clip && window.HeroAssetManager && HeroAssetManager.clips) clip = HeroAssetManager.clips.idle || null;
+        if (clip) {
+            this.mixer = new THREE.AnimationMixer(model);
+            const act = this.mixer.clipAction(clip);
+            act.setLoop(THREE.LoopRepeat);
+            act.setEffectiveWeight(1);
+            act.play();
+        }
+
+        const B = {
+            spine: this.bone(w, 'Spine'), spine1: this.bone(w, 'Spine1'), spine2: this.bone(w, 'Spine2'),
+            head: this.bone(w, 'Head'), hips: this.bone(w, 'Hips'),
+            rArm: this.bone(w, 'RightArm'), lArm: this.bone(w, 'LeftArm'),
+            rFore: this.bone(w, 'RightForeArm'), rHand: this.bone(w, 'RightHand'),
+            rThigh: this.bone(w, 'RightUpLeg'), rKnee: this.bone(w, 'RightLeg')
+        };
+        this.bones = B;
+        this.hand = null;
+        if (B.rHand) {
+            const index1 = this.bone(w, 'RightHandIndex1') || this.bone(w, 'RightHandMiddle1');
+            const thumb1 = this.bone(w, 'RightHandThumb1');
+            const F = index1 ? index1.position.clone().normalize() : new THREE.Vector3(0, 1, 0);
+            const L = thumb1 ? thumb1.position.clone() : new THREE.Vector3(-1, 0, 0);
+            L.addScaledVector(F, -L.dot(F));
+            if (L.lengthSq() < 1e-10) L.set(-1, 0, 0);
+            L.normalize();
+            const qB = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(F, L, new THREE.Vector3().crossVectors(F, L)));
+            const fingers = ['Index', 'Middle', 'Ring', 'Pinky']
+                .map((f) => [1, 2, 3].map((n) => this.bone(w, 'RightHand' + f + n)).filter(Boolean))
+                .filter((ch) => ch.length);
+            const thumb = [1, 2, 3].map((n) => this.bone(w, 'RightHandThumb' + n)).filter(Boolean);
+            this.hand = { qB, qBInv: qB.clone().invert(), index1, fingers, thumb };
+        }
+        return true;
+    },
+
+    snapshot() {
+        const L = this.boneList;
+        for (let i = 0; i < L.length; i++) {
+            this.snapQ[i].copy(L[i].quaternion);
+            this.snapP[i].copy(L[i].position);
+            this.snapS[i].copy(L[i].scale);
+        }
+    },
+
+    restore(w) {
+        const L = this.boneList;
+        for (let i = 0; i < L.length; i++) {
+            L[i].quaternion.copy(this.snapQ[i]);
+            L[i].position.copy(this.snapP[i]);
+            L[i].scale.copy(this.snapS[i]);
+        }
+        w.root.updateMatrixWorld(true);
+    },
+
+    _setWorldQuat(bone, q) {
+        bone.parent.getWorldQuaternion(this._q1).invert();
+        bone.quaternion.copy(this._q1.multiply(q));
+        bone.updateMatrixWorld(true);
+    },
+
+    _rotateWorld(bone, q) {
+        bone.getWorldQuaternion(this._q2);
+        this._q3.copy(q).multiply(this._q2);
+        this._setWorldQuat(bone, this._q3);
+    },
+
+    _rotateToward(bone, from, to) {
+        if (from.lengthSq() < 1e-12 || to.lengthSq() < 1e-12) return;
+        this._rotateWorld(bone, new THREE.Quaternion().setFromUnitVectors(from.clone().normalize(), to.clone().normalize()));
+    },
+
+    // ---------- Joran studio (terpisah dari joran asli) ----------
+    desiredRodId() {
+        const B = window.PandoraFishBag;
+        const F = window.PandoraFishing;
+        if (B && B.tipRod && FISHING_ROD_TYPES[B.tipRod]) return B.tipRod;
+        if (F && F.equipped && FISHING_ROD_TYPES[F.rodId]) return F.rodId;
+        return null;
+    },
+
+    clearRod() {
+        const g = this.group;
+        if (this.rod) { g.remove(this.rod.group); this.rod.dispose(); this.rod = null; }
+        if (this.bobber) { g.remove(this.bobber); this.bobber = null; }
+        if (this.hook) { g.remove(this.hook.group); this.hook = null; }
+        if (this.line) { g.remove(this.line); this.line.geometry.dispose(); this.line = null; }
+    },
+
+    syncRod(wantId) {
+        const F = window.PandoraFishing;
+        const bait = wantId && F && F.baitFor ? F.baitFor(wantId) : 'cacing';
+        if (wantId === this.rodId && bait === this.hookBait) return;
+        if (wantId !== this.rodId) this.clearRod();
+        this.rodId = wantId;
+        this.hookBait = bait;
+        if (!wantId || !window.PandoraFishingGear || !FISHING_ROD_TYPES[wantId]) return;
+        const g = this.group;
+        if (!this.rod) {
+            this.rod = PandoraFishingGear.buildRod(wantId);
+            g.add(this.rod.group);
+            this.bobber = PandoraFishingGear.buildBobber();
+            g.add(this.bobber);
+            const lineGeo = new THREE.BufferGeometry();
+            lineGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3));
+            this.line = new THREE.Line(lineGeo, new THREE.LineBasicMaterial({ color: 0xcfd6c6, transparent: true, opacity: 0.72 }));
+            this.line.frustumCulled = false;
+            g.add(this.line);
+        }
+        if (this.hook) g.remove(this.hook.group);
+        this.hook = PandoraFishingGear.buildHook(bait);
+        g.add(this.hook.group);
+    },
+
+    hideRod() {
+        if (this.rod) this.rod.group.visible = false;
+        if (this.bobber) this.bobber.visible = false;
+        if (this.hook) this.hook.group.visible = false;
+        if (this.line) this.line.visible = false;
+    },
+
+    // Pose pegang joran di atas idle preview (IK lengan kanan + genggaman), frame badan dari root karakter
+    poseWithRod(w, wgt) {
+        const B = this.bones, hand = this.hand;
+        if (!this.rod || !B.rArm || !B.rFore || !B.rHand || !hand || wgt <= 0.001) { this.hideRod(); return; }
+        const root = w.root;
+        const yaw = root.rotation.y;
+        const fwd = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw));
+        const right = new THREE.Vector3(-Math.cos(yaw), 0, Math.sin(yaw));
+        const up = new THREE.Vector3(0, 1, 0);
+        const rs = B.rArm.getWorldPosition(this._v1);
+        const ls = B.lArm ? B.lArm.getWorldPosition(this._v2) : rs;
+        const shoulderY = (rs.y + ls.y) * 0.5;
+        const chest = new THREE.Vector3(root.position.x, shoulderY, root.position.z);
+        const sc = THREE.MathUtils.clamp((shoulderY - root.position.y) / 1.6, 0.6, 1.6);
+
+        const spine = [B.spine, B.spine1, B.spine2].filter(Boolean);
+        const shares = spine.length === 3 ? [0.25, 0.35, 0.4] : spine.map(() => 1 / Math.max(1, spine.length));
+        const qT = new THREE.Quaternion();
+        spine.forEach((bn, i) => { qT.setFromAxisAngle(up, -0.09 * shares[i] * wgt); this._rotateWorld(bn, qT); });
+
+        const sway = Math.sin(this.time * 1.45) * 1.2;
+        const pr = THREE.MathUtils.degToRad(62 + sway);
+        const yr = THREE.MathUtils.degToRad(-30);
+        const hdir = fwd.clone().multiplyScalar(Math.cos(yr)).addScaledVector(right, Math.sin(yr));
+        const D = hdir.clone().multiplyScalar(Math.cos(pr)).addScaledVector(up, Math.sin(pr)).normalize();
+        const U = hdir.clone().multiplyScalar(-Math.sin(pr)).addScaledVector(up, Math.cos(pr)).normalize();
+        const X = new THREE.Vector3().crossVectors(D, U);
+        const rodQuat = new THREE.Quaternion().setFromRotationMatrix(this._m1.makeBasis(X, D, U));
+        const grip = chest.clone().addScaledVector(right, 0.23 * sc).addScaledVector(up, -0.34 * sc).addScaledVector(fwd, 0.22 * sc);
+        const rodPos = grip.clone().addScaledVector(D, -this.rod.gripY);
+
+        const thR = THREE.MathUtils.degToRad(38);
+        const Fb = D.clone().multiplyScalar(Math.cos(thR)).addScaledVector(U, -Math.sin(thR)).normalize();
+        const Lb = D.clone().multiplyScalar(Math.sin(thR)).addScaledVector(U, Math.cos(thR)).normalize();
+        const Nb = new THREE.Vector3().crossVectors(U, D).normalize();
+        this._m1.makeBasis(Fb, Lb, this._v5.crossVectors(Fb, Lb));
+        const qHand = new THREE.Quaternion().setFromRotationMatrix(this._m1).multiply(hand.qBInv);
+        let palmLen = 0.09;
+        if (hand.index1) {
+            palmLen = B.rHand.getWorldPosition(this._v3).distanceTo(hand.index1.getWorldPosition(this._v4));
+            if (!(palmLen > 0.03 && palmLen < 0.25)) palmLen = 0.09;
+        }
+        const wristTarget = grip.clone().addScaledVector(Fb, -palmLen * 0.6).addScaledVector(Nb, -0.027).addScaledVector(Lb, -0.004);
+        const poleR = chest.clone().addScaledVector(right, 0.55 * sc).addScaledVector(up, -1.0 * sc).addScaledVector(fwd, -0.35 * sc);
+
+        const arm = [B.rArm, B.rFore, B.rHand];
+        const before = arm.map((bn) => bn.quaternion.clone());
+        const a = B.rArm.getWorldPosition(new THREE.Vector3());
+        const b = B.rFore.getWorldPosition(new THREE.Vector3());
+        const c = B.rHand.getWorldPosition(new THREE.Vector3());
+        const la = a.distanceTo(b), lb = b.distanceTo(c);
+        const toT = wristTarget.clone().sub(a);
+        let d = toT.length();
+        if (d > 1e-5) {
+            const dir = toT.divideScalar(d);
+            d = THREE.MathUtils.clamp(d, Math.abs(la - lb) + 1e-3, (la + lb) * 0.998);
+            const pv = poleR.clone().sub(a);
+            pv.addScaledVector(dir, -pv.dot(dir));
+            if (pv.lengthSq() < 1e-10) pv.set(0, -1, 0).addScaledVector(dir, -dir.y);
+            pv.normalize();
+            const cosA = THREE.MathUtils.clamp((la * la + d * d - lb * lb) / (2 * la * d), -1, 1);
+            const sinA = Math.sqrt(1 - cosA * cosA);
+            const elbow = a.clone().addScaledVector(dir, cosA * la).addScaledVector(pv, sinA * la);
+            const wrist = a.clone().addScaledVector(dir, d);
+            this._rotateToward(B.rArm, b.clone().sub(a), elbow.sub(a));
+            const b2 = B.rFore.getWorldPosition(new THREE.Vector3());
+            const c2 = B.rHand.getWorldPosition(new THREE.Vector3());
+            this._rotateToward(B.rFore, c2.sub(b2), wrist.sub(b2));
+        }
+        const axis = B.rHand.getWorldPosition(new THREE.Vector3()).sub(B.rFore.getWorldPosition(new THREE.Vector3())).normalize();
+        const delta = qHand.clone().multiply(B.rHand.getWorldQuaternion(new THREE.Quaternion()).invert());
+        if (delta.w < 0) { delta.x *= -1; delta.y *= -1; delta.z *= -1; delta.w *= -1; }
+        const proj = axis.dot(new THREE.Vector3(delta.x, delta.y, delta.z));
+        const twist = new THREE.Quaternion(axis.x * proj, axis.y * proj, axis.z * proj, delta.w);
+        if (twist.lengthSq() > 1e-8) { twist.normalize(); this._rotateWorld(B.rFore, new THREE.Quaternion().slerp(twist, 0.5)); }
+        this._setWorldQuat(B.rHand, qHand);
+        if (wgt < 0.999) {
+            arm.forEach((bn, i) => { const ik = bn.quaternion.clone(); bn.quaternion.copy(before[i]).slerp(ik, wgt); });
+            B.rArm.updateMatrixWorld(true);
+        }
+
+        const hq = B.rHand.getWorldQuaternion(new THREE.Quaternion());
+        const basisQ = hq.clone().multiply(hand.qB);
+        const Fh = new THREE.Vector3(1, 0, 0).applyQuaternion(basisQ);
+        const Lh = new THREE.Vector3(0, 1, 0).applyQuaternion(basisQ);
+        const qF = new THREE.Quaternion();
+        const curl = [0.95, 1.15, 0.75], tcurl = [0.3, 0.35, 0.4];
+        hand.fingers.forEach((ch) => ch.forEach((bn, j) => { qF.setFromAxisAngle(Lh, curl[j] * wgt); this._rotateWorld(bn, qF); }));
+        const axT = Fh.clone().negate();
+        hand.thumb.forEach((bn, j) => { qF.setFromAxisAngle(axT, tcurl[j] * wgt); this._rotateWorld(bn, qF); });
+
+        const qInv = qHand.clone().invert();
+        const offQ = qInv.clone().multiply(rodQuat);
+        const offP = rodPos.clone().sub(wristTarget).applyQuaternion(qInv);
+        const hp = B.rHand.getWorldPosition(new THREE.Vector3());
+        const rodQ = hq.clone().multiply(offQ);
+        const rodP = hp.clone().add(offP.applyQuaternion(hq));
+        const vis = 0.25 + 0.75 * wgt;
+        rodP.addScaledVector(new THREE.Vector3(0, 1, 0).applyQuaternion(rodQ), this.rod.gripY * (1 - vis));
+        const g = this.rod.group;
+        g.position.copy(rodP);
+        g.quaternion.copy(rodQ);
+        g.scale.setScalar(vis);
+        g.visible = wgt > 0.02;
+        g.updateMatrixWorld(true);
+
+        if (this.rod.tip && this.bobber && this.hook && this.line) {
+            const tip = this.rod.tip.getWorldPosition(new THREE.Vector3());
+            const dx = Math.sin(this.time * 1.9) * 0.018, dz = Math.cos(this.time * 1.4) * 0.012;
+            const bobP = new THREE.Vector3(tip.x + dx, tip.y - 0.46, tip.z + dz);
+            const hookP = new THREE.Vector3(tip.x + dx * 1.35, tip.y - 0.78, tip.z + dz * 1.35);
+            const on = wgt > 0.2;
+            this.bobber.visible = on;
+            this.bobber.position.copy(bobP);
+            this.bobber.rotation.set(dz * 2, 0, -dx * 2);
+            this.hook.group.visible = on;
+            this.hook.group.position.copy(hookP);
+            this.line.visible = on;
+            const pos = this.line.geometry.attributes.position;
+            pos.setXYZ(0, tip.x, tip.y, tip.z);
+            pos.setXYZ(1, bobP.x, bobP.y, bobP.z);
+            pos.setXYZ(2, hookP.x, hookP.y, hookP.z);
+            pos.needsUpdate = true;
+        }
+    },
+
+    // Ikan "Pamerkan" versi studio: digantung di paha kanan pose preview (ikan asli di dunia disembunyikan saat render)
+    syncShowFish(w, dt) {
+        const F = window.PandoraFishing;
+        const spec = F && F.showSnapshot ? F.showSnapshot() : null;
+        const key = spec ? spec[0] + ':' + spec[1] : '';
+        const g = this.group;
+        if (key !== this.showKey) {
+            if (this.showFish) {
+                g.remove(this.showFish.mesh);
+                g.remove(this.showFish.line);
+                this.showFish.line.geometry.dispose();
+                this.showFish = null;
+            }
+            this.showKey = key;
+            if (spec && F && F.buildCatchMesh) {
+                const TP = window.TerraPaint;
+                const k = TP && TP.fishSpecies ? TP.fishSpecies.findIndex(p => p.n === spec[0]) : -1;
+                const mesh = F.buildCatchMesh(k >= 0 ? k : null, spec[0]);
+                mesh.frustumCulled = false;
+                g.add(mesh);
+                const geo = new THREE.BufferGeometry();
+                geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(6), 3));
+                const line = new THREE.Line(geo, new THREE.LineBasicMaterial({ color: 0x3a2a18 }));
+                line.frustumCulled = false;
+                g.add(line);
+                const cm = Math.max(5, Math.min(200, +spec[1] || 30));
+                this.showFish = { mesh, line, L: THREE.MathUtils.clamp(cm / 100, 0.12, 0.85), ph: 0, twitch: 0, nextTwitch: 3 + Math.random() * 4 };
+            }
+        }
+        const sf = this.showFish;
+        if (!sf) return;
+        const B = this.bones;
+        if (!B.rThigh) { sf.mesh.visible = sf.line.visible = false; return; }
+        const T = B.rThigh.getWorldPosition(new THREE.Vector3());
+        const K = B.rKnee ? B.rKnee.getWorldPosition(new THREE.Vector3()) : T.clone().add(new THREE.Vector3(0, -0.42, 0));
+        const s = Math.max(0.1, T.distanceTo(K)) / 0.42;
+        // arah kanan mengikuti tulang pinggul -> sendi paha kanan yang sebenarnya (bukan sekadar rotasi root)
+        const right = new THREE.Vector3();
+        if (B.hips) {
+            right.subVectors(T, B.hips.getWorldPosition(this._v1));
+            right.y = 0;
+        }
+        if (right.lengthSq() < 1e-6) {
+            const yaw = w.root.rotation.y;
+            right.set(-Math.cos(yaw), 0, Math.sin(yaw));
+        }
+        right.normalize();
+        const fwd = new THREE.Vector3(-right.z, 0, right.x);
+        const A = T.clone().addScaledVector(right, 0.115 * s);
+        A.y += 0.05 * s;
+        const R = 0.05 * s + sf.L * 0.48;
+        const C = A.clone()
+            .addScaledVector(right, (0.045 + sf.L * 0.07) * s + Math.sin(this.time * 1.8) * 0.012)
+            .addScaledVector(fwd, Math.cos(this.time * 1.35) * 0.018);
+        C.y -= R;
+
+        // Dorong keluar dari kapsul paha (T -> K) & jaga selalu di sisi luar pinggul agar tidak menembus tubuh
+        const legR = 0.105 * s;
+        const thick = 0.035 + sf.L * 0.09;
+        const minD = legR + thick;
+        const seg = K.clone().sub(T);
+        const segLenSq = Math.max(1e-6, seg.lengthSq());
+        for (let it = 0; it < 3; it++) {
+            const toC = C.clone().sub(A);
+            const dLen = toC.length() || 1e-4;
+            C.copy(A).addScaledVector(toC, R / dLen);
+
+            const tt = THREE.MathUtils.clamp(C.clone().sub(T).dot(seg) / segLenSq, 0, 1);
+            const Q = T.clone().addScaledVector(seg, tt);
+            const out = C.clone().sub(Q);
+            const dq = out.length();
+            if (dq < minD) {
+                if (dq < 1e-4) out.copy(right); else out.divideScalar(dq);
+                C.copy(Q).addScaledVector(out, minD);
+            }
+            const side = C.clone().sub(A).dot(right);
+            const minSide = (0.025 + sf.L * 0.05) * s;
+            if (side < minSide) C.addScaledVector(right, minSide - side);
+        }
+
+        const upV = A.clone().sub(C).normalize();
+        const xV = right.clone().addScaledVector(upV, -right.dot(upV)).normalize();
+        const yV = new THREE.Vector3().crossVectors(upV, xV);
+        sf.mesh.quaternion.setFromRotationMatrix(this._m1.makeBasis(xV, yV, upV));
+        sf.mesh.position.copy(C);
+        sf.mesh.scale.setScalar(sf.L);
+        sf.mesh.visible = sf.line.visible = true;
+        sf.nextTwitch -= dt;
+        if (sf.nextTwitch < 0) { sf.twitch = 0.65; sf.nextTwitch = 4 + Math.random() * 7; }
+        sf.twitch = Math.max(0, sf.twitch - dt);
+        sf.ph += dt * (sf.twitch > 0 ? 15 : 2.6);
+        const ph = sf.mesh.userData.ph;
+        if (ph) {
+            ph.array[0] = sf.ph;
+            ph.array[1] = sf.twitch > 0 ? 0.5 * (sf.twitch / 0.65) : 0.08;
+            ph.array[2] = 0;
+            ph.array[3] = sf.twitch > 0 ? Math.sin(sf.ph * 0.5) * 0.22 : 0;
+            ph.needsUpdate = true;
+        }
+        const pos = sf.line.geometry.attributes.position;
+        const M = C.clone().addScaledVector(upV, sf.L * 0.48);
+        pos.setXYZ(0, A.x, A.y, A.z);
+        pos.setXYZ(1, M.x, M.y, M.z);
+        pos.needsUpdate = true;
+    },
+
+    nudgeYaw(rad) { this.yawVel = 0; this.targetYaw = rad; },
+
+    reset() {
+        this.dragging = false;
+        this.dragId = null;
+        this.yawVel = 0;
+        this.yawOffset = -0.22;
+        this.targetYaw = -0.22;
+    },
+
+    bindStage(stageEl) {
+        if (!stageEl || stageEl._previewBound) return;
+        stageEl._previewBound = true;
+        stageEl.addEventListener('pointerdown', (e) => {
+            if (e.target.closest('button')) return;
+            if (window.PandoraFishBag && PandoraFishBag.tipRod) PandoraFishBag.closeRodTip();
+            this.dragging = true;
+            this.dragId = e.pointerId;
+            this.lastX = e.clientX;
+            this.targetYaw = null;
+            this.yawVel = 0;
+            stageEl.classList.add('dragging');
+            try { stageEl.setPointerCapture(e.pointerId); } catch (_) {}
+        });
+        stageEl.addEventListener('pointermove', (e) => {
+            if (!this.dragging || e.pointerId !== this.dragId) return;
+            const dx = e.clientX - this.lastX;
+            this.lastX = e.clientX;
+            const step = dx * 0.011;
+            this.yawOffset -= step;
+            this.yawVel = -step * 38;
+        });
+        const end = (e) => {
+            if (!this.dragging || (e.pointerId != null && e.pointerId !== this.dragId)) return;
+            this.dragging = false;
+            this.dragId = null;
+            stageEl.classList.remove('dragging');
+        };
+        stageEl.addEventListener('pointerup', end);
+        stageEl.addEventListener('pointercancel', end);
+    },
+
+    render(realDt) {
+        const w = window.wolfCharacter;
+        if (typeof renderer === 'undefined' || typeof scene === 'undefined' || !w || !w.root) return;
+        this.ensureStudio();
+        if (!this.bindModel(w)) return;
+        const dt = Math.min(Math.max(realDt || 0.016, 1e-4), 0.05);
+        this.time += dt;
+
+        if (!this.dragging) {
+            if (this.targetYaw != null) {
+                let diff = (this.targetYaw - this.yawOffset) % (Math.PI * 2);
+                if (diff > Math.PI) diff -= Math.PI * 2;
+                if (diff < -Math.PI) diff += Math.PI * 2;
+                this.yawOffset += diff * Math.min(1, dt * 8);
+                if (Math.abs(diff) < 0.002) this.yawOffset = this.targetYaw;
+            } else if (Math.abs(this.yawVel) > 0.001) {
+                this.yawOffset += this.yawVel * dt;
+                this.yawVel *= Math.exp(-dt * 6.5);
+            }
+        }
+
+        const wantRod = this.desiredRodId();
+        this.syncRod(wantRod);
+        const tw = wantRod ? 1 : 0;
+        this.rodWeight += (tw - this.rodWeight) * Math.min(1, dt * 11);
+        if (Math.abs(tw - this.rodWeight) < 0.004) this.rodWeight = tw;
+
+        const rootPos = w.root.position;
+        const children = scene.children;
+        const prevVis = [];
+        const prevBg = scene.background, prevFog = scene.fog;
+        const prevRT = renderer.getRenderTarget();
+        const prevCol = renderer.getClearColor(this._col).clone();
+        const prevA = renderer.getClearAlpha();
+        const prevShadow = renderer.shadowMap.autoUpdate;
+        const prevRootVis = w.root.visible;
+
+        // 1) simpan pose asli, 2) pasang pose preview
+        this.snapshot();
+        try {
+            if (this.mixer) this.mixer.update(dt);
+            w.root.updateMatrixWorld(true);
+            this.poseWithRod(w, this.rodWeight);
+            w.root.updateMatrixWorld(true);
+            this.syncShowFish(w, dt);
+
+            // tinggi karakter dari tulang kepala (pose preview)
+            let charH = 1.85;
+            if (this.bones.head) {
+                const hy = this.bones.head.getWorldPosition(this._v1).y - rootPos.y;
+                if (hy > 0.7 && hy < 3.2) charH = THREE.MathUtils.clamp(hy + 0.24, 1.35, 2.6);
+            }
+
+            const cRect = renderer.domElement.getBoundingClientRect();
+            const cW = Math.max(1, cRect.width), cH = Math.max(1, cRect.height);
+            const stageEl = window.PandoraFishBag && PandoraFishBag.ui ? PandoraFishBag.ui.stage : null;
+            let sL = cRect.left, sT = cRect.top, sW = cW, sH = cH;
+            if (stageEl) {
+                const sr = stageEl.getBoundingClientRect();
+                if (sr.width > 30 && sr.height > 30) { sL = sr.left; sT = sr.top; sW = sr.width; sH = sr.height; }
+            }
+            const cx = (sL + sW * 0.5) - cRect.left, cy = (sT + sH * 0.5) - cRect.top;
+            if (window.PandoraFishBag && PandoraFishBag.el) {
+                PandoraFishBag.el.style.setProperty('--stage-cx', ((cx / cW) * 100).toFixed(1) + '%');
+                PandoraFishBag.el.style.setProperty('--stage-cy', ((cy / cH) * 100).toFixed(1) + '%');
+            }
+            const fov = 30, tanHalf = Math.tan(THREE.MathUtils.degToRad(fov * 0.5));
+            const fitH = charH * (wantRod ? 1.24 : 1.18), fitW = charH * (wantRod ? 0.78 : 0.58);
+            const dist = THREE.MathUtils.clamp(Math.max(
+                fitH / (2 * tanHalf * Math.max(0.24, sH / cH)),
+                fitW / (2 * tanHalf * Math.max(0.18, sW / cH))), 2.1, 13.0);
+
+            const yaw = w.root.rotation.y + this.yawOffset;
+            const fx = Math.sin(yaw), fz = Math.cos(yaw), rx = -fz, rz = fx;
+            const target = this._v2.set(rootPos.x, rootPos.y + charH * 0.51, rootPos.z);
+            const cam = this.cam;
+            cam.fov = fov;
+            cam.aspect = cW / cH;
+            cam.position.set(target.x + fx * dist, target.y + charH * 0.05, target.z + fz * dist);
+            cam.lookAt(target);
+            cam.setViewOffset(cW, cH, cW * 0.5 - cx, cH * 0.5 - cy, cW, cH);
+            cam.updateProjectionMatrix();
+            cam.updateMatrixWorld();
+
+            const ly = rootPos.y;
+            this.pedestal.position.set(rootPos.x, ly + 0.01, rootPos.z);
+            this.keyLight.position.set(rootPos.x + fx * 3 - rx * 2.2, ly + 3.6, rootPos.z + fz * 3 - rz * 2.2);
+            this.keyLight.target.position.set(rootPos.x, ly + charH * 0.52, rootPos.z);
+            this.rimLight.position.set(rootPos.x - fx * 2.8 + rx * 2.4, ly + 2.7, rootPos.z - fz * 2.8 + rz * 2.4);
+            this.rimLight.target.position.set(rootPos.x, ly + charH * 0.55, rootPos.z);
+            this.accentLight.position.set(rootPos.x + fx * 1.4 + rx * 2.6, ly + 0.8, rootPos.z + fz * 1.4 + rz * 2.6);
+            this.accentLight.target.position.set(rootPos.x, ly + charH * 0.45, rootPos.z);
+            this.group.updateMatrixWorld(true);
+
+            // 3) render hanya karakter + studio
+            for (let i = 0; i < children.length; i++) {
+                const ch = children[i];
+                prevVis.push(ch.visible);
+                if (ch !== w.root) ch.visible = false;
+            }
+            w.root.visible = true;
+            scene.add(this.group);
+            scene.background = null;
+            scene.fog = null;
+            renderer.shadowMap.autoUpdate = false;
+            renderer.setRenderTarget(null);
+            renderer.setClearColor(this._clearCol, 1);
+            renderer.clear();
+            renderer.render(scene, cam);
+        } finally {
+            scene.remove(this.group);
+            for (let i = 0; i < prevVis.length; i++) children[i].visible = prevVis[i];
+            w.root.visible = prevRootVis;
+            scene.background = prevBg;
+            scene.fog = prevFog;
+            renderer.setRenderTarget(prevRT);
+            renderer.setClearColor(prevCol, prevA);
+            renderer.shadowMap.autoUpdate = prevShadow;
+            // 4) kembalikan pose asli persis (dunia & pemain lain tidak melihat pose preview)
+            this.restore(w);
+        }
+    }
+};
+window.PandoraCharPreview = PandoraCharPreview;
+
+// ---------- Inventory Terpadu (PandoraFishBag) ----------
 const PandoraFishBag = {
     isOpen: false,
     el: null,
-    tab: 'bag',
-    sort: 'new',
+    tab: 'gear',           // 'gear' | 'bag' | 'dex' | 'shop'
+    sort: 'new',           // 'new' | 'heavy' | 'rare'
+    dexFilter: 'all',      // 'all' | rarity key
+    shopCat: 'rod',        // 'rod' | 'bait'
     sel: 0,
-    armed: '',         // aksi yang sudah ditekan sekali dan menunggu konfirmasi ('release' / 'sell')
+    tipRod: null,          // joran yang tooltip statistiknya sedang tampil (toggle)
+    armed: '',             // konfirmasi 2x ('release' | 'sell' | 'sellall')
+    mobileGearSub: 'rods', // portrait sempit: 'rods' | 'show'
     ui: null,
 
-    get creel() { return window.PandoraFishing ? PandoraFishing.creel : { items: [], best: {}, count: 0 }; },
+    get creel() { return window.PandoraFishing ? PandoraFishing.creel : { items: [], best: {}, count: 0, coins: 0, rods: ['bambu'], baits: ['cacing'], rodBait: {}, show: null }; },
     items() { return this.creel.items || (this.creel.items = []); },
 
-    // dipanggil dari PandoraFishing saat ikan diangkat; kembalikan apakah masuk tas
+    wantsCharPreview() { return !!(this.isOpen && this.tab === 'gear'); },
+
     add(species, cm, kg) {
         const items = this.items();
         const c = this.creel;
@@ -125,68 +844,185 @@ const PandoraFishBag = {
         return true;
     },
 
-    // ---------- Bangun ----------
+    // ---------- Bangun DOM ----------
     build() {
         if (this.el) return;
         const el = document.createElement('div');
         el.id = 'fish-bag';
+        el.setAttribute('data-tab', this.tab);
         el.innerHTML = `
             <div class="fb-backdrop"></div>
-            <div class="fb-panel">
-                <div class="fb-head">
-                    <div class="fb-tabs">
-                        <button type="button" class="fb-tab" data-tab="bag">Tas</button>
-                        <button type="button" class="fb-tab" data-tab="dex">Koleksi</button>
-                        <button type="button" class="fb-tab" data-tab="shop">Toko</button>
+            <div class="inv-shell">
+                <header class="inv-top">
+                    <nav class="inv-nav" role="tablist">
+                        <button type="button" class="inv-tab" data-tab="gear" role="tab">Gear</button>
+                        <button type="button" class="inv-tab" data-tab="bag" role="tab">Tas<span class="inv-tab-n"></span></button>
+                        <button type="button" class="inv-tab" data-tab="dex" role="tab">Koleksi</button>
+                        <button type="button" class="inv-tab" data-tab="shop" role="tab">Toko</button>
+                    </nav>
+                    <button type="button" class="inv-close" aria-label="Tutup"><span>×</span><kbd>Esc</kbd></button>
+                </header>
+
+                <div class="inv-telemetry">
+                    <div class="inv-coins" title="Koin">
+                        <i class="inv-coin-ico"></i>
+                        <b class="inv-coins-val">0</b>
+                        <em class="inv-gain"></em>
                     </div>
-                    <div class="fb-meta"><span class="fb-cap"></span><span class="fb-sum"></span></div>
-                    <div class="fb-coins" title="Koin"><i class="fb-coin"></i><b>0</b><em class="fb-gain"></em></div>
-                    <button type="button" class="fb-sort"></button>
-                    <button type="button" class="fb-x" aria-label="Tutup"><kbd>Esc</kbd></button>
-                </div>
-                <div class="fb-body">
-                    <div class="fb-grid-wrap"><div class="fb-grid"></div><div class="fb-empty">Tas masih kosong.<br>Lempar kail dan tangkap ikan pertamamu.</div></div>
-                    <div class="fb-detail">
-                        <div class="fb-pic"><img alt=""><svg class="fb-rodpic" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"></svg></div>
-                        <div class="fb-rar"></div>
-                        <div class="fb-name"></div>
-                        <div class="fb-rows"></div>
-                        <div class="fb-acts"></div>
+                    <div class="inv-cap" title="Kapasitas Tas">
+                        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M4 7h12l-1.2 10H5.2z"/><path d="M7.2 7V5.4a2.8 2.8 0 015.6 0V7"/>
+                        </svg>
+                        <span class="inv-cap-txt">0/30</span>
                     </div>
                 </div>
-                <div class="fb-foot"></div>
+
+                <section class="inv-view inv-view-gear">
+                    <div class="inv-col inv-col-left">
+                        <div class="inv-sec">
+                            <div class="inv-sec-hd"><span>Alat Pancing</span><em>Ketuk: pakai / info</em></div>
+                            <div class="inv-rod-grid"></div>
+                        </div>
+                        <div class="inv-sec inv-sec-grow">
+                            <div class="inv-sec-hd"><span>Umpan Terpasang</span><em class="inv-bait-for"></em></div>
+                            <div class="inv-bait-list"></div>
+                        </div>
+                    </div>
+
+                    <div class="inv-stage-viewport" title="Geser untuk memutar karakter">
+                        <div class="inv-drag-hint">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0115-6.7L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 01-15 6.7L3 16"/><path d="M3 21v-5h5"/></svg>
+                            <span>Geser 360°</span>
+                        </div>
+                        <div class="inv-hero-stamp">
+                            <div class="inv-hero-meta">
+                                <span class="inv-hero-name">PEMANCING</span>
+                                <small class="inv-hero-sub"></small>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="inv-mob-sub">
+                        <button type="button" class="inv-mob-btn" data-sub="rods">Joran &amp; Umpan</button>
+                        <button type="button" class="inv-mob-btn" data-sub="show">Pamerkan Ikan</button>
+                    </div>
+
+                    <div class="inv-col inv-col-right">
+                        <div class="inv-sec">
+                            <div class="inv-sec-hd"><span>Pamerkan Ikan</span><em class="inv-show-tag">Pinggang Kanan</em></div>
+                            <div class="inv-show-slot"></div>
+                        </div>
+                        <div class="inv-sec inv-sec-grow">
+                            <div class="inv-sec-hd"><span>Pilih dari Tas</span><button type="button" class="inv-link-btn" data-jump="bag">Kelola Tas ›</button></div>
+                            <div class="inv-show-list"></div>
+                        </div>
+                    </div>
+
+                    <!-- Tooltip statistik joran: melayang kecil di samping slot, toggle -->
+                    <div class="inv-rod-tip" aria-hidden="true"></div>
+                </section>
+
+                <section class="inv-view inv-view-list">
+                    <div class="inv-toolbar"></div>
+                    <div class="inv-split">
+                        <div class="inv-grid-wrap">
+                            <div class="inv-grid"></div>
+                            <div class="inv-empty"></div>
+                        </div>
+                        <aside class="inv-detail">
+                            <div class="inv-dpic">
+                                <img class="inv-dimg" alt="">
+                                <svg class="inv-drod" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"></svg>
+                            </div>
+                            <div class="inv-dhead">
+                                <span class="inv-drar"></span>
+                                <h3 class="inv-dname"></h3>
+                            </div>
+                            <div class="inv-ddesc"></div>
+                            <div class="inv-drows"></div>
+                            <div class="inv-dacts"></div>
+                        </aside>
+                    </div>
+                </section>
+
+                <footer class="inv-foot"></footer>
             </div>`;
         document.body.appendChild(el);
         this.el = el;
+
         const q = (s) => el.querySelector(s);
         this.ui = {
-            tabs: Array.from(el.querySelectorAll('.fb-tab')), cap: q('.fb-cap'), sum: q('.fb-sum'), sortBtn: q('.fb-sort'),
-            grid: q('.fb-grid'), empty: q('.fb-empty'), detail: q('.fb-detail'), pic: q('.fb-pic img'), rar: q('.fb-rar'),
-            name: q('.fb-name'), rows: q('.fb-rows'), acts: q('.fb-acts'), foot: q('.fb-foot'),
-            rodPic: q('.fb-rodpic'), coins: q('.fb-coins b'), gain: q('.fb-gain'), coinsBox: q('.fb-coins')
+            tabs: Array.from(el.querySelectorAll('.inv-tab')),
+            tabBagN: q('.inv-tab[data-tab="bag"] .inv-tab-n'),
+            coinsBox: q('.inv-coins'), coinsVal: q('.inv-coins-val'), gain: q('.inv-gain'),
+            capBox: q('.inv-cap'), capTxt: q('.inv-cap-txt'),
+            gearView: q('.inv-view-gear'), rodGrid: q('.inv-rod-grid'), tip: q('.inv-rod-tip'),
+            baitFor: q('.inv-bait-for'), baitList: q('.inv-bait-list'),
+            stage: q('.inv-stage-viewport'),
+            heroName: q('.inv-hero-name'), heroSub: q('.inv-hero-sub'),
+            mobBtns: Array.from(el.querySelectorAll('.inv-mob-btn')),
+            showTag: q('.inv-show-tag'), showSlot: q('.inv-show-slot'), showList: q('.inv-show-list'),
+            toolbar: q('.inv-toolbar'), grid: q('.inv-grid'), empty: q('.inv-empty'),
+            detail: q('.inv-detail'), dImg: q('.inv-dimg'), dRod: q('.inv-drod'), dRar: q('.inv-drar'),
+            dName: q('.inv-dname'), dDesc: q('.inv-ddesc'), dRows: q('.inv-drows'), dActs: q('.inv-dacts'),
+            foot: q('.inv-foot')
         };
+        // animasi "+koin" hanya sekali: kelas dilepas setelah selesai (tidak terulang saat panel dibuka lagi)
+        this.ui.coinsBox.addEventListener('animationend', (e) => {
+            if (e.target === this.ui.gain) this.ui.coinsBox.classList.remove('bump');
+        });
+
+        PandoraCharPreview.bindStage(this.ui.stage);
+        this.bindEvents();
+    },
+
+    bindEvents() {
+        const el = this.el;
         el.addEventListener('pointerdown', (e) => {
             e.stopPropagation();
             const t = e.target;
-            if (t.closest('.fb-backdrop') || t.closest('.fb-x')) { e.preventDefault(); this.close(); return; }
-            const tab = t.closest('.fb-tab');
-            if (tab) { this.setTab(tab.dataset.tab); return; }
-            if (t.closest('.fb-sort')) { this.cycleSort(); return; }
-            const act = t.closest('.fb-act');
-            if (act) { if (!act.disabled) this.action(act.dataset.act); return; }
-            const slot = t.closest('.fb-slot');
-            if (slot && slot.dataset.i != null) { this.select(+slot.dataset.i); }
+            if (t.closest('.inv-close')) { e.preventDefault(); this.close(); return; }
+            const tab = t.closest('.inv-tab');
+            if (tab) { e.preventDefault(); this.setTab(tab.dataset.tab); return; }
+            const jump = t.closest('[data-jump]');
+            if (jump) { e.preventDefault(); this.setTab(jump.dataset.jump, jump.dataset.focus); return; }
+            if (t.closest('[data-close-tip]')) { e.preventDefault(); this.closeRodTip(); return; }
+            const mobBtn = t.closest('.inv-mob-btn');
+            if (mobBtn) { e.preventDefault(); this.mobileGearSub = mobBtn.dataset.sub; this.renderGearMobileSub(); return; }
+            const gearSlot = t.closest('.inv-rod-slot');
+            if (gearSlot) { e.preventDefault(); this.pickGearRod(gearSlot.dataset.rod); return; }
+            const buyRod = t.closest('[data-buy-rod]');
+            if (buyRod) { e.preventDefault(); this.buyRodInline(buyRod.dataset.buyRod); return; }
+            const baitPick = t.closest('[data-set-bait]');
+            if (baitPick) { e.preventDefault(); this.applyBait(baitPick.dataset.rod, baitPick.dataset.setBait); return; }
+            const showPick = t.closest('.inv-show-pick');
+            if (showPick) { e.preventDefault(); this.toggleShowFish(showPick.dataset.fishId); return; }
+            if (t.closest('[data-unshow]')) { e.preventDefault(); this.toggleShowFish(null); return; }
+            const sortBtn = t.closest('[data-sort]');
+            if (sortBtn) { e.preventDefault(); this.sort = sortBtn.dataset.sort; this.sel = 0; this.armed = ''; this.render(); this.tick(0.4); return; }
+            const filterBtn = t.closest('[data-filter]');
+            if (filterBtn) { e.preventDefault(); this.dexFilter = filterBtn.dataset.filter; this.sel = 0; this.render(); this.tick(0.4); return; }
+            const catBtn = t.closest('[data-cat]');
+            if (catBtn) { e.preventDefault(); this.shopCat = catBtn.dataset.cat; this.sel = 0; this.armed = ''; this.render(); this.tick(0.4); return; }
+            if (t.closest('[data-sell-all]')) { e.preventDefault(); this.sellAll(); return; }
+            const act = t.closest('.inv-act');
+            if (act && !act.disabled) { e.preventDefault(); this.action(act.dataset.act); return; }
+            const slot = t.closest('.inv-slot[data-i]');
+            if (slot) { this.select(+slot.dataset.i); return; }
+            // ketuk di luar tooltip menutupnya
+            if (this.tipRod && !t.closest('.inv-rod-tip')) this.closeRodTip();
         });
-        // jangan sampai sentuhan/klik tembus ke kontrol game di bawahnya
-        ['click', 'mousedown', 'mouseup', 'contextmenu', 'touchstart', 'touchend', 'wheel'].forEach((t) => {
-            el.addEventListener(t, (e) => {
+        ['click', 'mousedown', 'mouseup', 'contextmenu', 'touchstart', 'touchend', 'wheel'].forEach((ev) => {
+            el.addEventListener(ev, (e) => {
                 e.stopPropagation();
-                if (t === 'contextmenu') e.preventDefault();
-            }, { passive: t !== 'contextmenu' });
+                if (ev === 'contextmenu') e.preventDefault();
+            }, { passive: ev !== 'contextmenu' });
         });
     },
 
-    // ---------- Buka / tutup ----------
+    tick(v) { if (window.PandoraFishing) PandoraFishing.sound('tick', v); },
+
+    // ---------- Buka / Tutup ----------
     canOpen() {
         if (typeof isPlayMode === 'undefined' || !isPlayMode || !window.wolfCharacter) return false;
         if (typeof PlayerHealthState !== 'undefined' && PlayerHealthState.isDead) return false;
@@ -197,75 +1033,91 @@ const PandoraFishBag = {
     },
 
     open(tab, focusId) {
-        if (this.isOpen || !this.canOpen()) return;
-        if (window.PandoraGearWheel && PandoraGearWheel.isOpen) PandoraGearWheel.close();
-        if (window.PandoraFishing) PandoraFishing.buildHud(); // memuat data tas dari penyimpanan
+        if (this.isOpen) { if (tab) this.setTab(tab, focusId); return; }
+        if (!this.canOpen()) return;
+        if (window.PandoraFishing) PandoraFishing.buildHud();
         this.build();
         this.isOpen = true;
         this.armed = '';
+        this.tipRod = null;
         this.tab = tab || 'bag';
         this.sel = 0;
-        if (this.tab === 'shop' && focusId) this.sel = Math.max(0, this.rodIds().indexOf(focusId));
+        this.applyFocus(focusId);
         this.newIds = 0;
+        this.ui.coinsBox.classList.remove('bump');
+        if (window.PandoraBackflip && window.wolfCharacter) PandoraBackflip.stop(wolfCharacter);
+        PandoraCharPreview.reset();
+        // input gerak dikunci selama menu terbuka, tetapi waktu & animasi dunia tetap berjalan normal
         window.PandoraUltimateCasting = true;
         document.body.classList.add('fish-bag-open');
+        document.body.classList.toggle('gear-wheel-open', this.tab === 'gear');
+        this.el.setAttribute('data-tab', this.tab);
         this.el.classList.add('open');
         this.render();
-        if (window.PandoraFishing) PandoraFishing.sound('tick', 0.6);
+        this.tick(0.6);
     },
 
     close() {
         if (!this.isOpen) return;
         this.isOpen = false;
-        // ditutup saat jari menyentuh: klik susulan dari jari yang sama tidak boleh mengenai tombol di bawahnya (jeda)
+        this.armed = '';
+        this.tipRod = null;
         window.PandoraOverlayClosedAt = performance.now();
         this.el.classList.remove('open');
-        document.body.classList.remove('fish-bag-open');
+        this.ui.coinsBox.classList.remove('bump');
+        document.body.classList.remove('fish-bag-open', 'gear-wheel-open');
         window.PandoraUltimateCasting = false;
         if (window.PandoraFishing) PandoraFishing.saveCreel();
     },
 
-    toggle(tab) { if (this.isOpen) this.close(); else this.open(tab); },
+    toggle(tab) {
+        if (this.isOpen && (!tab || this.tab === tab)) this.close();
+        else if (this.isOpen && tab) this.setTab(tab);
+        else this.open(tab || 'bag');
+    },
 
-    // gambar joran 3D (js/fishing/fishing-wheel.js), null bila belum bisa dirender
-    rodThumb(id) { return window.PandoraRodThumbs ? PandoraRodThumbs.get(id) : null; },
-
-    rodIds() { return typeof FISHING_ROD_TYPES !== 'undefined' ? Object.keys(FISHING_ROD_TYPES) : []; },
-    coins() { return (this.creel.coins || 0); },
-
-    // dipanggil roda L1 tiap frame: selama tas terbuka waktu game melambat seperti roda
     holdsTime() {
         if (!this.isOpen) return false;
-        if (typeof isPlayMode === 'undefined' || !isPlayMode || (typeof CinematicPlayer !== 'undefined' && CinematicPlayer.active)) { this.close(); return false; }
+        if (typeof isPlayMode === 'undefined' || !isPlayMode || (typeof CinematicPlayer !== 'undefined' && CinematicPlayer.active)) {
+            this.close();
+            return false;
+        }
         return true;
     },
 
-    setTab(tab) {
-        if (tab === this.tab) return;
+    applyFocus(focusId) {
+        if (this.tab !== 'shop' || !focusId) return;
+        if (focusId === 'bait') { this.shopCat = 'bait'; this.sel = 0; return; }
+        if (FISHING_TACKLE_TYPES[focusId]) { this.shopCat = 'bait'; this.sel = Math.max(0, this.baitIds().indexOf(focusId)); return; }
+        if (FISHING_ROD_TYPES[focusId]) { this.shopCat = 'rod'; this.sel = Math.max(0, this.rodIds().indexOf(focusId)); }
+    },
+
+    setTab(tab, focusId) {
+        if (!['gear', 'bag', 'dex', 'shop'].includes(tab)) return;
         this.tab = tab;
         this.sel = 0;
         this.armed = '';
+        this.tipRod = null;
+        this.applyFocus(focusId);
+        if (tab === 'gear') PandoraCharPreview.nudgeYaw(focusId === 'fish' ? -1.12 : -0.22);
+        this.el.setAttribute('data-tab', tab);
+        document.body.classList.toggle('gear-wheel-open', tab === 'gear');
         this.render();
-        if (window.PandoraFishing) PandoraFishing.sound('tick', 0.5);
+        this.tick(0.5);
     },
 
-    cycleSort() {
-        const order = ['new', 'heavy', 'rare'];
-        this.sort = order[(order.indexOf(this.sort) + 1) % order.length];
-        this.sel = 0;
-        this.armed = '';
-        this.render();
-    },
+    rodThumb(id) { return window.PandoraRodThumbs ? PandoraRodThumbs.get(id) : null; },
+    rodIds() { return typeof FISHING_ROD_TYPES !== 'undefined' ? Object.keys(FISHING_ROD_TYPES) : []; },
+    baitIds() { return typeof FISHING_TACKLE_TYPES !== 'undefined' ? Object.keys(FISHING_TACKLE_TYPES) : []; },
+    coins() { return (this.creel.coins || 0); },
+    ownsBait(id) { const F = window.PandoraFishing; return !F || (F.ownsBait ? F.ownsBait(id) : id === 'cacing'); },
+    baitFor(rodId) { const F = window.PandoraFishing; return F && F.baitFor ? F.baitFor(rodId) : 'cacing'; },
+    rodsUsingBait(baitId) { return this.rodIds().filter(r => (!window.PandoraFishing || PandoraFishing.ownsRod(r)) && this.baitFor(r) === baitId); },
+    baitTargets(id) { return typeof fishingBaitTargets === 'function' ? fishingBaitTargets(id) : []; },
+    fishShort(sp) { const i = FISH_SPECIES_INFO[sp]; return i ? i.name.replace(/^Ikan /, '') : sp; },
+    rarLabel(r) { return typeof fishRarityLabel === 'function' ? fishRarityLabel(r) : r; },
 
-    select(i) {
-        if (i === this.sel) return;
-        this.sel = i;
-        this.armed = '';
-        this.renderSelection();
-        if (window.PandoraFishing) PandoraFishing.sound('tick', 0.4);
-    },
-
-    // ---------- Data tampilan ----------
+    // ---------- Data ----------
     sortedItems() {
         const list = this.items().slice();
         const rank = (it) => FISH_RARITY_ORDER.indexOf((FISH_SPECIES_INFO[it.sp] || {}).rarity);
@@ -275,159 +1127,583 @@ const PandoraFishBag = {
         return list;
     },
 
+    trophySortedItems() {
+        const list = this.items().slice();
+        const rank = (it) => FISH_RARITY_ORDER.indexOf((FISH_SPECIES_INFO[it.sp] || {}).rarity);
+        const shownId = this.creel.show;
+        list.sort((a, b) => {
+            if (a.id === shownId) return -1;
+            if (b.id === shownId) return 1;
+            return rank(b) - rank(a) || b.kg - a.kg;
+        });
+        return list;
+    },
+
     speciesList() {
-        return Object.keys(FISH_SPECIES_INFO).sort((a, b) =>
+        let all = Object.keys(FISH_SPECIES_INFO).sort((a, b) =>
             FISH_RARITY_ORDER.indexOf(FISH_SPECIES_INFO[a].rarity) - FISH_RARITY_ORDER.indexOf(FISH_SPECIES_INFO[b].rarity));
+        if (this.dexFilter && this.dexFilter !== 'all') all = all.filter(sp => FISH_SPECIES_INFO[sp].rarity === this.dexFilter);
+        return all;
     },
 
     entries() {
         if (this.tab === 'bag') return this.sortedItems().map(it => ({ kind: 'item', sp: it.sp, it }));
-        if (this.tab === 'shop') return this.rodIds().map(id => ({ kind: 'rod', id, t: FISHING_ROD_TYPES[id] }));
-        const seen = this.creel.seen || {};
-        return this.speciesList().map(sp => ({ kind: 'dex', sp, known: !!(seen[sp] || this.creel.best[sp]) }));
+        if (this.tab === 'shop') {
+            if (this.shopCat === 'bait') return this.baitIds().map(id => ({ kind: 'bait', id, t: FISHING_TACKLE_TYPES[id] }));
+            return this.rodIds().map(id => ({ kind: 'rod', id, t: FISHING_ROD_TYPES[id] }));
+        }
+        if (this.tab === 'dex') {
+            const seen = this.creel.seen || {};
+            return this.speciesList().map(sp => ({ kind: 'dex', sp, known: !!(seen[sp] || this.creel.best[sp]) }));
+        }
+        return [];
     },
 
-    // ---------- Gambar ----------
+    playerLabel() {
+        if (window.PandoraNet && PandoraNet.playerName) return PandoraNet.playerName.toUpperCase();
+        if (window.wolfCharacter && wolfCharacter.heroName) return String(wolfCharacter.heroName).toUpperCase();
+        return 'PEMANCING';
+    },
+
+    // umpan terbaik (milik pemain lebih dulu) untuk satu jenis ikan
+    bestBaitFor(species) {
+        let best = null, bestScore = -1;
+        this.baitIds().forEach((k) => {
+            const sc = (FISHING_TACKLE_TYPES[k].prefers || {})[species] || 0;
+            if (sc > bestScore) { bestScore = sc; best = FISHING_TACKLE_TYPES[k].short; }
+        });
+        return best || '-';
+    },
+
+    baitThumb(id) { return window.PandoraBaitThumbs ? PandoraBaitThumbs.get(id) : null; },
+
+    baitIcon(t, cls) {
+        const thumb = this.baitThumb(t.id);
+        if (thumb) return `<img class="${cls || 'inv-bait-svg'} inv-bait-3d" src="${thumb}" alt="">`;
+        const c = t.icon || '#c9a46a';
+        let body;
+        if (t.look === 'minnow' || t.mat === 'minnow') body = `<path d="M10 25c6-7 16-8 24-3l6-4-1.5 7 1.5 7-6-4c-8 5-18 4-24-3z" fill="${c}"/><circle cx="31" cy="23.5" r="1.4" fill="#0c0f14"/>`;
+        else if (t.look === 'pellet' || t.look === 'moss') body = `<circle cx="22" cy="27" r="7" fill="${c}"/><circle cx="31" cy="21" r="5" fill="${c}" opacity=".85"/><circle cx="20" cy="25" r="2" fill="#fff" opacity=".25"/>`;
+        else if (t.look === 'shrimp') body = `<path d="M14 18c8-6 20-3 22 6 1 6-4 11-11 11" fill="none" stroke="${c}" stroke-width="6" stroke-linecap="round"/><path d="M25 35l-5 4 1-6z" fill="${c}"/>`;
+        else body = `<path d="M12 16c6 2 4 8 10 10s4 8 10 10" fill="none" stroke="${c}" stroke-width="4.5" stroke-linecap="round"/>`;
+        return `<svg class="${cls || 'inv-bait-svg'}" viewBox="0 0 48 48" aria-hidden="true">${body}<path d="M38 6v12a5 5 0 01-10 0" fill="none" stroke="rgba(238,242,247,.55)" stroke-width="1.8" stroke-linecap="round"/></svg>`;
+    },
+
+    // ---------- Render ----------
     render() {
+        if (!this.ui) return;
         const ui = this.ui;
-        ui.tabs.forEach(b => b.classList.toggle('on', b.dataset.tab === this.tab));
         const items = this.items();
         const seen = this.creel.seen || {};
-        const known = Object.keys(FISH_SPECIES_INFO).filter(sp => seen[sp] || this.creel.best[sp]).length;
-        const total = items.reduce((s, it) => s + it.kg, 0);
-        if (this.tab === 'bag') {
-            ui.cap.innerHTML = `<b>${items.length}</b>/${FISH_BAG_CAPACITY}`;
-            ui.cap.classList.toggle('full', items.length >= FISH_BAG_CAPACITY);
-            ui.sum.textContent = fishBagKg(total);
-            ui.sortBtn.style.display = '';
-            ui.sortBtn.innerHTML = `<i>Urut</i>${{ new: 'Terbaru', heavy: 'Terberat', rare: 'Kelangkaan' }[this.sort]}`;
-        } else if (this.tab === 'shop') {
-            const F = window.PandoraFishing;
-            const ids = this.rodIds();
-            ui.cap.innerHTML = `<b>${ids.filter(id => !F || F.ownsRod(id)).length}</b>/${ids.length}`;
-            ui.cap.classList.remove('full');
-            ui.sum.textContent = 'joran dimiliki';
-            ui.sortBtn.style.display = 'none';
-        } else {
-            ui.cap.innerHTML = `<b>${known}</b>/${Object.keys(FISH_SPECIES_INFO).length}`;
-            ui.cap.classList.remove('full');
-            ui.sum.textContent = 'jenis ditemukan';
-            ui.sortBtn.style.display = 'none';
+        const allSp = Object.keys(FISH_SPECIES_INFO);
+        const knownCount = allSp.filter(sp => seen[sp] || this.creel.best[sp]).length;
+        ui.tabs.forEach(b => b.classList.toggle('on', b.dataset.tab === this.tab));
+        ui.tabBagN.textContent = items.length ? String(items.length) : '';
+        ui.coinsVal.textContent = this.coins().toLocaleString('id-ID');
+        ui.capTxt.textContent = `${items.length}/${FISH_BAG_CAPACITY}`;
+        ui.capBox.classList.toggle('full', items.length >= FISH_BAG_CAPACITY);
+        if (this.tab === 'gear') this.renderGear(knownCount, allSp.length);
+        else this.renderListView(knownCount, allSp.length);
+        this.renderFooter();
+    },
+
+    renderGear(knownCount, totalSpecies) {
+        const ui = this.ui;
+        const F = window.PandoraFishing;
+        const curRodId = F && F.equipped ? F.rodId : 'hand';
+        const catches = this.creel.count || 0;
+        ui.heroName.textContent = this.playerLabel();
+        ui.heroSub.textContent = `${catches} Tangkapan · ${knownCount}/${totalSpecies} Jenis`;
+        this.renderGearMobileSub();
+
+        ui.rodGrid.innerHTML = FISH_GEAR_SLOTS.map((sl) => {
+            const isHand = sl.kind === 'hand';
+            const rod = isHand ? null : FISHING_ROD_TYPES[sl.id];
+            const owned = isHand || !F || F.ownsRod(sl.id);
+            const isCur = curRodId === sl.id;
+            const thumb = !isHand ? this.rodThumb(sl.id) : null;
+            const vis = isHand
+                ? `<svg class="inv-rs-svg" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">${GEAR_WHEEL_ICONS.hand}</svg>`
+                : (thumb ? `<img class="inv-rs-img" src="${thumb}" alt="">` : `<svg class="inv-rs-svg" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.3">${typeof gearWheelRodIcon === 'function' ? gearWheelRodIcon(rod) : ''}</svg>`);
+            return `<button type="button" class="inv-rod-slot${isCur ? ' on' : ''}${owned ? '' : ' locked'}${this.tipRod === sl.id ? ' inspecting' : ''}" data-rod="${sl.id}" style="--rc:${rod ? rod.look.icon : '#9fb4c4'}">
+                ${vis}
+                <span class="inv-rs-lab">${sl.label}</span>
+                ${!owned ? `<span class="inv-rs-price">${(rod.price || 0).toLocaleString('id-ID')}</span>` : (isCur ? '<i class="inv-rs-dot"></i>' : '')}
+            </button>`;
+        }).join('');
+
+        this.renderBaitPanel();
+        this.renderRodTip();
+        this.renderShowoffManager();
+    },
+
+    // joran yang menerima umpan: joran yang sedang dilihat (bila dimiliki), atau yang sedang dipakai
+    baitTargetRod() {
+        const F = window.PandoraFishing;
+        if (this.tipRod && (!F || F.ownsRod(this.tipRod))) return this.tipRod;
+        if (F && F.equipped) return F.rodId;
+        return null;
+    },
+
+    renderBaitPanel() {
+        const ui = this.ui;
+        const rodId = this.baitTargetRod();
+        if (!rodId) {
+            ui.baitFor.textContent = '';
+            ui.baitList.innerHTML = `<div class="inv-bait-none">Pilih joran untuk memasang umpan.<br><span>Tanpa umpan khusus, kail memakai cacing.</span></div>`;
+            return;
         }
-        ui.coins.textContent = this.coins().toLocaleString('id-ID');
+        const cur = this.baitFor(rodId);
+        ui.baitFor.textContent = FISHING_ROD_TYPES[rodId].short;
+        const owned = this.baitIds().filter(id => this.ownsBait(id));
+        const notOwned = this.baitIds().length - owned.length;
+        ui.baitList.innerHTML = owned.map((id) => {
+            const t = FISHING_TACKLE_TYPES[id];
+            const tg = this.baitTargets(id).slice(0, 3).map(sp => this.fishShort(sp)).join(' · ');
+            const on = id === cur;
+            return `<button type="button" class="inv-bait-row${on ? ' on' : ''}" data-set-bait="${id}" data-rod="${rodId}" style="--bc:${t.icon}">
+                ${this.baitIcon(t)}
+                <span class="inv-br-txt"><b>${t.short}</b><em>${tg ? 'Ampuh: ' + tg : '-'}</em></span>
+                <i class="inv-br-tag">${on ? 'Terpasang' : 'Pasang'}</i>
+            </button>`;
+        }).join('') + (notOwned > 0
+            ? `<button type="button" class="inv-bait-more" data-jump="shop" data-focus="bait">+ ${notOwned} umpan lain di Toko ›</button>`
+            : '');
+    },
+
+    // Tooltip statistik joran: kecil, melayang di samping slot yang diketuk
+    renderRodTip() {
+        const ui = this.ui;
+        const id = this.tipRod;
+        const rt = id ? FISHING_ROD_TYPES[id] : null;
+        if (!rt) { ui.tip.classList.remove('open'); ui.tip.setAttribute('aria-hidden', 'true'); return; }
+        const F = window.PandoraFishing;
+        const owned = !F || F.ownsRod(id);
+        const using = !!(F && F.equipped && F.rodId === id);
+        const stats = typeof fishingRodStats === 'function' ? fishingRodStats(rt) : [];
+        const rows = stats.map(([lbl, v]) => {
+            const n = Math.max(1, Math.round(v * 10));
+            return `<div class="inv-tip-row"><em>${lbl}</em><span><i style="width:${n * 10}%"></i></span><b>${n}</b></div>`;
+        }).join('');
+        let foot = '';
+        if (!owned) {
+            const price = rt.price || 0;
+            const ok = this.coins() >= price;
+            foot = `<button type="button" class="inv-tip-btn${ok ? ' gold' : ''}" ${ok ? `data-buy-rod="${id}"` : `data-jump="shop" data-focus="${id}"`}>${ok ? 'Beli & Pakai · ' : 'Koin kurang · '}${fishCoinTxt(price)}</button>`;
+        }
+        ui.tip.style.setProperty('--rc', rt.look.icon);
+        ui.tip.innerHTML = `
+            <div class="inv-tip-hd">
+                <b>${rt.name}</b>
+                <span class="inv-tip-tag${using ? ' on' : (owned ? '' : ' locked')}">${using ? 'Dipakai' : (owned ? 'Dimiliki' : 'Terkunci')}</span>
+                <button type="button" class="inv-tip-x" data-close-tip="1" aria-label="Tutup">×</button>
+            </div>
+            <div class="inv-tip-sub">Lempar ${rt.cast[0]}–${rt.cast[1]} m</div>
+            <div class="inv-tip-rows">${rows}</div>
+            ${foot}`;
+        ui.tip.classList.add('open');
+        ui.tip.setAttribute('aria-hidden', 'false');
+        this.positionRodTip();
+    },
+
+    positionRodTip() {
+        const ui = this.ui;
+        const slot = ui.rodGrid.querySelector(`.inv-rod-slot[data-rod="${this.tipRod}"]`);
+        if (!slot) return;
+        const vr = ui.gearView.getBoundingClientRect();
+        const sr = slot.getBoundingClientRect();
+        const tw = ui.tip.offsetWidth || 210, th = ui.tip.offsetHeight || 160;
+        const portrait = vr.width < 520;
+        let left, top;
+        if (portrait) {
+            left = Math.min(Math.max(4, sr.left - vr.left), vr.width - tw - 4);
+            top = sr.top - vr.top - th - 6;
+            if (top < 4) top = sr.bottom - vr.top + 6;
+        } else {
+            left = sr.right - vr.left + 8;
+            top = sr.top - vr.top;
+        }
+        top = Math.min(Math.max(4, top), Math.max(4, vr.height - th - 4));
+        ui.tip.style.left = left.toFixed(0) + 'px';
+        ui.tip.style.top = top.toFixed(0) + 'px';
+    },
+
+    closeRodTip() {
+        if (!this.tipRod) return;
+        this.tipRod = null;
+        if (this.ui && this.tab === 'gear') this.render();
+    },
+
+    renderShowoffManager() {
+        const ui = this.ui;
+        const F = window.PandoraFishing;
+        const shown = F && F.shownItem ? F.shownItem() : null;
+        if (shown && FISH_SPECIES_INFO[shown.sp]) {
+            const info = FISH_SPECIES_INFO[shown.sp];
+            ui.showTag.textContent = 'Aktif · Pinggang';
+            ui.showSlot.className = `inv-show-slot filled r-${info.rarity.toLowerCase()}`;
+            ui.showSlot.innerHTML = `
+                <div class="inv-sh-vis"><img src="${PandoraFishThumbs.get(shown.sp)}" alt=""></div>
+                <div class="inv-sh-info">
+                    <span class="inv-sh-rar">${this.rarLabel(info.rarity)}</span>
+                    <b>${info.name}</b>
+                    <em>${fishBagKg(shown.kg)} · ${shown.cm} cm</em>
+                </div>`;
+        } else {
+            ui.showTag.textContent = 'Kosong';
+            ui.showSlot.className = 'inv-show-slot empty';
+            ui.showSlot.innerHTML = `
+                <div class="inv-reticle" aria-hidden="true"><span></span></div>
+                <div class="inv-sh-empty"><b>Belum Dipamerkan</b><em>Pilih ikan di bawah untuk digantung di pinggang</em></div>`;
+        }
+        const list = this.trophySortedItems();
+        if (!list.length) {
+            ui.showList.innerHTML = `<div class="inv-sh-none">Tas masih kosong.<br>Tangkap ikan untuk dipamerkan di karakter.</div>`;
+            return;
+        }
+        const shownId = this.creel.show;
+        ui.showList.innerHTML = list.map((it) => {
+            const info = FISH_SPECIES_INFO[it.sp];
+            const isOn = it.id === shownId;
+            return `<button type="button" class="inv-show-pick r-${info.rarity.toLowerCase()}${isOn ? ' on' : ''}" data-fish-id="${it.id}">
+                <img src="${PandoraFishThumbs.get(it.sp)}" alt="">
+                <div class="inv-sp-txt"><b>${this.fishShort(it.sp)}</b><span>${fishBagKg(it.kg)} · ${it.cm}cm</span></div>
+                <i class="inv-sp-tag">${isOn ? 'Aktif' : 'Pamer'}</i>
+            </button>`;
+        }).join('');
+    },
+
+    renderGearMobileSub() {
+        if (!this.ui) return;
+        this.ui.gearView.setAttribute('data-msub', this.mobileGearSub);
+        this.ui.mobBtns.forEach(b => b.classList.toggle('on', b.dataset.sub === this.mobileGearSub));
+    },
+
+    pickGearRod(id) {
+        const F = window.PandoraFishing;
+        if (!F) return;
+        if (id === 'hand') {
+            this.tipRod = null;
+            if (F.equipped) { F.unequip(false); this.tick(0.55); }
+            PandoraCharPreview.nudgeYaw(-0.22);
+            this.render();
+            return;
+        }
+        if (!FISHING_ROD_TYPES[id]) return;
+        const same = this.tipRod === id;
+        if (F.ownsRod(id) && !(F.equipped && F.rodId === id)) {
+            F.equip(id);
+            this.tipRod = id;
+            this.tick(0.65);
+        } else {
+            // joran sama / terkunci: ketuk = buka/tutup tooltip statistik
+            this.tipRod = same ? null : id;
+            this.tick(0.45);
+        }
+        if (this.tipRod) PandoraCharPreview.nudgeYaw(0.28);
+        this.render();
+    },
+
+    buyRodInline(id) {
+        const F = window.PandoraFishing;
+        const rt = FISHING_ROD_TYPES[id];
+        if (!F || !rt) return;
+        if (!F.buyRod(id)) { F.sound('thud', 0.8); return; }
+        this.flashCoins(-(rt.price || 0));
+        F.equip(id);
+        if (this.tab === 'gear') this.tipRod = id;
+        this.render();
+    },
+
+    applyBait(rodId, baitId) {
+        const F = window.PandoraFishing;
+        if (!F || !F.setRodBait) return;
+        if (!F.setRodBait(rodId, baitId)) { F.sound('thud', 0.7); return; }
+        this.tick(0.65);
+        this.render();
+    },
+
+    toggleShowFish(fishId) {
+        const F = window.PandoraFishing;
+        if (!F) return;
+        const nextId = (!fishId || this.creel.show === fishId) ? null : fishId;
+        F.setShown(nextId);
+        F.sound('tick', 0.7);
+        this.tipRod = null;
+        PandoraCharPreview.nudgeYaw(nextId ? -1.12 : -0.22);
+        this.render();
+    },
+
+    // ---------- Tas / Koleksi / Toko ----------
+    renderListView(knownCount, totalSpecies) {
+        const ui = this.ui;
+        const F = window.PandoraFishing;
+        const items = this.items();
+
+        if (this.tab === 'bag') {
+            const totalKg = items.reduce((s, it) => s + it.kg, 0);
+            const sellable = items.filter(it => it.id !== this.creel.show);
+            const sellAllVal = F ? sellable.reduce((s, it) => s + F.fishPrice(it), 0) : 0;
+            const sorts = [['new', 'Terbaru'], ['heavy', 'Terberat'], ['rare', 'Terlangka']];
+            ui.toolbar.innerHTML = `
+                <div class="inv-pills">${sorts.map(([k, l]) => `<button type="button" class="inv-pill${this.sort === k ? ' on' : ''}" data-sort="${k}">${l}</button>`).join('')}</div>
+                <div class="inv-tb-right">
+                    <span class="inv-tb-stat">${fishBagKg(totalKg)}</span>
+                    ${sellable.length ? `<button type="button" class="inv-sellall${this.armed === 'sellall' ? ' armed' : ''}" data-sell-all="1">${this.armed === 'sellall' ? `Yakin jual ${sellable.length}?` : `Jual Semua · ${sellAllVal.toLocaleString('id-ID')}`}</button>` : ''}
+                </div>`;
+        } else if (this.tab === 'dex') {
+            const pct = Math.round((knownCount / Math.max(1, totalSpecies)) * 100);
+            const filters = [['all', 'Semua']].concat(FISH_RARITY_ORDER.map(r => [r, this.rarLabel(r)]));
+            ui.toolbar.innerHTML = `
+                <div class="inv-pills inv-pills-scroll">${filters.map(([k, l]) => `<button type="button" class="inv-pill${k !== 'all' ? ' r-' + k.toLowerCase() : ''}${this.dexFilter === k ? ' on' : ''}" data-filter="${k}">${l}</button>`).join('')}</div>
+                <div class="inv-tb-right inv-dex-prog"><span><b>${knownCount}</b>/${totalSpecies}</span><i><b style="width:${pct}%"></b></i></div>`;
+        } else {
+            const rods = this.rodIds(), baits = this.baitIds();
+            const ownR = rods.filter(id => !F || F.ownsRod(id)).length;
+            const ownB = baits.filter(id => this.ownsBait(id)).length;
+            ui.toolbar.innerHTML = `
+                <div class="inv-pills inv-cats">
+                    <button type="button" class="inv-pill inv-cat${this.shopCat === 'rod' ? ' on' : ''}" data-cat="rod">Joran <small>${ownR}/${rods.length}</small></button>
+                    <button type="button" class="inv-pill inv-cat${this.shopCat === 'bait' ? ' on' : ''}" data-cat="bait">Umpan <small>${ownB}/${baits.length}</small></button>
+                </div>
+                <div class="inv-tb-right"><span class="inv-tb-stat">${this.shopCat === 'bait' ? 'Umpan dipasang per joran di tab Gear' : 'Pakai joran langsung setelah membeli'}</span></div>`;
+        }
+
         const list = this.entries();
         this.list = list;
-        let html = '';
-        const F = window.PandoraFishing;
         const shownId = this.creel.show;
+        let html = '';
         list.forEach((e, i) => {
             if (e.kind === 'rod') {
                 const owned = !F || F.ownsRod(e.id);
                 const using = F && F.equipped && F.rodId === e.id;
-                html += `<div class="fb-slot rod${owned ? ' owned' : ' locked'}${using ? ' using' : ''}" data-i="${i}" style="--rc:${e.t.look.icon}">${this.rodThumb(e.id) ? `<img class="fb-rodimg" src="${this.rodThumb(e.id)}" alt="">` : `<svg class="fb-rodico" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">${typeof gearWheelRodIcon === 'function' ? gearWheelRodIcon(e.t) : ''}</svg>`}<span class="fb-w">${owned ? (using ? 'Dipakai' : 'Dimiliki') : fishCoinTxt(e.t.price || 0)}</span></div>`;
+                const thumb = this.rodThumb(e.id);
+                html += `<div class="inv-slot rod${owned ? ' owned' : ' locked'}${using ? ' using' : ''}" data-i="${i}" style="--rc:${e.t.look.icon}">
+                    ${thumb ? `<img class="inv-srod" src="${thumb}" alt="">` : `<svg class="inv-srod-svg" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.4">${typeof gearWheelRodIcon === 'function' ? gearWheelRodIcon(e.t) : ''}</svg>`}
+                    <span class="inv-sn">${e.t.short}</span>
+                    <span class="inv-sw">${owned ? (using ? 'Dipakai' : 'Dimiliki') : (e.t.price || 0).toLocaleString('id-ID') + ' koin'}</span>
+                </div>`;
+                return;
+            }
+            if (e.kind === 'bait') {
+                const owned = this.ownsBait(e.id);
+                const used = this.rodsUsingBait(e.id).length;
+                html += `<div class="inv-slot bait${owned ? ' owned' : ' locked'}" data-i="${i}" style="--rc:${e.t.icon}">
+                    ${this.baitIcon(e.t, 'inv-sbait')}
+                    <span class="inv-sn">${e.t.short}</span>
+                    <span class="inv-sw">${owned ? (used ? `Di ${used} joran` : 'Dimiliki') : (e.t.price || 0).toLocaleString('id-ID') + ' koin'}</span>
+                </div>`;
                 return;
             }
             const info = FISH_SPECIES_INFO[e.sp];
             const r = info.rarity.toLowerCase();
             if (e.kind === 'item') {
-                html += `<div class="fb-slot r-${r}${e.it.id === shownId ? ' shown' : ''}" data-i="${i}"><img src="${PandoraFishThumbs.get(e.sp)}" alt=""><span class="fb-w">${fishBagKg(e.it.kg)}</span></div>`;
+                const isShown = e.it.id === shownId;
+                const best = this.creel.best[e.sp] || 0;
+                const isRec = best > 0 && Math.abs(e.it.kg - best) < 1e-6;
+                html += `<div class="inv-slot r-${r}${isShown ? ' shown' : ''}" data-i="${i}">
+                    ${isShown ? '<span class="inv-badge-show">PAMER</span>' : (isRec ? '<span class="inv-badge-rec">★</span>' : '')}
+                    <img src="${PandoraFishThumbs.get(e.sp)}" alt="">
+                    <span class="inv-sn">${this.fishShort(e.sp)}</span>
+                    <span class="inv-sw">${fishBagKg(e.it.kg)}</span>
+                </div>`;
             } else {
-                html += `<div class="fb-slot r-${r}${e.known ? '' : ' unknown'}" data-i="${i}"><img src="${PandoraFishThumbs.get(e.sp)}" alt=""><span class="fb-w">${e.known ? info.name.replace(/^Ikan /, '') : '???'}</span></div>`;
+                const best = this.creel.best[e.sp] || 0;
+                html += `<div class="inv-slot dex r-${r}${e.known ? '' : ' unknown'}" data-i="${i}">
+                    <img src="${PandoraFishThumbs.get(e.sp)}" alt="">
+                    <span class="inv-sn">${e.known ? this.fishShort(e.sp) : '???'}</span>
+                    <span class="inv-sw">${e.known && best ? fishBagKg(best) : this.rarLabel(info.rarity)}</span>
+                </div>`;
             }
         });
-        // slot kosong sisa kapasitas: memberi kesan tas berisi petak
         if (this.tab === 'bag') {
             const pad = Math.max(0, Math.min(FISH_BAG_CAPACITY, Math.ceil(Math.max(list.length, 12) / 6) * 6) - list.length);
-            for (let i = 0; i < pad; i++) html += '<div class="fb-slot empty"></div>';
+            for (let i = 0; i < pad; i++) html += '<div class="inv-slot empty"></div>';
         }
         ui.grid.innerHTML = html;
-        ui.empty.style.display = this.tab === 'bag' && !list.length ? '' : 'none';
-        this.slotEls = Array.from(ui.grid.querySelectorAll('.fb-slot[data-i]'));
-        const touch = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
-        ui.foot.innerHTML = touch
-            ? '<span>Ketuk ikan untuk melihat</span><span>Ketuk luar untuk menutup</span>'
-            : `<span><kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd> Pilih</span><span><kbd>Tab</kbd> ${{ bag: 'Koleksi', dex: 'Toko', shop: 'Tas' }[this.tab]}</span>` +
-              (this.tab === 'bag' ? '<span><kbd>R</kbd> Urutkan</span><span><kbd>P</kbd> Pamerkan</span><span><kbd>J</kbd> Jual</span><span><kbd>X</kbd> Lepas</span>' : '') +
-              (this.tab === 'shop' ? '<span><kbd>Enter</kbd> Beli / Pakai</span>' : '') + '<span><kbd>I</kbd> Tutup</span>';
+        if (this.tab === 'bag' && !list.length) { ui.empty.style.display = ''; ui.empty.innerHTML = 'Tas masih kosong.<br>Lempar kail dan tangkap ikan pertamamu.'; }
+        else if (this.tab === 'dex' && !list.length) { ui.empty.style.display = ''; ui.empty.innerHTML = 'Tidak ada ikan di tingkat ini.'; }
+        else ui.empty.style.display = 'none';
+        this.slotEls = Array.from(ui.grid.querySelectorAll('.inv-slot[data-i]'));
         this.sel = Math.min(this.sel, Math.max(0, list.length - 1));
         this.renderSelection();
+    },
+
+    select(i) {
+        if (i === this.sel) return;
+        this.sel = i;
+        this.armed = '';
+        this.renderSelection();
+        this.tick(0.4);
     },
 
     renderSelection() {
         const ui = this.ui;
         this.slotEls.forEach((s, i) => s.classList.toggle('sel', i === this.sel));
-        const e = this.list[this.sel];
+        const e = this.list && this.list[this.sel];
         ui.detail.classList.toggle('none', !e);
-        if (!e) { ui.acts.innerHTML = ''; return; }
-        if (e.kind === 'rod') { this.renderRod(e); return; }
+        if (!e) { ui.dActs.innerHTML = ''; return; }
+        if (e.kind === 'rod') { this.renderRodDetail(e); return; }
+        if (e.kind === 'bait') { this.renderBaitDetail(e); return; }
+
         ui.detail.style.removeProperty('--rc');
         const info = FISH_SPECIES_INFO[e.sp];
         const best = this.creel.best[e.sp] || 0;
-        ui.pic.src = PandoraFishThumbs.get(e.sp);
-        ui.detail.className = 'fb-detail r-' + info.rarity.toLowerCase() + (e.kind === 'dex' && !e.known ? ' unknown' : '');
-        ui.rar.textContent = info.rarity;
+        ui.dImg.src = PandoraFishThumbs.get(e.sp);
+        ui.detail.className = 'inv-detail r-' + info.rarity.toLowerCase() + (e.kind === 'dex' && !e.known ? ' unknown' : '');
+        ui.dRar.textContent = this.rarLabel(info.rarity);
+        ui.dDesc.textContent = '';
         let rows = [];
         if (e.kind === 'item') {
-            ui.name.textContent = info.name;
-            const rec = Math.abs(e.it.kg - best) < 1e-6;
+            ui.dName.textContent = info.name;
+            const rec = best > 0 && Math.abs(e.it.kg - best) < 1e-6;
             const F = window.PandoraFishing;
             const price = F ? F.fishPrice(e.it) : 0;
             const shown = this.creel.show === e.it.id;
-            rows = [['Panjang', e.it.cm + ' cm'], ['Berat', fishBagKg(e.it.kg) + (rec ? ' <s>Rekor</s>' : '')], ['Harga jual', fishCoinTxt(price)], ['Ditangkap', fishBagAgo(e.it.t)]];
-            this.setActs([
-                { act: 'show', key: 'P', label: shown ? 'Sembunyikan' : 'Pamerkan', cls: shown ? 'on' : '' },
-                { act: 'sell', key: 'J', label: this.armed === 'sell' ? 'Yakin jual?' : 'Jual · ' + fishCoinTxt(price), cls: 'gold' + (this.armed === 'sell' ? ' armed' : '') },
-                { act: 'release', key: 'X', label: this.armed === 'release' ? 'Yakin lepas?' : 'Lepas ke air', cls: this.armed === 'release' ? 'armed' : '' }
-            ]);
+            rows = [['Panjang', e.it.cm + ' cm'], ['Berat', fishBagKg(e.it.kg) + (rec ? ' <s>Rekor</s>' : '')], ['Harga Jual', fishCoinTxt(price)], ['Ditangkap', fishBagAgo(e.it.t)]];
+            const acts = [
+                { act: 'sell', key: 'J', label: this.armed === 'sell' ? 'Yakin jual?' : 'Jual · ' + fishCoinTxt(price), cls: 'gold span2' + (this.armed === 'sell' ? ' armed' : '') },
+                { act: 'release', key: 'X', label: this.armed === 'release' ? 'Yakin buang?' : 'Buang Ikan', cls: 'span2' + (this.armed === 'release' ? ' armed' : '') }
+            ];
+            if (shown) acts.push({ act: 'preview-fish', label: 'Lihat di Karakter', cls: 'span2 subtle' });
+            this.setActs(acts);
         } else {
-            ui.name.textContent = e.known ? info.name : '???';
+            ui.dName.textContent = e.known ? info.name : '???';
             const n = (this.creel.seen || {})[e.sp] || 0;
             rows = e.known
-                ? [['Rekor', best ? fishBagKg(best) : '-'], ['Ditangkap', n + ' kali'], ['Ukuran', Math.round(info.size[0] * 100) + '–' + Math.round(info.size[1] * 100) + ' cm']]
-                : [['Status', 'Belum ditemukan'], ['Petunjuk', fishBagHint(info.rarity)]];
+                ? [['Rekor', best ? fishBagKg(best) : '-'], ['Ditangkap', n + ' kali'], ['Ukuran', Math.round(info.size[0] * 100) + '–' + Math.round(info.size[1] * 100) + ' cm'], ['Umpan Terbaik', this.bestBaitFor(e.sp)]]
+                : [['Status', 'Belum ditemukan'], ['Umpan Terbaik', this.bestBaitFor(e.sp)], ['Petunjuk', fishBagHint(info.rarity)]];
             this.setActs([]);
         }
-        ui.rows.innerHTML = rows.map(([k, v]) => `<div><em>${k}</em><b>${v}</b></div>`).join('');
+        ui.dRows.innerHTML = rows.map(([k, v]) => `<div><em>${k}</em><b>${v}</b></div>`).join('');
+        const sl = this.slotEls[this.sel];
+        if (sl && sl.scrollIntoView) sl.scrollIntoView({ block: 'nearest' });
+    },
+
+    statBar(v) {
+        const n = Math.max(1, Math.round(v * 10));
+        let h = '';
+        for (let j = 0; j < 10; j++) h += `<i${j < n ? ' class="on"' : ''}></i>`;
+        return `<span class="inv-bar">${h}</span>`;
+    },
+
+    renderRodDetail(e) {
+        const ui = this.ui, t = e.t, F = window.PandoraFishing;
+        const owned = !F || F.ownsRod(e.id);
+        const using = F && F.equipped && F.rodId === e.id;
+        const thumb = this.rodThumb(e.id);
+        ui.detail.className = 'inv-detail rod' + (thumb ? ' rod-3d' : '') + (owned ? '' : ' rod-locked');
+        if (thumb) ui.dImg.src = thumb;
+        ui.detail.style.setProperty('--rc', t.look.icon);
+        ui.dRod.innerHTML = typeof gearWheelRodIcon === 'function' ? gearWheelRodIcon(t) : '';
+        ui.dRar.textContent = using ? 'Dipakai' : (owned ? 'Dimiliki' : 'Joran');
+        ui.dName.textContent = t.name;
+        ui.dDesc.textContent = t.desc || '';
+        const st = typeof fishingRodStats === 'function' ? fishingRodStats(t) : [];
+        const rows = st.map(([k, v]) => [k, this.statBar(v)]);
+        if (owned) rows.push(['Umpan Terpasang', FISHING_TACKLE_TYPES[this.baitFor(e.id)].short]);
+        else rows.push(['Harga', fishCoinTxt(t.price || 0)]);
+        ui.dRows.innerHTML = rows.map(([k, v]) => `<div><em>${k}</em><b>${v}</b></div>`).join('');
+        if (owned) {
+            this.setActs([
+                { act: 'use', key: 'Enter', label: using ? 'Sedang Dipakai' : 'Pakai Joran', cls: 'span2' + (using ? ' on' : ' gold'), off: using },
+                { act: 'preview-rod', label: 'Lihat di Karakter', cls: 'span2 subtle' }
+            ]);
+        } else {
+            const ok = this.coins() >= (t.price || 0);
+            this.setActs([{ act: 'buy', key: 'Enter', label: (ok ? 'Beli · ' : 'Koin kurang · ') + fishCoinTxt(t.price || 0), cls: 'gold span2', off: !ok }]);
+        }
+        const sl = this.slotEls[this.sel];
+        if (sl && sl.scrollIntoView) sl.scrollIntoView({ block: 'nearest' });
+    },
+
+    renderBaitDetail(e) {
+        const ui = this.ui, t = e.t, F = window.PandoraFishing;
+        const owned = this.ownsBait(e.id);
+        const thumb = this.baitThumb(e.id);
+        ui.detail.className = 'inv-detail bait' + (thumb ? ' bait-3d' : '') + (owned ? '' : ' rod-locked');
+        ui.detail.style.setProperty('--rc', t.icon);
+        if (thumb) {
+            ui.dImg.src = thumb;
+            ui.dRod.innerHTML = '';
+        } else {
+            ui.dImg.removeAttribute('src');
+            ui.dRod.innerHTML = this.baitIcon(t, 'x').replace(/^<svg[^>]*>|<\/svg>$/g, '');
+        }
+        ui.dRar.textContent = owned ? 'Dimiliki' : 'Umpan';
+        ui.dName.textContent = t.short;
+        ui.dDesc.textContent = t.desc || '';
+        const targets = this.baitTargets(e.id);
+        const using = this.rodsUsingBait(e.id).map(r => FISHING_ROD_TYPES[r].short);
+        const rows = [
+            ['Sambaran', this.statBar(t.stats.sambaran || 0.5)],
+            ['Ukuran Ikan', this.statBar(t.stats.ukuran || 0.5)]
+        ];
+        if (owned) rows.push(['Terpasang di', using.length ? using.join(', ') : '-']);
+        else rows.push(['Harga', t.price ? fishCoinTxt(t.price) : 'Gratis']);
+        ui.dRows.innerHTML = rows.map(([k, v]) => `<div><em>${k}</em><b>${v}</b></div>`).join('') +
+            `<div class="inv-targets"><em>Ampuh untuk</em><span>${targets.map(sp => `<i class="r-${FISH_SPECIES_INFO[sp].rarity.toLowerCase()}">${this.fishShort(sp)}</i>`).join('')}</span></div>`;
+        const acts = [];
+        if (!owned) {
+            const ok = this.coins() >= (t.price || 0);
+            acts.push({ act: 'buy', key: 'Enter', label: (ok ? 'Beli · ' : 'Koin kurang · ') + fishCoinTxt(t.price || 0), cls: 'gold span2', off: !ok });
+        } else if (F && F.equipped) {
+            const on = this.baitFor(F.rodId) === e.id;
+            acts.push({ act: 'apply-bait', key: 'Enter', label: on ? 'Terpasang di ' + FISHING_ROD_TYPES[F.rodId].short : 'Pasang ke ' + FISHING_ROD_TYPES[F.rodId].short, cls: 'span2' + (on ? ' on' : ' gold'), off: on });
+        } else {
+            acts.push({ act: 'goto-gear', label: 'Pasang di tab Gear', cls: 'span2 subtle' });
+        }
+        this.setActs(acts);
         const sl = this.slotEls[this.sel];
         if (sl && sl.scrollIntoView) sl.scrollIntoView({ block: 'nearest' });
     },
 
     setActs(list) {
-        this.ui.acts.innerHTML = list.map(a => `<button type="button" class="fb-act ${a.cls || ''}" data-act="${a.act}"${a.off ? ' disabled' : ''}>${a.key ? `<kbd>${a.key}</kbd> ` : ''}${a.label}</button>`).join('');
+        this.ui.dActs.innerHTML = list.map(a =>
+            `<button type="button" class="inv-act ${a.cls || ''}" data-act="${a.act}"${a.off ? ' disabled' : ''}>${a.key ? `<kbd>${a.key}</kbd>` : ''}<span>${a.label}</span></button>`
+        ).join('');
     },
 
-    // detail joran di tab Toko
-    renderRod(e) {
-        const ui = this.ui, t = e.t, F = window.PandoraFishing;
-        const owned = !F || F.ownsRod(e.id);
-        const using = F && F.equipped && F.rodId === e.id;
-        const thumb = this.rodThumb(e.id);
-        ui.detail.className = 'fb-detail rod' + (thumb ? ' rod-3d' : '') + (owned ? '' : ' rod-locked');
-        if (thumb) ui.pic.src = thumb;
-        ui.detail.style.setProperty('--rc', t.look.icon);
-        ui.rodPic.innerHTML = typeof gearWheelRodIcon === 'function' ? gearWheelRodIcon(t) : '';
-        ui.rar.textContent = owned ? 'Dimiliki' : 'Toko';
-        ui.name.textContent = t.name;
-        const bait = typeof FISHING_TACKLE_TYPES !== 'undefined' ? FISHING_TACKLE_TYPES[t.tackle] : null;
-        const bar = (v) => { const n = Math.max(1, Math.round(v * 10)); let h = ''; for (let j = 0; j < 10; j++) h += `<i${j < n ? ' class="on"' : ''}></i>`; return `<span class="fb-bar">${h}</span>`; };
-        const st = typeof fishingRodStats === 'function' ? fishingRodStats(t) : [];
-        const rows = [['Umpan', bait ? bait.short : '-']].concat(st.slice(0, 3).map(([k, v]) => [k, bar(v)]));
-        if (!owned) rows.push(['Harga', fishCoinTxt(t.price || 0)]);
-        ui.rows.innerHTML = rows.map(([k, v]) => `<div><em>${k}</em><b>${v}</b></div>`).join('');
-        if (owned) this.setActs([{ act: 'use', key: 'Enter', label: using ? 'Sedang dipakai' : 'Pakai joran', off: using }]);
-        else {
-            const enough = this.coins() >= (t.price || 0);
-            this.setActs([{ act: 'buy', key: 'Enter', label: enough ? 'Beli · ' + fishCoinTxt(t.price || 0) : 'Koin kurang · ' + fishCoinTxt(t.price || 0), cls: 'gold', off: !enough }]);
+    renderFooter() {
+        const ui = this.ui;
+        const touch = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+        if (touch) {
+            ui.foot.innerHTML = this.tab === 'gear' ? '<span>Geser karakter 360°</span><span>Ketuk joran untuk info</span>' : '<span>Ketuk item untuk detail</span>';
+            return;
         }
-        const sl = this.slotEls[this.sel];
-        if (sl && sl.scrollIntoView) sl.scrollIntoView({ block: 'nearest' });
+        const nextLbl = { gear: 'Tas', bag: 'Koleksi', dex: 'Toko', shop: 'Gear' }[this.tab];
+        let h = `<span><kbd>Tab</kbd> ${nextLbl}</span>`;
+        if (this.tab === 'gear') h += '<span>Geser karakter untuk putar 360°</span><span><kbd>E</kbd> Tutup</span>';
+        else if (this.tab === 'bag') h += '<span><kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd> Pilih</span><span><kbd>J</kbd> Jual</span><span><kbd>X</kbd> Buang</span><span><kbd>I</kbd> Tutup</span>';
+        else if (this.tab === 'shop') h += '<span><kbd>Q</kbd> Joran / Umpan</span><span><kbd>Enter</kbd> Beli / Pakai</span><span><kbd>Esc</kbd> Tutup</span>';
+        else h += '<span><kbd>←</kbd><kbd>→</kbd> Pilih</span><span><kbd>Esc</kbd> Tutup</span>';
+        ui.foot.innerHTML = h;
     },
 
-    // tombol aksi. Lepas / jual ikan Epik ke atas perlu ditekan dua kali supaya tidak salah buang
+    // ---------- Aksi ----------
     action(act) {
         const e = this.list && this.list[this.sel];
         const F = window.PandoraFishing;
         if (!e) return;
+        if (act === 'preview-fish') { this.setTab('gear', 'fish'); return; }
+        if (act === 'goto-gear') { this.setTab('gear'); return; }
+        if (act === 'preview-rod') {
+            if (e.kind === 'rod' && F && F.ownsRod(e.id) && (!F.equipped || F.rodId !== e.id)) F.equip(e.id);
+            this.setTab('gear');
+            PandoraCharPreview.nudgeYaw(0.28);
+            return;
+        }
+        if (e.kind === 'bait') {
+            if (!F) return;
+            if (act === 'buy' || (act === 'enter' && !this.ownsBait(e.id))) {
+                if (!F.buyBait || !F.buyBait(e.id)) { F.sound('thud', 0.8); return; }
+                this.flashCoins(-(e.t.price || 0));
+                this.render();
+            } else if ((act === 'apply-bait' || act === 'enter') && F.equipped) {
+                this.applyBait(F.rodId, e.id);
+            }
+            return;
+        }
         if (e.kind === 'rod') {
             if (!F) return;
             if (act === 'buy' || (act === 'enter' && !F.ownsRod(e.id))) {
@@ -436,8 +1712,9 @@ const PandoraFishBag = {
                 this.render();
             } else if (act === 'use' || act === 'enter') {
                 if (F.equipped && F.rodId === e.id) return;
-                this.close();
                 F.equip(e.id);
+                this.tick(0.65);
+                this.render();
             }
             return;
         }
@@ -446,7 +1723,7 @@ const PandoraFishBag = {
         if (act === 'show') {
             if (F) F.setShown(this.creel.show === e.it.id ? null : e.it.id);
             this.armed = '';
-            if (F) F.sound('tick', 0.7);
+            this.tick(0.7);
             this.render();
             return;
         }
@@ -462,15 +1739,24 @@ const PandoraFishBag = {
             const idx = items.indexOf(e.it);
             if (idx >= 0) items.splice(idx, 1);
             if (this.creel.show === e.it.id) this.creel.show = null;
-            if (F) {
-                F.saveCreel();
-                F.sound('plop', 0.7);
-            }
+            if (window.PandoraFishDrop) PandoraFishDrop.dropLocal(e.it);
+            if (F) { F.saveCreel(); if (!window.PandoraFishDrop) F.sound('plop', 0.7); }
         }
         this.render();
     },
 
-    // angka koin berdenyut, "+45" melayang sebentar
+    sellAll() {
+        const F = window.PandoraFishing;
+        const sellable = this.items().filter(it => it.id !== this.creel.show);
+        if (!sellable.length) return;
+        if (this.armed !== 'sellall') { this.armed = 'sellall'; this.render(); return; }
+        this.armed = '';
+        let total = 0;
+        sellable.forEach((it) => { if (F) total += F.sellItem(it); });
+        if (total) this.flashCoins(total);
+        this.render();
+    },
+
     flashCoins(delta) {
         const ui = this.ui;
         if (!ui) return;
@@ -486,26 +1772,38 @@ const PandoraFishBag = {
         if (typeof isPlayMode === 'undefined' || !isPlayMode) return;
         const k = event.code;
         if (!this.isOpen) {
-            if (k === 'KeyI' && !event.repeat && !(window.PandoraGearWheel && PandoraGearWheel.isOpen)) {
-                const tgt = event.target;
-                if (tgt && (tgt.tagName === 'INPUT' || tgt.tagName === 'TEXTAREA' || tgt.isContentEditable)) return;
+            if (k === 'KeyI' && !event.repeat) {
+                if (typeof pandoraIsTyping === 'function' && pandoraIsTyping(event)) return;
                 event.preventDefault();
-                this.open();
+                this.open('bag');
             }
             return;
         }
-        // tas terbuka: semua tombol ditahan di sini supaya karakter tidak bergerak / memancing
+        if (k === 'KeyE') return;
         event.stopImmediatePropagation();
         event.preventDefault();
         if (event.repeat && /^Key[WASD]$/.test(k)) return;
+        if (k === 'Escape') {
+            if (this.tab === 'gear' && this.tipRod) { this.closeRodTip(); return; }
+            this.close();
+            return;
+        }
+        if (k === 'KeyI') { this.close(); return; }
+        if (k === 'Tab') { this.setTab({ gear: 'bag', bag: 'dex', dex: 'shop', shop: 'gear' }[this.tab]); return; }
+        if (this.tab === 'gear') {
+            if (k === 'ArrowLeft' || k === 'KeyA') { PandoraCharPreview.targetYaw = null; PandoraCharPreview.yawOffset += 0.35; }
+            else if (k === 'ArrowRight' || k === 'KeyD') { PandoraCharPreview.targetYaw = null; PandoraCharPreview.yawOffset -= 0.35; }
+            return;
+        }
+        if (k === 'KeyQ' && this.tab === 'shop') { this.shopCat = this.shopCat === 'rod' ? 'bait' : 'rod'; this.sel = 0; this.render(); return; }
         const n = this.list ? this.list.length : 0;
         const cols = this.columns();
-        if (k === 'Escape' || k === 'KeyI') this.close();
-        else if (k === 'Tab') this.setTab({ bag: 'dex', dex: 'shop', shop: 'bag' }[this.tab]);
-        else if (k === 'KeyR' && this.tab === 'bag') this.cycleSort();
-        else if (k === 'KeyX' || k === 'Delete' || k === 'Backspace') this.action('release');
+        if (k === 'KeyR' && this.tab === 'bag') {
+            const order = ['new', 'heavy', 'rare'];
+            this.sort = order[(order.indexOf(this.sort) + 1) % order.length];
+            this.sel = 0; this.armed = ''; this.render();
+        } else if (k === 'KeyX' || k === 'Delete' || k === 'Backspace') this.action('release');
         else if (k === 'KeyJ') this.action('sell');
-        else if (k === 'KeyP') this.action('show');
         else if (k === 'Enter' || k === 'KeyB') this.action(this.tab === 'shop' ? 'enter' : '');
         else if (!n) return;
         else if (k === 'ArrowRight' || k === 'KeyD') this.select(Math.min(n - 1, this.sel + 1));
@@ -517,8 +1815,7 @@ const PandoraFishBag = {
     columns() {
         const g = this.ui && this.ui.grid;
         if (!g) return 6;
-        const cs = getComputedStyle(g).gridTemplateColumns;
-        return Math.max(1, cs.split(' ').length);
+        return Math.max(1, getComputedStyle(g).gridTemplateColumns.split(' ').length);
     }
 };
 

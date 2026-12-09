@@ -2899,6 +2899,25 @@ window.updateLegArticulation = updateLegArticulation;
     window.PandoraGLBCollision = {
         prebuild: getOrBuildCollider,
 
+        // Tinggi permukaan tertinggi objek 3D ber-collision di (x, z) di bawah maxY (untuk ikan jatuh, item, dsb.)
+        surfaceAt(x, z, maxY = 999, minY = -999) {
+            const list = window.importedObjectsList;
+            if (!Array.isArray(list) || list.length === 0) return -999;
+            let best = -999;
+            const r = 0.03;
+            for (let i = 0; i < list.length; i++) {
+                const item = list[i];
+                if (!item || item.hasCollision === false || !item.root || !item.root.visible) continue;
+                const collider = syncCollider(item);
+                if (!collider || !nearItem(item, x - r, x + r, minY, maxY, z - r, z + r)) continue;
+                const tris = queryWorldTriangles(item, collider, x - r, x + r, minY, maxY, z - r, z + r, _candidateTris);
+                if (!tris.length) continue;
+                const h = surfaceHeightUnder(tris, x, z, minY, maxY);
+                if (h > best) best = h;
+            }
+            return best;
+        },
+
         resolveCharacterCollision(rootPos, charScale = 1.85, maxStepUp = 0.70, velocityY = 0, camPos = null, isMoving = false, dt = 0.016) {
             const list = window.importedObjectsList;
             if (!Array.isArray(list) || list.length === 0 || !rootPos) {

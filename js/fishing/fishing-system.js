@@ -33,6 +33,11 @@ const FISH_SPECIES_INFO = {
 // makin langka makin jarang menyambar umpan
 const FISH_RARITY_BITE = { Umum: 1, Sedang: 0.85, Jarang: 0.6, Langka: 0.45, Epik: 0.3, Legendaris: 0.18 };
 const fishRarityBite = (n) => FISH_RARITY_BITE[(FISH_SPECIES_INFO[n] || {}).rarity] || 0.5;
+// Nama tingkat kelangkaan yang tampil di layar (kunci data tetap: Umum..Legendaris)
+const FISH_RARITY_LABEL = { Umum: 'Biasa', Sedang: 'Unggul', Jarang: 'Istimewa', Langka: 'Elite', Epik: 'Epik', Legendaris: 'Legendaris' };
+const FISH_RARITY_TIER = { Umum: 1, Sedang: 2, Jarang: 3, Langka: 4, Epik: 5, Legendaris: 6 };
+function fishRarityLabel(r) { return FISH_RARITY_LABEL[r] || r || ''; }
+window.fishRarityLabel = fishRarityLabel;
 
 // Pose joran di ruang badan: g = titik genggam kanan relatif titik tengah dada setinggi bahu
 // (x kanan, y atas, z depan, meter untuk tinggi bahu 1.6 m), pitch = sudut joran dari horizontal,
@@ -117,7 +122,7 @@ const PandoraFishing = {
     state: 'none',
     stateT: 0,
     rodId: 'bambu',      // awal game hanya punya joran bambu; joran lain dibeli di Toko (tab tas)
-    tackleId: 'cacing',   // selalu mengikuti umpan bawaan joran (FISHING_ROD_TYPES[rodId].tackle)
+    tackleId: 'cacing',   // umpan yang dipasang pemain di joran ini (creel.rodBait), tanpa pasangan = cacing
     rod: null,
     bobber: null,
     hook: null,
@@ -179,7 +184,7 @@ const PandoraFishing = {
     virtualAt: 0,
     overload: 0,
     snapped: false,
-    creel: { count: 0, best: {}, items: [], seen: {}, coins: 0, rods: ['bambu'], show: null },
+    creel: { count: 0, best: {}, items: [], seen: {}, coins: 0, rods: ['bambu'], baits: ['cacing'], rodBait: {}, show: null },
     hud: null,
     hintKey: '',
 
@@ -199,8 +204,8 @@ const PandoraFishing = {
                 if (this.built) this.rebuildRod();
             }
         }
-        // tiap joran membawa umpannya sendiri
-        const tk = FISHING_ROD_TYPES[this.rodId].tackle;
+        // umpan yang dipasang pemain di joran ini (dibeli di Toko), bawaan cacing
+        const tk = this.baitFor(this.rodId);
         if (tk && tk !== this.tackleId && FISHING_TACKLE_TYPES[tk]) {
             this.tackleId = tk;
             if (this.built) this.rebuildHook();
@@ -239,9 +244,12 @@ const PandoraFishing = {
 
     // ---------- Tombol O (lingkaran) / Q ----------
     onCircleDown() {
-        if (!this.equipped || typeof isPlayMode === 'undefined' || !isPlayMode) return false;
+        if (typeof isPlayMode === 'undefined' || !isPlayMode) return false;
         if (window.PandoraGearWheel && PandoraGearWheel.isOpen) return true;
         if (typeof PlayerHealthState !== 'undefined' && PlayerHealthState.isDead) return false;
+        // Ambil ikan yang tergeletak di daratan (bisa saat tangan kosong maupun memegang joran, selama tidak sedang bertarung)
+        if (!this.busy && window.PandoraFishDrop && PandoraFishDrop.tryPickup()) return true;
+        if (!this.equipped) return false;
         this.circleHeld = true;
         switch (this.state) {
             case 'equip':
@@ -1208,6 +1216,8 @@ const PandoraFishing = {
             this.setState('held');
             if (this.baitStolen) {
                 this.baitStolen = false;
+                const tk = this.baitFor(this.rodId);
+                if (this.tackleId !== tk) { this.tackleId = tk; if (this.built) this.rebuildHook(); }
                 this.toast('Umpan baru terpasang', FISHING_TACKLE_TYPES[this.tackleId].name, 'good');
             }
         }
@@ -1215,9 +1225,11 @@ const PandoraFishing = {
 
     retie() {
         this.snapped = false;
+        const tk = this.baitFor(this.rodId);
+        if (this.tackleId !== tk) { this.tackleId = tk; if (this.built) this.rebuildHook(); }
         this.resetLine(true);
         this.bobber.visible = this.hook.group.visible = this.sinker.visible = true;
-        this.toast('Kail baru terpasang', FISHING_TACKLE_TYPES[this.tackleId].name, 'good');
+        this.toast('Senar & umpan terpasang', FISHING_TACKLE_TYPES[this.tackleId].name, 'good');
     },
 
     // Keluar paksa (ganti joran, kena pukul): ikan yang sedang dimainkan dilepas
@@ -2108,7 +2120,41 @@ const PandoraFishing = {
     // dan senar bergetar halus saat ikan menarik kuat.
     straightenFightLine(dt) {
         const fish = this.fish;
-        if (!fish || this.state !== 'fight' || this.snapped || !this.pts) {
+        if (!fish || this.snapped || !this.pts) {
+            this.lineTautK = 0;
+            return;
+        }
+        // Ikan tergantung di udara (diangkat / sorotan trofi): berat ikan menarik senar lurus tegang
+        // dari ujung joran ke moncong ikan sehingga tidak menekuk / melendut di sekitar mulut ikan
+        if (this.state === 'trophy' || this.state === 'land') {
+            this.lineTautK = 0;
+            const p = this.pts, q = this.prev;
+            const ax = p[0], ay = p[1], az = p[2];
+            const hi = FISH_HOOK * 3;
+            const bx = p[hi], by = p[hi + 1], bz = p[hi + 2];
+            const total = Math.max(0.01, this.mainLen + FISH_LEADER_LEN);
+            const bobU = this.mainLen / total;
+            const k = this.state === 'trophy' ? Math.min(1, dt * 22 + 0.35) : Math.min(1, dt * 10);
+            for (let i = 1; i < FISH_HOOK; i++) {
+                const u = i <= FISH_BOB
+                    ? (i / FISH_BOB) * bobU
+                    : bobU + ((i - FISH_BOB) / (FISH_HOOK - FISH_BOB)) * (1 - bobU);
+                const ix = i * 3;
+                const tx = ax + (bx - ax) * u;
+                const ty = ay + (by - ay) * u;
+                const tz = az + (bz - az) * u;
+                p[ix] += (tx - p[ix]) * k;
+                p[ix + 1] += (ty - p[ix + 1]) * k;
+                p[ix + 2] += (tz - p[ix + 2]) * k;
+                if (q) {
+                    q[ix] += (p[ix] - q[ix]) * k;
+                    q[ix + 1] += (p[ix + 1] - q[ix + 1]) * k;
+                    q[ix + 2] += (p[ix + 2] - q[ix + 2]) * k;
+                }
+            }
+            return;
+        }
+        if (this.state !== 'fight') {
             this.lineTautK = 0;
             return;
         }
@@ -2451,7 +2497,7 @@ const PandoraFishing = {
         this.hintKey = key;
         hud.hintText.textContent = text;
         hud.hint.classList.toggle('visible', !!text);
-        if (hud.oLabel) hud.oLabel.textContent = label;
+        if (hud.oLabel && !document.body.classList.contains('fish-pickup-ready')) hud.oLabel.textContent = label;
     },
 
     updateHud(realDt) {
@@ -2491,7 +2537,7 @@ const PandoraFishing = {
                 // berhasil diangkat (terungkap di kartu tangkapan)
                 if (this.knowsSpecies(fish.species)) {
                     hud.bName.textContent = info.name;
-                    hud.bRar.textContent = info.rarity;
+                    hud.bRar.textContent = fishRarityLabel(info.rarity);
                     hud.boss.className = 'ff-boss visible r-' + String(info.rarity).toLowerCase();
                 } else {
                     hud.bName.textContent = 'Ikan tak dikenal';
@@ -2621,7 +2667,7 @@ const PandoraFishing = {
         hud.cardName.textContent = info.name;
         hud.cardLen.textContent = cm + ' cm';
         hud.cardKg.textContent = kg >= 1 ? kg.toFixed(2) + ' kg' : Math.round(kg * 1000) + ' g';
-        hud.cardRar.textContent = info.rarity;
+        hud.cardRar.textContent = fishRarityLabel(info.rarity);
         hud.card.className = hud.card.className.replace(/\s*rar-\S+/g, '') + ' rar-' + info.rarity.toLowerCase();
         const kick = hud.card.querySelector('.fh-card-kicker');
         if (kick) kick.textContent = info.rarity === 'Legendaris' ? 'Tangkapan legendaris!' : info.rarity === 'Epik' ? 'Tangkapan epik!' : 'Tangkapan';
@@ -2655,10 +2701,11 @@ const PandoraFishing = {
         // joran kembali ke bambu (satu-satunya yang dimiliki di awal)
         if (this.rodId !== 'bambu') {
             this.rodId = 'bambu';
-            this.tackleId = FISHING_ROD_TYPES.bambu.tackle;
+            this.tackleId = this.baitFor('bambu');
             if (this.built) { this.rebuildRod(); this.rebuildHook(); }
         }
         this.saveCreel();
+        if (window.PandoraFishDrop) PandoraFishDrop.clear();
         if (window.PandoraFishBag && PandoraFishBag.isOpen && PandoraFishBag.close) PandoraFishBag.close();
         if (this.hud) this.updateCreelBadge();
     },
@@ -2675,7 +2722,7 @@ const PandoraFishing = {
         } catch (e) { /* penyimpanan tidak tersedia */ }
         if (!this.ownsRod(this.rodId)) {
             this.rodId = 'bambu';
-            this.tackleId = FISHING_ROD_TYPES.bambu.tackle;
+            this.tackleId = this.baitFor('bambu');
             if (this.built) { this.rebuildRod(); this.rebuildHook(); }
         }
     },
@@ -2687,9 +2734,15 @@ const PandoraFishing = {
         const rods = (Array.isArray(d.rods) ? d.rods : []).filter(id => FISHING_ROD_TYPES[id]);
         if (!rods.includes('bambu')) rods.unshift('bambu');
         const show = d.show && items.some(it => it.id === d.show) ? d.show : null;
+        const baits = (Array.isArray(d.baits) ? d.baits : []).filter(id => FISHING_TACKLE_TYPES[id]);
+        if (!baits.includes('cacing')) baits.unshift('cacing');
+        const rodBait = {};
+        if (d.rodBait && typeof d.rodBait === 'object') {
+            Object.keys(d.rodBait).forEach((r) => { if (FISHING_ROD_TYPES[r] && baits.includes(d.rodBait[r])) rodBait[r] = d.rodBait[r]; });
+        }
         return {
             count: typeof d.count === 'number' ? d.count : 0, best: d.best || {}, items, seen: d.seen || {},
-            coins: Math.max(0, Math.floor(+d.coins || 0)), rods, show
+            coins: Math.max(0, Math.floor(+d.coins || 0)), rods, baits, rodBait, show
         };
     },
 
@@ -2721,6 +2774,44 @@ const PandoraFishing = {
         this.saveCreel();
         this.sound('coin', 1);
         return price;
+    },
+
+    // ---------- Umpan: dibeli sekali di Toko, lalu dipasang ke joran mana pun ----------
+    ownsBait(id) {
+        if (id === 'cacing') return true;
+        const b = this.creel && this.creel.baits;
+        return !!(b && b.includes(id));
+    },
+
+    baitFor(rodId) {
+        const m = (this.creel && this.creel.rodBait) || {};
+        const id = m[rodId];
+        return id && FISHING_TACKLE_TYPES[id] && this.ownsBait(id) ? id : 'cacing';
+    },
+
+    buyBait(id) {
+        const t = FISHING_TACKLE_TYPES[id];
+        if (!t || this.ownsBait(id)) return false;
+        const price = t.price || 0;
+        if ((this.creel.coins || 0) < price) return false;
+        this.creel.coins -= price;
+        this.creel.baits = (this.creel.baits || ['cacing']).concat(id);
+        this.saveCreel();
+        this.sound('coin', 1);
+        return true;
+    },
+
+    setRodBait(rodId, baitId) {
+        if (!FISHING_ROD_TYPES[rodId] || !FISHING_TACKLE_TYPES[baitId] || !this.ownsBait(baitId)) return false;
+        this.creel.rodBait = this.creel.rodBait || {};
+        this.creel.rodBait[rodId] = baitId;
+        this.saveCreel();
+        // joran ini sedang dipegang: kail diganti (senar di air digulung dulu)
+        if (this.rodId === rodId && baitId !== this.tackleId) {
+            if (this.equipped) this.setTackle(baitId);
+            else this.tackleId = baitId;
+        }
+        return true;
     },
 
     buyRod(id) {

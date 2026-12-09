@@ -182,7 +182,7 @@
         }
 
         ensureHook(id) {
-            if (!FISHING_TACKLE_TYPES[id]) id = FISHING_ROD_TYPES[this.rodId].tackle;
+            if (!FISHING_TACKLE_TYPES[id]) id = 'cacing';
             if (this.hook && this.tackleId === id) return;
             if (this.hook) scene.remove(this.hook.group);
             this.hook = PandoraFishingGear.buildHook(id);
@@ -953,6 +953,7 @@
             if (!this.active || !msg || msg.id === PandoraNet.myId) return;
             if (msg.ev === 'fish') PandoraFishNet.onFish(msg);
             else if (msg.ev === 'fc' || msg.ev === 'ft' || msg.ev === 'fr' || msg.ev === 'fl') PandoraFishNet.onHostEvent(msg.ev, msg.id, msg);
+            else if ((msg.ev === 'fdrop' || msg.ev === 'fpick' || msg.ev === 'fpickok' || msg.ev === 'fdreq' || msg.ev === 'fdrops') && window.PandoraFishDrop && PandoraFishDrop.onNetEvent) PandoraFishDrop.onNetEvent(msg);
             else if (msg.ev === 'bdive' && window.PandoraBirds && PandoraBirds.onNetDive) PandoraBirds.onNetDive(msg); // burung menukik ke sungai (dari host)
         },
 

@@ -46,14 +46,13 @@ const FISHING_ROD_TYPES = {
         price: 0,           // joran awal
         name: 'Joran Bambu',
         short: 'Bambu',
-        desc: 'Bambu berpernis, lentur sekali: hentakan ikan teredam. Lemparan pendek, umpan cacing untuk ikan kecil yang rajin menyambar.',
+        desc: 'Bambu berpernis, lentur sekali: hentakan ikan teredam. Lemparan pendek, cocok untuk pemula.',
         length: 2.4,
         cast: [5, 13],
         reelSpeed: 0.55,
         strength: 0.82,
         flex: 0.5,
         biteWindow: 1.35,
-        tackle: 'cacing',
         look: { blank: 'bamboo', nodes: true, radius: [0.0112, 0.0036], thread: 'threadAlt', band: 'threadAlt', handle: 'cord', seat: 'seatBrass',
             reel: { body: 'reelBodyVintage', accent: 'reelAccent', knob: 'cork' }, icon: '#c9a86a' }
     },
@@ -62,14 +61,13 @@ const FISHING_ROD_TYPES = {
         price: 180,
         name: 'Joran Karbon',
         short: 'Karbon',
-        desc: 'Karbon hijau zaitun yang seimbang di semua hal. Umpan pelet disukai mas, koi, dan nila.',
+        desc: 'Karbon hijau zaitun yang seimbang di semua hal: lempar, senar, dan gulungan.',
         length: 2.25,
         cast: [7, 19],
         reelSpeed: 0.75,
         strength: 1,
         flex: 0.3,
         biteWindow: 1.0,
-        tackle: 'pelet',
         look: { blank: 'carbon', radius: [0.0098, 0.003], thread: 'thread', handle: 'cork', seat: 'seatCarbon',
             reel: { body: 'reelBody', accent: 'rubber', knob: 'rubber' }, icon: '#7d9467' }
     },
@@ -78,14 +76,13 @@ const FISHING_ROD_TYPES = {
         price: 900,
         name: 'Joran Fiber Merah',
         short: 'Fiber',
-        desc: 'Fiber tebal merah bata dengan reel besi. Senar paling kuat untuk lele & ikan besar berumpan udang, tapi kaku dan gulungannya berat.',
+        desc: 'Fiber tebal merah bata dengan reel besi. Senar paling kuat untuk ikan besar, tapi kaku dan gulungannya berat.',
         length: 2.1,
         cast: [6, 15],
         reelSpeed: 0.6,
         strength: 1.4,
         flex: 0.12,
         biteWindow: 0.85,
-        tackle: 'udang',
         look: { blank: 'fiberRed', radius: [0.0125, 0.0045], thread: 'threadCream', band: 'threadCream', handle: 'rubber', seat: 'seatSteel',
             reel: { body: 'reelBodyGun', accent: 'reelAccent', knob: 'rubber' }, icon: '#b4503a' }
     },
@@ -101,7 +98,6 @@ const FISHING_ROD_TYPES = {
         strength: 0.72,
         flex: 0.35,
         biteWindow: 1.25,
-        tackle: 'cacing',
         look: { blank: 'blankTeal', radius: [0.0088, 0.0026], thread: 'threadAmber', handle: 'cork', seat: 'seatSteel',
             reel: { body: 'reelBodyLight', accent: 'reelAccent', knob: 'cork' }, icon: '#5f98a6' }
     }
@@ -118,41 +114,56 @@ function fishingRodStats(t) {
     ];
 }
 
+// Umpan: dibeli di Toko lalu dipasang bebas ke joran mana pun (per joran). Tanpa umpan terpasang = cacing.
+//  price: harga di Toko (0 = sudah dimiliki) · look: bentuk umpan di kail · prefers: ketertarikan tiap jenis ikan
 const FISHING_TACKLE_TYPES = {
     cacing: {
-        id: 'cacing',
-        name: 'Kail No.10 · Cacing',
-        short: 'Cacing',
-        desc: 'Kail kecil dengan cacing tanah. Cepat disambar wader, nila, dan trout.',
-        hookScale: 0.85,
-        biteRate: 1.25,
-        sizeBias: 0,
-        prefers: { Wader: 1, Trout: 0.9, Nila: 0.85, Mas: 0.5, Koi: 0.3, Lele: 0.6, Mujair: 0.9, Gurame: 0.4, Patin: 0.5, Baung: 0.8, Gabus: 0.7, Toman: 0.5, Arwana: 0.4, Dewa: 0.6 },
+        id: 'cacing', price: 0, look: 'worm', icon: '#b5655a',
+        name: 'Umpan Cacing', short: 'Cacing',
+        desc: 'Cacing tanah gratis. Cepat disambar ikan kecil yang rajin makan.',
+        hookScale: 0.85, biteRate: 1.25, sizeBias: 0,
+        prefers: { Wader: 1, Trout: 0.9, Nila: 0.85, Mas: 0.5, Koi: 0.3, Lele: 0.6, Mujair: 0.9, Gurame: 0.4, Patin: 0.5, Baung: 0.85, Gabus: 0.6, Toman: 0.4, Arwana: 0.3, Dewa: 0.5 },
         stats: { sambaran: 0.9, ukuran: 0.35 }
     },
     pelet: {
-        id: 'pelet',
-        name: 'Kail No.6 · Pelet',
-        short: 'Pelet',
-        desc: 'Pelet harum untuk ikan mas, koi, dan nila. Ikan pemakan dasar paling suka.',
-        hookScale: 1,
-        biteRate: 1,
-        sizeBias: 0.15,
-        prefers: { Mas: 1, Koi: 1, Nila: 0.9, Lele: 0.5, Wader: 0.3, Trout: 0.2, Mujair: 1, Gurame: 1, Patin: 0.9, Baung: 0.4, Gabus: 0.2, Toman: 0.15, Arwana: 0.3, Dewa: 0.8 },
+        id: 'pelet', price: 150, look: 'pellet', icon: '#c9a46a',
+        name: 'Umpan Pelet', short: 'Pelet',
+        desc: 'Pelet harum. Ikan pemakan dasar seperti mas, koi, dan patin paling suka.',
+        hookScale: 1, biteRate: 1, sizeBias: 0.15,
+        prefers: { Mas: 1, Koi: 1, Nila: 0.8, Lele: 0.5, Wader: 0.3, Trout: 0.2, Mujair: 0.9, Gurame: 0.85, Patin: 0.95, Baung: 0.4, Gabus: 0.2, Toman: 0.15, Arwana: 0.3, Dewa: 0.9 },
         stats: { sambaran: 0.65, ukuran: 0.6 }
     },
+    lumut: {
+        id: 'lumut', price: 220, look: 'moss', mat: 'moss', icon: '#7f9c4a',
+        name: 'Umpan Lumut', short: 'Lumut',
+        desc: 'Gumpalan lumut & dedak. Umpan andalan untuk ikan pemakan tumbuhan.',
+        hookScale: 0.95, biteRate: 1.05, sizeBias: 0.1,
+        prefers: { Gurame: 1, Nila: 1, Mujair: 1, Koi: 0.9, Dewa: 0.85, Mas: 0.6, Wader: 0.4, Patin: 0.4, Trout: 0.1, Lele: 0.15, Baung: 0.15, Gabus: 0.05, Toman: 0.05, Arwana: 0.1 },
+        stats: { sambaran: 0.75, ukuran: 0.5 }
+    },
     udang: {
-        id: 'udang',
-        name: 'Kail No.4 · Udang',
-        short: 'Udang',
-        desc: 'Kail besar berumpan udang. Sambaran jarang, tapi lele dan trout besar tergoda.',
-        hookScale: 1.2,
-        biteRate: 0.75,
-        sizeBias: 0.35,
-        prefers: { Lele: 1, Trout: 0.9, Mas: 0.6, Nila: 0.4, Koi: 0.4, Wader: 0.1, Mujair: 0.4, Gurame: 0.5, Patin: 0.7, Baung: 1, Gabus: 0.9, Toman: 1, Arwana: 0.9, Dewa: 0.7 },
-        stats: { sambaran: 0.4, ukuran: 0.9 }
+        id: 'udang', price: 320, look: 'shrimp', icon: '#d59478',
+        name: 'Umpan Udang', short: 'Udang',
+        desc: 'Udang segar di kail besar. Sambaran jarang, tapi ikan dasar besar tergoda.',
+        hookScale: 1.2, biteRate: 0.75, sizeBias: 0.35,
+        prefers: { Lele: 1, Trout: 0.85, Mas: 0.6, Nila: 0.4, Koi: 0.4, Wader: 0.1, Mujair: 0.4, Gurame: 0.5, Patin: 0.7, Baung: 1, Gabus: 0.9, Toman: 0.85, Arwana: 0.7, Dewa: 0.6 },
+        stats: { sambaran: 0.4, ukuran: 0.85 }
+    },
+    anakan: {
+        id: 'anakan', price: 700, look: 'minnow', mat: 'minnow', icon: '#9fb4c4',
+        name: 'Umpan Ikan Kecil', short: 'Ikan Kecil',
+        desc: 'Ikan kecil hidup. Memancing ikan predator buas & legendaris.',
+        hookScale: 1.35, biteRate: 0.6, sizeBias: 0.5,
+        prefers: { Toman: 1, Gabus: 1, Arwana: 1, Trout: 0.8, Patin: 0.75, Lele: 0.7, Baung: 0.6, Dewa: 0.7, Mas: 0.15, Koi: 0.1, Nila: 0.1, Wader: 0.05, Mujair: 0.1, Gurame: 0.1 },
+        stats: { sambaran: 0.3, ukuran: 1 }
     }
 };
+// jenis ikan yang paling mudah didapat dengan umpan ini (ketertarikan >= 0.85), urut terkuat
+function fishingBaitTargets(id) {
+    const t = FISHING_TACKLE_TYPES[id];
+    if (!t) return [];
+    return Object.keys(t.prefers).filter(n => t.prefers[n] >= 0.85).sort((a, b) => t.prefers[b] - t.prefers[a]);
+}
 
 const PandoraFishingGear = {
     textures: {},
@@ -273,9 +284,17 @@ const PandoraFishingGear = {
             case 'bobberBand': m = std({ color: C.bobberBand, roughness: 0.4, metalness: 0 }); break;
             case 'hook': m = std({ color: C.hook, roughness: 0.3, metalness: 0.85 }); break;
             case 'sinker': m = std({ color: C.sinker, roughness: 0.55, metalness: 0.5 }); break;
-            case 'worm': m = std({ color: C.worm, roughness: 0.38, metalness: 0 }); break;
-            case 'pellet': m = std({ color: C.pellet, roughness: 0.92, metalness: 0 }); break;
-            case 'shrimp': m = std({ color: C.shrimp, roughness: 0.45, metalness: 0 }); break;
+            case 'worm': m = std({ color: 0xa45245, roughness: 0.28, metalness: 0.04 }); break;
+            case 'wormBand': m = std({ color: 0xc97b68, roughness: 0.32, metalness: 0.02 }); break;
+            case 'pellet': m = std({ color: C.pellet, roughness: 0.88, metalness: 0 }); break;
+            case 'pelletDark': m = std({ color: 0x9b7444, roughness: 0.92, metalness: 0 }); break;
+            case 'shrimp': m = std({ color: 0xe39b7e, roughness: 0.3, metalness: 0.06 }); break;
+            case 'shrimpBand': m = std({ color: 0xc86446, roughness: 0.35, metalness: 0.04 }); break;
+            case 'moss': m = std({ color: 0x5c8034, roughness: 0.92, metalness: 0 }); break;
+            case 'mossDark': m = std({ color: 0x3b5820, roughness: 0.96, metalness: 0 }); break;
+            case 'minnow': m = std({ color: 0xc8d4db, roughness: 0.22, metalness: 0.58 }); break;
+            case 'minnowBack': m = std({ color: 0x4b6a7a, roughness: 0.3, metalness: 0.42 }); break;
+            case 'baitEye': m = std({ color: 0x101215, roughness: 0.12, metalness: 0.2 }); break;
             default: m = std({ color: 0xff00ff });
         }
         this.materials[key] = m;
@@ -668,31 +687,94 @@ void main(){ vec3 T = normalize(vT + vec3(1e-5)), L = normalize(uSunDir), V = no
         g.add(point);
 
         let bait;
-        if (tackle.id === 'pelet') {
-            bait = this.mesh(new THREE.SphereGeometry(0.0048, 10, 8), 'pellet');
-            bait.position.set(0.0056, -0.0255, 0);
-            const bait2 = this.mesh(new THREE.SphereGeometry(0.0036, 8, 6), 'pellet');
-            bait2.position.set(0.0012, -0.017, 0.001);
-            g.add(bait2);
-        } else if (tackle.id === 'udang') {
+        const look = tackle.look || 'worm';
+        if (look === 'pellet') {
+            bait = new THREE.Group();
+            const b1 = this.mesh(new THREE.SphereGeometry(0.0054, 14, 12), 'pellet');
+            b1.position.set(0.0058, -0.025, 0);
+            b1.scale.set(1.06, 0.94, 0.98);
+            bait.add(b1);
+            const b2 = this.mesh(new THREE.SphereGeometry(0.0042, 12, 10), 'pelletDark');
+            b2.position.set(0.0014, -0.0175, 0.0012);
+            b2.scale.set(0.95, 1.05, 0.92);
+            bait.add(b2);
+            const b3 = this.mesh(new THREE.SphereGeometry(0.0032, 10, 8), 'pellet');
+            b3.position.set(0.0092, -0.0205, -0.0014);
+            bait.add(b3);
+        } else if (look === 'moss') {
+            bait = new THREE.Group();
+            const puffs = [
+                [0.0055, -0.0245, 0, 0.0052, 'moss'],
+                [0.0022, -0.019, 0.0018, 0.0044, 'mossDark'],
+                [0.0086, -0.021, -0.0015, 0.0041, 'moss'],
+                [0.0045, -0.0295, 0.0014, 0.0038, 'mossDark'],
+                [0.0068, -0.0165, -0.001, 0.0034, 'moss']
+            ];
+            puffs.forEach(([x, y, z, r, mk]) => {
+                const m = this.mesh(new THREE.DodecahedronGeometry(r, 1), mk);
+                m.position.set(x, y, z);
+                m.scale.set(1.15, 0.9, 0.95);
+                bait.add(m);
+            });
+        } else if (look === 'shrimp') {
+            bait = new THREE.Group();
             const curve = new THREE.CatmullRomCurve3([
-                new THREE.Vector3(0.001, -0.008, 0), new THREE.Vector3(0.004, -0.016, 0.002),
-                new THREE.Vector3(0.0105, -0.023, 0.001), new THREE.Vector3(0.012, -0.031, -0.001),
-                new THREE.Vector3(0.007, -0.036, -0.002)
+                new THREE.Vector3(0.001, -0.0085, 0), new THREE.Vector3(0.0045, -0.016, 0.0016),
+                new THREE.Vector3(0.0108, -0.023, 0.0008), new THREE.Vector3(0.012, -0.031, -0.0008),
+                new THREE.Vector3(0.0068, -0.0365, -0.0016)
             ]);
-            bait = this.mesh(new THREE.TubeGeometry(curve, 16, 0.0026, 7, false), 'shrimp');
-            const tail = this.mesh(new THREE.ConeGeometry(0.003, 0.006, 6), 'shrimp');
-            tail.position.set(0.005, -0.039, -0.002);
-            tail.rotation.z = 2.2;
-            g.add(tail);
+            bait.add(this.mesh(new THREE.TubeGeometry(curve, 20, 0.0028, 10, false), 'shrimp'));
+            [0.28, 0.5, 0.72].forEach((u) => {
+                const p = curve.getPoint(u);
+                const t = curve.getTangent(u);
+                const ring = this.mesh(new THREE.TorusGeometry(0.0027, 0.00045, 6, 12), 'shrimpBand');
+                ring.position.copy(p);
+                ring.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), t);
+                bait.add(ring);
+            });
+            const tail = this.mesh(new THREE.ConeGeometry(0.0034, 0.0068, 8), 'shrimpBand');
+            tail.position.set(0.0046, -0.0392, -0.0018);
+            tail.rotation.z = 2.25;
+            tail.scale.set(1.2, 1, 0.45);
+            bait.add(tail);
+            [-0.0013, 0.0013].forEach((ez) => {
+                const eyeM = this.mesh(new THREE.SphereGeometry(0.00085, 8, 6), 'baitEye');
+                eyeM.position.set(0.0025, -0.011, ez);
+                bait.add(eyeM);
+            });
+        } else if (look === 'minnow') {
+            bait = new THREE.Group();
+            const body = this.mesh(new THREE.SphereGeometry(0.0044, 16, 12), 'minnow');
+            body.position.set(0.0068, -0.0245, 0);
+            body.scale.set(0.75, 2.55, 0.56);
+            body.rotation.z = 0.24;
+            bait.add(body);
+            const back = this.mesh(new THREE.SphereGeometry(0.0036, 14, 10), 'minnowBack');
+            back.position.set(0.0054, -0.0238, 0);
+            back.scale.set(0.55, 2.3, 0.45);
+            back.rotation.z = 0.24;
+            bait.add(back);
+            const tail = this.mesh(new THREE.ConeGeometry(0.0042, 0.0075, 6), 'minnowBack');
+            tail.position.set(0.0098, -0.0362, 0);
+            tail.scale.set(1.1, 1, 0.24);
+            tail.rotation.z = 0.26;
+            bait.add(tail);
+            [-0.0018, 0.0018].forEach((ez) => {
+                const eyeM = this.mesh(new THREE.SphereGeometry(0.00095, 8, 6), 'baitEye');
+                eyeM.position.set(0.0052, -0.0162, ez);
+                bait.add(eyeM);
+            });
         } else {
+            bait = new THREE.Group();
             const curve = new THREE.CatmullRomCurve3([
-                new THREE.Vector3(0, -0.005, 0), new THREE.Vector3(0.0015, -0.013, 0.0015),
-                new THREE.Vector3(0.005, -0.0235, 0), new THREE.Vector3(0.0105, -0.018, -0.0012),
-                new THREE.Vector3(0.0135, -0.027, 0.002), new THREE.Vector3(0.009, -0.038, 0.004),
-                new THREE.Vector3(0.0035, -0.042, 0.002)
+                new THREE.Vector3(-0.0005, -0.006, 0), new THREE.Vector3(0.0016, -0.0135, 0.0016),
+                new THREE.Vector3(0.0054, -0.0235, 0), new THREE.Vector3(0.0108, -0.0185, -0.0012),
+                new THREE.Vector3(0.0134, -0.0275, 0.0022), new THREE.Vector3(0.0088, -0.0375, 0.0036),
+                new THREE.Vector3(0.0032, -0.0415, 0.0016)
             ]);
-            bait = this.mesh(new THREE.TubeGeometry(curve, 24, 0.0017, 6, false), 'worm');
+            bait.add(this.mesh(new THREE.TubeGeometry(curve, 28, 0.0019, 10, false), 'worm'));
+            const clit = this.mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([curve.getPoint(0.24), curve.getPoint(0.32), curve.getPoint(0.4)]), 10, 0.0023, 10, false), 'wormBand');
+            bait.add(clit);
         }
         g.add(bait);
         g.scale.setScalar(1.35 * tackle.hookScale);

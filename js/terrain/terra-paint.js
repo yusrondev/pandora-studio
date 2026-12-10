@@ -5276,8 +5276,8 @@ float wetK(){ float sub = smoothstep(uWetW + .05, uWetW - .01, vWetY); // terend
         if ($id('toggle-studio-grid')) $id('toggle-studio-grid').checked = false;
         if (typeof setOuterOceanEnabled === 'function') setOuterOceanEnabled(false);
         if ($id('check-outer-ocean')) $id('check-outer-ocean').checked = false;
-        if (typeof applySkyPreset === 'function') { applySkyPreset('forest'); if ($id('select-sky-preset')) $id('select-sky-preset').value = 'forest'; }
-        if (window.PandoraTone) PandoraTone.set('terra_forest', 1);
+        if (typeof applySkyPreset === 'function') { applySkyPreset('day'); if ($id('select-sky-preset')) $id('select-sky-preset').value = 'day'; }
+        if (window.PandoraTone) PandoraTone.set('off', 1);
         if (window.PandoraClouds) { PandoraClouds.set('terra', 0, true); if (typeof window.refreshCloudControls === 'function') window.refreshCloudControls(); }
     };
     // Hanya di editor (map-storage ada) dan hanya bila belum ada map yang dibuka

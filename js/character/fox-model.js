@@ -4839,31 +4839,13 @@ window.preloadAllGameAssets = function(onComplete) {
     } catch (e) { /* info GPU tidak tersedia */ }
 
     setTask('engine', 'done');
-    updateUI('Memuat mesh & rig karakter utama...', 15);
+    updateUI('Menyiapkan Pandora Studio...', 45);
 
-    // Alamat file persis seperti yang diminta pemuat model (absolut dari lokasi fox-model.js),
-    // supaya prefetch dan pemuat berbagi cache & permintaan yang sama
+    // Di Pandora Studio (mode editor): jangan preload karakter utama maupun musuh saat awal buka.
+    // Aset karakter hanya dimuat on-demand saat user memilih karakternya, membuka map tertentu, atau klik Play Demo.
     const registry = window.PandoraHeroRegistry;
-    const startupFiles = () => {
-        const urls = [];
-        const red = registry && registry.characters ? registry.characters.find(c => c.id === 'red') : null;
-        (red && red.files ? red.files : Object.values(HERO_CHARACTER_CONFIG.files)).forEach(f => urls.push(getHeroBasePath() + f));
-        const general = registry && registry.general ? registry.general : null;
-        if (general && general.slots) Object.values(general.slots).forEach(f => urls.push(getGeneralHeroBasePath() + f));
-        return urls;
-    };
-    const enemyFiles = () => {
-        const meta = registry && registry.characters ? registry.characters.find(c => c.id === 'foxtree') : null;
-        return (meta && meta.files ? meta.files : Object.values(ENEMY_FOXTREE_CONFIG.files)).map(f => getEnemyFoxTreeBasePath() + f);
-    };
     const registryReady = registry && registry.sync ? registry.sync().catch(() => {}) : Promise.resolve();
-    registryReady.then(() => {
-        if (window.PandoraAssetCache && PandoraAssetCache.prefetch) PandoraAssetCache.prefetch(startupFiles());
-    });
 
-    // Editor tidak butuh model karakter untuk menyunting map: layar pemuatan ditutup begitu engine
-    // siap, karakter dimuat di latar. Play Demo & Online punya layar pemuatan sendiri yang menunggu
-    // semua model siap (PandoraGameSession.loadCharacterAssets + prepareStage).
     const closeSplash = () => {
         setTask('scene', 'done');
         clearInterval(clock);
@@ -4874,63 +4856,10 @@ window.preloadAllGameAssets = function(onComplete) {
                 setTimeout(() => { loaderOverlay.style.display = 'none'; }, 600);
             }
             if (typeof onComplete === 'function') onComplete();
-        }, 250);
+        }, 180);
     };
     setTask('scene', 'active');
     registryReady.then(closeSplash);
-
-    // Penanda kecil di pojok selama karakter masih dimuat
-    const pill = document.createElement('div');
-    pill.id = 'pandora-bg-loading';
-    pill.style.cssText = 'position:fixed;left:12px;bottom:12px;z-index:99990;padding:6px 12px;border-radius:999px;'
-        + 'background:rgba(12,13,16,.82);border:1px solid rgba(255,255,255,.1);color:#cfc9bd;'
-        + 'font:12px Inter,-apple-system,"Segoe UI",sans-serif;pointer-events:none;transition:opacity .4s';
-    pill.textContent = 'Memuat karakter di latar…';
-    document.body.appendChild(pill);
-    const pillText = (text) => { pill.textContent = text; };
-    const hidePill = () => { pill.style.opacity = '0'; setTimeout(() => pill.remove(), 500); };
-
-    Promise.all([
-        track('hero', window.HeroAssetManager.load((status, p) => {
-            pillText('Memuat karakter utama… ' + Math.round(p || 0) + '%');
-        })),
-        track('anim', Promise.all([window.GeneralTakingAssetManager.load(), window.GeneralDeadAssetManager.load()]))
-    ]).then(() => {
-        if (!window.PANDORA_RUNTIME && (typeof wolfCharacter === 'undefined' || !wolfCharacter)) {
-            if (typeof createWolfCharacterModel === 'function') {
-                window.wolfCharacter = createWolfCharacterModel('red');
-                if (typeof wolfCharacter !== 'undefined') {
-                    wolfCharacter = window.wolfCharacter;
-                }
-                if (typeof scene !== 'undefined' && scene && window.wolfCharacter && window.wolfCharacter.root) {
-                    scene.add(window.wolfCharacter.root);
-                    window.wolfCharacter.root.visible = false; // Siap seketika untuk demo mode
-                }
-            }
-        }
-        const isCached = Boolean(window.PandoraAssetCache && window.PandoraAssetCache.stats.cacheHits > 0);
-        if (cacheEl) cacheEl.textContent = isCached ? 'Dari cache' : '';
-    }).catch(err => {
-        console.error('[Preloader] Error preloading assets:', err);
-    }).then(() => {
-        pillText('Memuat karakter musuh…');
-        // Latar: musuh FoxTree dulu (paralel), lalu karakter lain satu per satu supaya tidak berebut
-        // jaringan dengan map/objek yang sedang dibuka di editor
-        return (window.PandoraAssetCache && PandoraAssetCache.prefetch ? PandoraAssetCache.prefetch(enemyFiles()) : Promise.resolve())
-            .then(() => window.EnemyFoxTreeAssetManager.load())
-            .catch(() => {})
-            .then(() => setTask('enemy', 'done'));
-    }).then(async () => {
-        hidePill();
-        const characters = registry && Array.isArray(registry.characters) ? registry.characters.slice() : [];
-        for (const c of characters) {
-            if (c.id === 'red') continue;
-            const mgr = registry.getAssetManager(c.id);
-            if (mgr && typeof mgr.load === 'function' && !mgr.isLoaded) {
-                try { await mgr.load(); } catch (_) { /* karakter opsional */ }
-            }
-        }
-    });
 };
 
 // Jalankan otomatis saat halaman selesai dimuat

@@ -377,14 +377,20 @@ function applyMapDataToScene(mapData) {
         if (window.PortalPanel) PortalPanel.render();
     }
 
-    // Karakter yang ditetapkan untuk stage ini
+    // Karakter yang ditetapkan untuk stage ini: muat on-demand hanya saat map tersebut dibuka
     if (mapData.character) {
         const selHero = document.getElementById('select-player-hero-folder');
-        if (selHero && selHero.value !== mapData.character && [...selHero.options].some(o => o.value === mapData.character)) {
+        if (selHero && [...selHero.options].some(o => o.value === mapData.character)) {
+            const changed = selHero.value !== mapData.character;
             selHero.value = mapData.character;
-            if (!window.PandoraStageFlow || !PandoraStageFlow.isTransitioning) {
+            if (changed && (!window.PandoraStageFlow || !PandoraStageFlow.isTransitioning)) {
                 selHero.dispatchEvent(new Event('change', { bubbles: true }));
             }
+        }
+        window.currentFoxSpeciesKey = mapData.character;
+        if (window.PandoraHeroRegistry && PandoraHeroRegistry.getAssetManager) {
+            const mgr = PandoraHeroRegistry.getAssetManager(mapData.character);
+            if (mgr && typeof mgr.load === 'function' && !mgr.isLoaded) mgr.load().catch(() => {});
         }
     }
 

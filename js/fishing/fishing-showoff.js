@@ -921,6 +921,7 @@
     const COOK_MODEL_URL = 'assets/attachments/wood-cook.glb';
     const COOK_TARGET_H = 1.24;     // tinggi rak masak ~1.24 m (proporsional terhadap karakter 1.8 m)
     const COOK_WATER_CLEAR = 3.2;   // jarak minimum dari sungai / air
+    const COOK_CAMP_CLEAR = 3.8;    // jarak minimum antar api unggun (milik sendiri maupun pemain online lain)
     const COOK_MAX_LOCAL = 3;       // batas rak masak aktif agar performa selalu ringan
     const COOK_FX_FAR = 60;         // di luar jarak ini efek api disembunyikan (hemat fill-rate)
     const FLAME_TOP = 0.36;         // perkiraan tinggi puncak lidah api di atas dasar api
@@ -2525,23 +2526,68 @@
             return Math.max(terrainY, objY);
         },
 
-        // Cek cepat apakah posisi pemain saat ini valid untuk memasak (ada rak dekat atau tanah kering di depan)
+        // Cek apakah posisi (x, z) terlalu dekat dengan api unggun aktif (milik sendiri maupun pemain online lain)
+        nearbyCampAt(x, z, minDist) {
+            const lim = minDist || COOK_CAMP_CLEAR;
+            for (let i = 0; i < this.camps.length; i++) {
+                const c = this.camps[i];
+                if (!c || c.dissolving) continue;
+                if (Math.hypot(c.x - x, c.z - z) < lim) return c;
+            }
+            if (this.pending && this.pending.size) {
+                for (const p of this.pending.values()) {
+                    if (!p) continue;
+                    if (Math.hypot((p.x || 0) - x, (p.z || 0) - z) < lim) return p;
+                }
+            }
+            return null;
+        },
+
+        // Cek cepat apakah posisi pemain saat ini valid untuk memasak (tanah kering & cukup jauh dari api unggun lain)
         canSpawnHere() {
             const w = window.wolfCharacter;
-            if (!w || !w.root) return { ok: false, reason: 'Karakter belum siap.' };
+            if (!w || !w.root) return { ok: false, title: 'Tidak Bisa Memasak', short: 'Karakter belum siap', reason: 'Karakter belum siap.' };
             const p = w.root.position;
             if ((typeof foxInWaterState !== 'undefined' && foxInWaterState) || this.isWetAt(p.x, p.z)) {
-                return { ok: false, nearWater: true, reason: 'Tidak bisa memasak di dalam atau di dekat air. Menjauhlah ke tanah kering terlebih dahulu.' };
+                return {
+                    ok: false,
+                    nearWater: true,
+                    title: 'Tidak Bisa Memasak di Dekat Air',
+                    short: 'Tidak bisa memasak di dekat air · Pindah ke tanah kering',
+                    reason: 'Tidak bisa memasak di dalam atau di dekat air. Menjauhlah ke tanah kering terlebih dahulu.'
+                };
             }
-            const near = this.camps.find(c => c.owner === 'local' && !c.dissolving && (!c.fish || !c.fish.taken) && Math.hypot(c.x - p.x, c.z - p.z) < 3.8);
-            if (near) return { ok: true, reuse: near };
             const yaw = w.root.rotation.y || 0;
             const fx = Math.sin(yaw), fz = Math.cos(yaw);
+            let blockedCamp = null;
             for (const d of [1.55, 1.15, 0.85]) {
                 const tx = p.x + fx * d, tz = p.z + fz * d;
-                if (this.isDrySpot(tx, tz)) return { ok: true, x: tx, z: tz };
+                if (!this.isDrySpot(tx, tz)) continue;
+                const nearC = this.nearbyCampAt(tx, tz, COOK_CAMP_CLEAR);
+                if (!nearC) return { ok: true, x: tx, z: tz };
+                if (!blockedCamp) blockedCamp = nearC;
             }
-            return { ok: false, nearWater: true, reason: 'Area ini terlalu dekat dengan air atau sungai. Menjauhlah ke tanah kering terlebih dahulu untuk menyalakan api unggun.' };
+            if (blockedCamp) {
+                const isOwn = blockedCamp.owner === 'local';
+                return {
+                    ok: false,
+                    nearCamp: true,
+                    title: 'Terlalu Dekat Api Unggun Lain',
+                    short: isOwn
+                        ? 'Terlalu dekat dengan tempat masakmu · Menjauhlah sedikit'
+                        : 'Terlalu dekat dengan tempat masak pemain lain · Cari area kosong',
+                    reason: isOwn
+                        ? 'Area ini terlalu dekat dengan tempat masakmu yang sudah ada. Menjauhlah sedikit ke area kosong terlebih dahulu.'
+                        : 'Area ini terlalu dekat dengan tempat masak pemain lain. Menjauhlah sedikit ke area kosong terlebih dahulu.'
+                };
+            }
+            return {
+                ok: false,
+                nearWater: true,
+                title: 'Tidak Bisa Memasak di Dekat Air',
+                short: 'Tidak bisa memasak di dekat air · Pindah ke tanah kering',
+                reason: 'Area ini terlalu dekat dengan air atau sungai. Menjauhlah ke tanah kering terlebih dahulu untuk menyalakan api unggun.'
+            };
         },
 
         // Dipanggil dari tab Tas saat player memilih "Masak" pada ikan
@@ -2551,25 +2597,19 @@
             if (!item || !w || !w.root) return false;
             const chk = this.canSpawnHere();
             if (!chk.ok) {
-                if (F && F.toast) F.toast('Area terlalu dekat air', 'Cari tempat kering yang jauh dari sungai untuk memasak', 'warn');
+                if (F && F.toast) {
+                    F.toast(
+                        chk.title || 'Tidak bisa memasak di sini',
+                        chk.reason || 'Cari tempat kering yang jauh dari sungai dan api unggun lain',
+                        'warn'
+                    );
+                }
                 return false;
             }
             // memasak = tangan kosong: joran disimpan dulu (mode hand), seperti saat makan
             if (F && F.state && F.state !== 'none' && F.unequip) F.unequip(true);
             const yaw = w.root.rotation.y || 0;
             const p = w.root.position;
-
-            // Jika sudah ada rak masak milik pemain dalam radius 3.8 m, langsung gantung ikan di sana
-            if (chk.reuse) {
-                this.attachFish(chk.reuse, item.sp, item.cm, item.kg, 0);
-                if (F && F.sound) F.sound('plop', 0.45);
-                if (F && F.toast) {
-                    const info = FISH_SPECIES_INFO[item.sp];
-                    F.toast('Memasak ikan', (info ? info.name : item.sp) + ' digantung di atas api unggun', 'good');
-                }
-                this.broadcast(chk.reuse);
-                return true;
-            }
 
             const tx = chk.x, tz = chk.z;
             const ty = this.groundAt(tx, tz, p.y);

@@ -1694,7 +1694,8 @@ const PandoraFishBag = {
             const cookChk = (window.PandoraFishCook && PandoraFishCook.canSpawnHere) ? PandoraFishCook.canSpawnHere() : { ok: true };
             if (!cookChk.ok && ui.dAlert) {
                 ui.dAlert.hidden = false;
-                ui.dAlert.innerHTML = `<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2.2 18.2 16.8H1.8Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M10 7.6v4.4M10 14.2v.6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><span>Tidak bisa memasak di dekat air · Pindah ke tanah kering</span>`;
+                const alertMsg = cookChk.short || 'Tidak bisa memasak di dekat air · Pindah ke tanah kering';
+                ui.dAlert.innerHTML = `<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2.2 18.2 16.8H1.8Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M10 7.6v4.4M10 14.2v.6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><span>${alertMsg}</span>`;
             }
             rows = [['Panjang', e.it.cm + ' cm'], ['Berat', fishBagKg(e.it.kg) + (rec ? ' <s>Rekor</s>' : '')], ['Harga Jual', fishCoinTxt(price)], ['Ditangkap', fishBagAgo(e.it.t)]];
             const acts = [
@@ -1885,8 +1886,8 @@ const PandoraFishBag = {
             const chk = window.PandoraFishCook && PandoraFishCook.canSpawnHere ? PandoraFishCook.canSpawnHere() : { ok: false, reason: 'Sistem masak belum siap.' };
             if (!chk.ok) {
                 this.showAlert({
-                    title: 'Tidak Bisa Memasak di Dekat Air',
-                    body: chk.reason || 'Area ini terlalu dekat dengan air atau sungai. Menjauhlah ke tanah kering terlebih dahulu untuk menyalakan api unggun.',
+                    title: chk.title || 'Tidak Bisa Memasak di Sini',
+                    body: chk.reason || 'Area ini tidak cocok untuk memasak. Menjauhlah ke tanah kering yang kosong terlebih dahulu.',
                     okLabel: 'Mengerti'
                 });
                 if (F && F.sound) F.sound('thud', 0.7);
@@ -1901,8 +1902,8 @@ const PandoraFishBag = {
                     if (!window.PandoraFishCook || !PandoraFishCook.spawnFromBag(itemRef)) {
                         const re = window.PandoraFishCook && PandoraFishCook.canSpawnHere ? PandoraFishCook.canSpawnHere() : null;
                         this.showAlert({
-                            title: 'Tidak Bisa Memasak di Dekat Air',
-                            body: (re && re.reason) || 'Area ini terlalu dekat dengan air atau sungai. Menjauhlah ke tanah kering terlebih dahulu.',
+                            title: (re && re.title) || 'Tidak Bisa Memasak di Sini',
+                            body: (re && re.reason) || 'Area ini tidak cocok untuk memasak. Menjauhlah ke tanah kering yang kosong terlebih dahulu.',
                             okLabel: 'Mengerti'
                         });
                         return;

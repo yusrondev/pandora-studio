@@ -204,6 +204,20 @@ window.PandoraPadMoves = PandoraPadMoves;
             return false;
         },
 
+        // Karakter harus benar-benar berhenti (tidak berjalan / berlari) untuk mengambil kerikil
+        isStandingStill(c) {
+            const spd = Math.abs(
+                (typeof window.currentFoxSpeed === 'number') ? window.currentFoxSpeed
+                : (typeof currentSpeed === 'number' ? currentSpeed : ((c && c.currentSpeed) || 0))
+            );
+            if (spd > 0.15) return false;
+            if (typeof keys !== 'undefined' && (keys.w || keys.s || keys.a || keys.d)) return false;
+            const jf = (typeof mobileJoystickForward === 'number') ? mobileJoystickForward : 0;
+            const jt = (typeof mobileJoystickTurn === 'number') ? mobileJoystickTurn : 0;
+            if (Math.hypot(jf, jt) > 0.12) return false;
+            return true;
+        },
+
         // Cek apakah kaki karakter benar-benar menapak langsung di atas kerikil 3D pada permukaan tanah kering
         checkNearPebble(c) {
             const TP = window.TerraPaint;
@@ -447,7 +461,7 @@ window.PandoraPadMoves = PandoraPadMoves;
             if (this.state !== 'idle') return true;
 
             if (!this.hasPebble) {
-                if (!this.checkNearPebble(c)) return false;
+                if (!this.isStandingStill(c) || !this.checkNearPebble(c)) return false;
                 this.hasPebble = true;
                 if (window.PandoraFishing && PandoraFishing.sound) PandoraFishing.sound('tick', 0.8);
             }
@@ -666,7 +680,7 @@ window.PandoraPadMoves = PandoraPadMoves;
                 }
             }
 
-            this.nearPebble = !this.hasPebble && this.canUse(c) && this.checkNearPebble(c);
+            this.nearPebble = !this.hasPebble && this.canUse(c) && this.isStandingStill(c) && this.checkNearPebble(c);
             const showPrompt = this.state === 'aim' || this.hasPebble || this.nearPebble;
             this.updatePrompt(showPrompt);
         },

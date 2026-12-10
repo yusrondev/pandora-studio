@@ -6,10 +6,7 @@
         "river",
         "fisher"
     ],
-    "playableStages": [
-        "river",
-        "fisher"
-    ],
+    "playableStages": [],
     "allowedDomains": "",
     "titleBackground": "",
     "titleBackgroundDim": 45,

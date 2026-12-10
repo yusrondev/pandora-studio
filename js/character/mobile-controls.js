@@ -232,12 +232,14 @@ function initMobileControls() {
             if (now - lastPunchTap < 70) return;
             lastPunchTap = now;
 
-            if (window.PandoraFishingBusy) return; // sedang memancing: tangan memegang joran
             btnPunch.classList.add('active');
             setTimeout(() => { btnPunch.classList.remove('active'); }, 140);
-            // Tanpa tombol tembak terpisah: selama senjata dipegang, tombol kotak menembak
+            // Tanpa tombol tembak terpisah: selama senjata dipegang, tombol kotak menembak;
+            // selain itu (tangan kosong / pegang joran), tombol kotak toggle pakai/simpan joran terpilih di Gear
             if (typeof ItemSystem !== 'undefined' && ItemSystem.equippedItem) {
                 ItemSystem.useEquippedItem();
+            } else if (window.PandoraFishing && typeof PandoraFishing.toggleRod === 'function' && PandoraFishing.toggleRod()) {
+                // Joran dikeluarkan / disimpan kembali ke tangan kosong
             } else if (typeof triggerWolfPunch === 'function') {
                 triggerWolfPunch();
             }

@@ -395,6 +395,18 @@ function applyMapDataToScene(mapData) {
             }
         }
     }
+    // Daftar karakter yang diizinkan untuk dipilih pemain di map ini
+    {
+        const defChar = mapData.character || window.currentFoxSpeciesKey || 'red';
+        const allowed = Array.isArray(mapData.playableCharacters) && mapData.playableCharacters.length
+            ? mapData.playableCharacters.slice()
+            : [defChar];
+        if (defChar && !allowed.includes(defChar)) allowed.unshift(defChar);
+        window.currentStagePlayableCharacters = allowed;
+        if (window.PandoraMapCharacters && typeof window.PandoraMapCharacters.setSelected === 'function') {
+            window.PandoraMapCharacters.setSelected(allowed, defChar);
+        }
+    }
 
     // 7d. Terapkan Titik Awal Spawn Player
     if (mapData.playerSpawn && typeof PlayerSpawnManager !== 'undefined') {

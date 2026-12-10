@@ -54,10 +54,11 @@
             return (manager && manager.load) ? manager.load().catch(() => {}) : Promise.resolve();
         },
 
-        // Tahap 1, sudah berjalan sejak halaman terbuka: hanya karakter pemain
+        // Tahap 1, sudah berjalan sejak halaman terbuka: karakter pemain awal + sumber animasi (fisher & red)
         async essentials(stage, onProgress) {
             await PandoraHeroRegistry.sync();
             const files = this.characterFiles(stage.player).concat(this.generalFiles());
+            if (this.project.fisherDonor) files.push(...this.characterFiles(this.project.fisherDonor));
             if (this.project.animationDonor) files.push(...this.characterFiles(this.project.animationDonor));
             await this.download(files, p => onProgress(p * 0.75));
             await this.loadCharacter(stage.player);
@@ -73,12 +74,18 @@
             }
         },
 
-        // Tahap 3, saat permainan berjalan: file stage lain hanya diunduh ke cache, tidak diurai
+        // Tahap 3, saat permainan berjalan / di layar judul: unduh karakter opsional & stage lain ke cache
         async laterStages(stage) {
             const later = [];
+            if (Array.isArray(stage.characters)) {
+                stage.characters.forEach(id => {
+                    if (id && id !== stage.player) later.push(...this.characterFiles(id));
+                });
+            }
             this.project.stages.forEach(s => {
                 if (s.id === stage.id) return;
-                [s.player].concat(s.others).forEach(id => later.push(...this.characterFiles(id)));
+                const extra = Array.isArray(s.characters) ? s.characters : [];
+                [s.player].concat(extra, s.others).forEach(id => later.push(...this.characterFiles(id)));
             });
             // Menyimpan file besar ke cache berjalan di thread utama, jadi jangan menumpuk saat bermain
             await this.download(later, null, 1, BACKGROUND_DOWNLOAD_PAUSE_MS);
@@ -143,16 +150,26 @@
         };
         startPreload();
 
-        PandoraTitleScreen.show(project, playable, async (stageId) => {
+        PandoraTitleScreen.show(project, playable, async (stageId, chosenCharId) => {
             loadingView = Session.showLoadingView(cover);
             loadingView.reach(loadState.value);
             loadingView.phase(loadState.label, loadState.cap);
+            const chosen = project.stages.find(s => s.id === stageId) || startStage;
+            const targetChar = chosenCharId || (chosen && chosen.player) || null;
+            window.PandoraChosenCharacter = targetChar;
+
             let ok = await stagePrepared;
+            if (ok && targetChar) {
+                const mgr = window.PandoraHeroRegistry && PandoraHeroRegistry.getAssetManager(targetChar);
+                if (mgr && !mgr.isLoaded) {
+                    loadingView.phase(T.character, 50);
+                    await StageLoader.loadCharacter(targetChar);
+                }
+            }
             // map lain dipilih: stage awal sudah disiapkan di balik menu, lalu pindah ke map pilihan
-            const chosen = project.stages.find(s => s.id === stageId);
             if (ok && chosen && chosen.id !== project.startStageId) {
                 loadingView.phase(T.character, 40);
-                await StageLoader.loadCharacter(chosen.player);
+                await StageLoader.loadCharacter(targetChar || chosen.player);
                 await StageLoader.stageAssets(chosen);
                 loadingView.reach(60);
                 loadingView.phase(T.world, 80);
@@ -162,6 +179,11 @@
                     loadingView.phase(T.spawn, 98);
                     await PandoraStageFlow.prepareStage(progress => loadingView.reach(80 + progress * 18));
                 }
+            } else if (ok && targetChar && window.currentFoxSpeciesKey !== targetChar) {
+                // Stage awal sama, tapi pemain memilih karakter berbeda sebelum main -> bangkitkan dengan karakter pilihan
+                loadingView.phase(T.spawn, 92);
+                PandoraStageFlow.respawnInPlace();
+                await PandoraStageFlow.prepareStage(progress => loadingView.reach(80 + progress * 18));
             }
             window.PandoraGamePaused = false;
             window.PandoraRenderHold = false;

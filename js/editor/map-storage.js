@@ -420,6 +420,9 @@ rockTheme: typeof rockParams !== 'undefined' ? rockParams.currentTheme : undefin
         portals: (typeof PortalManager !== 'undefined') ? PortalManager.serialize() : [],
         triggers: (typeof TriggerManager !== 'undefined') ? TriggerManager.serialize() : [],
         character: (document.getElementById('select-player-hero-folder') || {}).value || null,
+        playableCharacters: (window.PandoraMapCharacters && typeof window.PandoraMapCharacters.getSelected === 'function')
+            ? window.PandoraMapCharacters.getSelected()
+            : ((document.getElementById('select-player-hero-folder') || {}).value ? [(document.getElementById('select-player-hero-folder') || {}).value] : []),
         cinematic: (typeof CinematicManager !== 'undefined' && CinematicManager.scenes && CinematicManager.scenes.length > 0) ? {
             activeSceneIndex: CinematicManager.activeSceneIndex,
             scenes: (typeof CinematicManager.saveCurrentSceneState === 'function' && CinematicManager.saveCurrentSceneState(), JSON.parse(JSON.stringify(CinematicManager.scenes)))

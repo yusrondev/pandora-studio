@@ -234,7 +234,12 @@ const ProjectPanel = {
 
             const meta = document.createElement('span');
             meta.className = 'stage-row-meta';
-            meta.textContent = stage.character || '';
+            const pcList = Array.isArray(stage.playableCharacters) && stage.playableCharacters.length
+                ? stage.playableCharacters : (stage.character ? [stage.character] : []);
+            meta.textContent = pcList.length > 1
+                ? `${pcList[0]} (+${pcList.length - 1})`
+                : (pcList[0] || '');
+            if (pcList.length > 1) meta.title = 'Karakter tersedia: ' + pcList.join(', ');
 
             const up = this.moveButton('▲', 'Naikkan urutan', idx, -1);
             const down = this.moveButton('▼', 'Turunkan urutan', idx, 1);
@@ -297,6 +302,7 @@ const ProjectPanel = {
             activeGrass: [],
             cinematic: null,
             character: document.getElementById('select-player-hero-folder').value || 'red',
+            playableCharacters: [document.getElementById('select-player-hero-folder').value || 'red'],
             meta: { treeCount: 0, version: '1.0' }
         };
     },

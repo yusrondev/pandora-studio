@@ -85,11 +85,14 @@
         const sub = document.createElement('div');
         sub.className = 'game-menu-sub';
 
-        const start = (stageId) => {
+        const start = (stageId, charId) => {
+            if (charId) {
+                try { localStorage.setItem('pandora_chosen_char', charId); } catch (_) {}
+            }
             if (typeof enterMobileGameView === 'function') enterMobileGameView();
             screen.remove();
             if (window.PandoraFishing && PandoraFishing.resetProgress) PandoraFishing.resetProgress(); // koleksi & tas ikan kosong tiap mulai game
-            onStart(stageId);
+            onStart(stageId, charId || null);
         };
         const openOnline = () => {
             if (typeof enterMobileGameView === 'function') enterMobileGameView();
@@ -102,22 +105,67 @@
             SettingsPanel.open();
         };
 
+        const charNameOf = (id) => {
+            if (project && project.characterNames && project.characterNames[id]) return project.characterNames[id];
+            const reg = window.PandoraHeroRegistry;
+            const found = reg && Array.isArray(reg.characters) ? reg.characters.find(c => c && c.id === id) : null;
+            return (found && found.name) ? found.name : (id ? id.charAt(0).toUpperCase() + id.slice(1) : '?');
+        };
+        const stageCharsOf = (st) => {
+            if (!st) return [];
+            const raw = Array.isArray(st.characters) && st.characters.length ? st.characters : (st.player ? [st.player] : []);
+            return Array.from(new Set(raw.filter(Boolean))).map(id => ({ id, name: charNameOf(id) }));
+        };
+
         let items = [], index = 0, onBack = null;
         const select = (i) => {
             if (!items.length) return;
             index = (i + items.length) % items.length;
             items.forEach((b, j) => b.classList.toggle('active', j === index));
         };
-        const setMenu = (buttons, label, back) => {
+        const setMenu = (buttons, label, back, initialIdx = 0) => {
             menu.replaceChildren(...buttons);
             sub.textContent = label || '';
             sub.hidden = !label;
             onBack = back || null;
             items = buttons;
             items.forEach((b, i) => b.addEventListener('pointerenter', () => select(i)));
-            select(0);
+            select(initialIdx);
         };
-        const play = () => (stages.length > 1 ? mapMenu() : start(stages[0] && stages[0].id));
+        const charMenu = (st, backFn) => {
+            const chars = stageCharsOf(st);
+            if (chars.length <= 1) {
+                start(st.id, chars[0] ? chars[0].id : st.player);
+                return;
+            }
+            let saved = '';
+            try { saved = localStorage.getItem('pandora_chosen_char') || ''; } catch (_) {}
+            const prefIdx = Math.max(0, chars.findIndex(c => c.id === saved));
+            const btns = chars.map((c) => {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'title-char-btn';
+                const mono = document.createElement('i');
+                mono.className = 'title-char-mono';
+                mono.textContent = (c.name || c.id || '?').trim().charAt(0).toUpperCase();
+                const span = document.createElement('span');
+                span.textContent = c.name || c.id;
+                btn.append(mono, span);
+                btn.addEventListener('click', () => start(st.id, c.id));
+                return btn;
+            });
+            const back = menuButton('Kembali', () => backFn());
+            back.classList.add('game-menu-back');
+            btns.push(back);
+            setMenu(btns, 'Pilih karakter', backFn, prefIdx);
+        };
+        const pickStage = (st, backFn) => {
+            if (!st) { start(null, null); return; }
+            const chars = stageCharsOf(st);
+            if (chars.length > 1) charMenu(st, backFn);
+            else start(st.id, chars[0] ? chars[0].id : st.player);
+        };
+        const play = () => (stages.length > 1 ? mapMenu() : pickStage(stages[0], mainMenu));
         const mainMenu = () => setMenu(wood
             ? [menuButton('Main', play), menuButton('Multiplayer', openOnline)]
             : [menuButton('Mulai', play), menuButton('Main Online', openOnline), menuButton('Pengaturan', openSettings)]);
@@ -125,7 +173,7 @@
         const mapMenu = () => {
             const back = menuButton('Kembali', () => mainMenu());
             back.classList.add('game-menu-back');
-            setMenu(stages.map(st => menuButton(st.name || st.id, () => start(st.id))).concat(back), 'Pilih map', mainMenu);
+            setMenu(stages.map(st => menuButton(st.name || st.id, () => pickStage(st, mapMenu))).concat(back), 'Pilih map', mainMenu);
         };
         mainMenu();
 

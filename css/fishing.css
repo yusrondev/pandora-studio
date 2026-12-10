@@ -2228,9 +2228,10 @@ body.gear-wheel-open #seat-prompt { display: none; }
     border-color: rgba(242, 184, 75, 0.42);
 }
 
-/* Saat memegang joran tombol serang (segitiga dan kotak) tidak dipakai, jadi disembunyikan */
-body.fishing-rod-equipped #btn-mobile-punch,
+/* Saat memegang joran, tombol kotak tetap tampil sebagai toggle simpan/keluarkan pancing (sembunyi saat kail di air / casting / bertarung) */
+body.fishing-busy #btn-mobile-punch,
 body.fishing-rod-equipped:not(.rock-seat-ready) #btn-mobile-kick { display: none !important; }
+body.fishing-rod-equipped:not(.fishing-busy) #btn-mobile-punch { border-color: rgba(88, 181, 172, 0.88) !important; box-shadow: 0 0 12px rgba(88, 181, 172, 0.36); }
 body.fishing-busy #btn-mobile-jump { opacity: 0.35; }
 
 /* Kontrol sentuh aktif: tombol aksi memenuhi sudut kanan bawah, jadi bar tenaga dan tegangan

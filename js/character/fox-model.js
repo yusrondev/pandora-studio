@@ -176,16 +176,34 @@ window.getClipHipsMeanY = getClipHipsMeanY;
 function sanitizeAnimationClipForModel(clip, rootModel) {
     if (!clip || !rootModel) return clip;
     const existingNodeNames = new Set();
+    const canonicalToActual = new Map();
+    const canonBone = (n) => String(n || '').replace(/^mixamorig[\d:_]*/i, 'mixamorig').toLowerCase();
     rootModel.traverse(c => {
-        if (c.name) existingNodeNames.add(c.name);
+        if (c.name) {
+            existingNodeNames.add(c.name);
+            const ck = canonBone(c.name);
+            if (!canonicalToActual.has(ck)) canonicalToActual.set(ck, c.name);
+        }
     });
     const cloned = clip.clone();
     if (typeof THREE !== 'undefined' && THREE.PropertyBinding && typeof THREE.PropertyBinding.parseTrackName === 'function') {
-        cloned.tracks = cloned.tracks.filter(t => {
+        const remapped = [];
+        for (let i = 0; i < cloned.tracks.length; i++) {
+            const t = cloned.tracks[i];
             const parsed = THREE.PropertyBinding.parseTrackName(t.name);
-            if (!parsed.nodeName) return false;
-            return existingNodeNames.has(parsed.nodeName);
-        });
+            if (!parsed.nodeName) continue;
+            if (existingNodeNames.has(parsed.nodeName)) {
+                remapped.push(t);
+            } else {
+                const actual = canonicalToActual.get(canonBone(parsed.nodeName));
+                if (actual && parsed.propertyName) {
+                    const tc = t.clone();
+                    tc.name = actual + '.' + parsed.propertyName + (parsed.propertyIndex ? '[' + parsed.propertyIndex + ']' : '');
+                    remapped.push(tc);
+                }
+            }
+        }
+        cloned.tracks = remapped;
     }
 
     // Samakan satuan klip pinjaman dengan satuan rig model ini
@@ -4263,7 +4281,26 @@ window.createEnemyCharacterModel = createEnemyFoxTreeModel;
                         // Acuan satuan rig: tinggi Hips rata-rata di idle milik folder ini (sebelum ada klip pinjaman)
                         this.hipsUnitRefY = getClipHipsMeanY(this.clips.idle);
 
-                        // 3. Pastikan HeroAssetManager & General AssetManagers siap untuk menyediakan fallback animasi kombat/lokomosi/idle
+                        // 3. Acuan gerakan utama: hero/fisher/* (seluruh animasi yang tidak ada di folder karakter ini
+                        //    otomatis mengacu ke fisher, misalnya swimming, treadingWater, throwObject, idle2/3, dll)
+                        if (this.id !== 'fisher' && window.PandoraHeroRegistry && typeof window.PandoraHeroRegistry.getAssetManager === 'function') {
+                            const fisherMgr = window.PandoraHeroRegistry.getAssetManager('fisher');
+                            if (fisherMgr && fisherMgr !== this) {
+                                if (!fisherMgr.isLoaded) {
+                                    try { await fisherMgr.load(); } catch (fErr) {}
+                                }
+                                const fisherClips = fisherMgr.clips || {};
+                                Object.keys(fisherClips).forEach(fKey => {
+                                    if (!this.clips[fKey] && fisherClips[fKey]) {
+                                        const cloned = fisherClips[fKey].clone();
+                                        cloned.name = fKey;
+                                        this.clips[fKey] = cloned;
+                                    }
+                                });
+                            }
+                        }
+
+                        // 4. Pastikan HeroAssetManager & General AssetManagers siap untuk menyediakan fallback kombat/lokomosi yang belum tersedia
                         if (window.HeroAssetManager && !window.HeroAssetManager.isLoaded) {
                             try {
                                 await window.HeroAssetManager.load();
@@ -4271,7 +4308,7 @@ window.createEnemyCharacterModel = createEnemyFoxTreeModel;
                         }
 
                         const heroClips = (window.HeroAssetManager && window.HeroAssetManager.clips) ? window.HeroAssetManager.clips : {};
-                        const fallbackSlots = ['idle', 'idle2', 'idle3', 'walk', 'backward', 'run', 'jump', 'jumpRun', 'jumpNormal', 'kick1', 'kick2', 'kick3', 'flyingKick', 'punch1', 'punch2', 'punch3', 'flyingPunch', 'block'];
+                        const fallbackSlots = ['idle', 'idle2', 'idle3', 'walk', 'backward', 'run', 'swimming', 'treadingWater', 'throwObject', 'jump', 'jumpRun', 'jumpNormal', 'kick1', 'kick2', 'kick3', 'flyingKick', 'punch1', 'punch2', 'punch3', 'flyingPunch', 'block'];
                         fallbackSlots.forEach(fKey => {
                             if (!this.clips[fKey] && heroClips[fKey]) {
                                 const cloned = heroClips[fKey].clone();

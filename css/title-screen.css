@@ -149,3 +149,38 @@
 .title-gear svg { width: 100%; height: 100%; fill: #f4ecdc; stroke: none; }
 .title-gear:hover { transform: rotate(35deg) scale(1.05); border-color: rgba(88, 181, 172, 0.7); background: rgba(34, 27, 20, 0.94); }
 #game-title-screen.title-in .title-gear { animation: title-fade-in 0.55s 0.28s ease-out both; }
+
+/* Tombol pilih karakter sebelum bermain (senada kayu gelap Hookland + river teal) */
+#game-title-screen .game-menu button.title-char-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 14px;
+    padding: 0 18px;
+}
+#game-title-screen.title-wood .game-menu button.title-char-btn.active,
+#game-title-screen.title-wood .game-menu button.title-char-btn:hover {
+    padding: 0 18px;
+}
+.title-char-mono {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 30px;
+    flex: none;
+    border-radius: 2px;
+    font-style: normal;
+    font: 700 15px/1 var(--ui-cond, 'Barlow Condensed', 'Inter', sans-serif);
+    letter-spacing: 0;
+    color: #f4ecdc;
+    background: linear-gradient(160deg, #35271a, #1d150e);
+    border: 1px solid rgba(216, 170, 114, 0.36);
+    transition: background 0.14s, border-color 0.14s, color 0.14s;
+}
+#game-title-screen .game-menu button.title-char-btn.active .title-char-mono,
+#game-title-screen .game-menu button.title-char-btn:hover .title-char-mono {
+    background: linear-gradient(160deg, #58b5ac, #2c7874);
+    border-color: #7ad2c9;
+    color: #fff;
+}

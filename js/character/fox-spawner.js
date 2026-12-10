@@ -1023,6 +1023,9 @@ function initFoxSpawnerUI() {
         selectPlayerHero.addEventListener('change', () => {
             const heroKey = selectPlayerHero.value || 'red';
             window.currentFoxSpeciesKey = heroKey;
+            if (window.PandoraMapCharacters) {
+                PandoraMapCharacters.ensureIncluded(heroKey);
+            }
             const selPlayCharacter = document.getElementById('select-play-character');
             if (selPlayCharacter) selPlayCharacter.value = heroKey;
             if (typeof switchFoxSpecies === 'function') {
@@ -1169,7 +1172,101 @@ function initFoxSpawnerUI() {
             });
             selPlayCharacter.value = activeHero;
         }
+
+        // 6. Update checklist karakter yang tersedia untuk map aktif
+        if (window.PandoraMapCharacters) {
+            PandoraMapCharacters.render(characters);
+        }
     }
+
+    // Pengelola checklist karakter yang bisa dipilih pemain pada map aktif
+    window.PandoraMapCharacters = {
+        selected: new Set(),
+        _chars: [],
+
+        defaultHero() {
+            const sel = document.getElementById('select-player-hero-folder');
+            return (sel && sel.value) || window.currentFoxSpeciesKey || 'red';
+        },
+
+        ensureIncluded(id) {
+            if (!id) return;
+            this.selected.add(id);
+            this.syncGlobal();
+            this.render(this._chars);
+        },
+
+        setSelected(list, defaultId) {
+            this.selected.clear();
+            const def = defaultId || this.defaultHero();
+            if (def) this.selected.add(def);
+            if (Array.isArray(list)) {
+                list.forEach(id => { if (id && typeof id === 'string') this.selected.add(id); });
+            }
+            this.syncGlobal();
+            this.render(this._chars);
+        },
+
+        getSelected() {
+            const def = this.defaultHero();
+            const out = [];
+            if (def) out.push(def);
+            const validIds = this._chars.length ? new Set(this._chars.map(c => c.id)) : null;
+            this.selected.forEach(id => {
+                if (!id || out.includes(id)) return;
+                if (validIds && !validIds.has(id)) return;
+                out.push(id);
+            });
+            return out;
+        },
+
+        syncGlobal() {
+            window.currentStagePlayableCharacters = this.getSelected();
+            const badge = document.getElementById('val-map-playable-chars');
+            if (badge) badge.textContent = String(window.currentStagePlayableCharacters.length);
+        },
+
+        render(characters) {
+            if (Array.isArray(characters) && characters.length) {
+                this._chars = characters.filter(c => c && c.id && !/^enemy/i.test(c.id) && !/^enemy/i.test(c.folder || ''));
+            }
+            const host = document.getElementById('map-playable-chars-list');
+            const def = this.defaultHero();
+            if (def) this.selected.add(def);
+            this.syncGlobal();
+            if (!host) return;
+            host.innerHTML = '';
+            this._chars.forEach(c => {
+                const isDef = c.id === def;
+                const checked = isDef || this.selected.has(c.id);
+                const lbl = document.createElement('label');
+                lbl.className = 'map-char-item' + (checked ? ' checked' : '') + (isDef ? ' is-default' : '');
+                lbl.title = isDef
+                    ? `${c.name} (Karakter bawaan map — selalu ikut)`
+                    : `Izinkan pemain memilih ${c.name} di map ini`;
+                const cb = document.createElement('input');
+                cb.type = 'checkbox';
+                cb.checked = checked;
+                cb.disabled = isDef;
+                cb.addEventListener('change', () => {
+                    if (cb.checked) this.selected.add(c.id);
+                    else if (!isDef) this.selected.delete(c.id);
+                    lbl.classList.toggle('checked', cb.checked);
+                    this.syncGlobal();
+                });
+                const nm = document.createElement('span');
+                nm.textContent = c.name || c.id;
+                lbl.append(cb, nm);
+                if (isDef) {
+                    const tag = document.createElement('em');
+                    tag.className = 'map-char-tag';
+                    tag.textContent = 'utama';
+                    lbl.appendChild(tag);
+                }
+                host.appendChild(lbl);
+            });
+        }
+    };
 
     window.renderDynamicHeroSpawnerUI = renderDynamicHeroSpawnerUI;
     if (window.PandoraHeroRegistry) {

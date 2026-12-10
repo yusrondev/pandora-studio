@@ -3520,12 +3520,19 @@
                     <div class="bl-sub">
                         <div class="bl-sub-head">Karakter</div>
                         <div class="control-group">
-                            <label>Player</label>
-                            <select id="select-player-hero-folder" title="Karakter utama yang dimainkan (folder hero/*)">
+                            <label>Player Default</label>
+                            <select id="select-player-hero-folder" title="Karakter utama bawaan yang dimainkan pada map ini (folder hero/*)">
                                 <option value="red">Red Fox (hero/red)</option>
                                 <option value="tharon">Tharon (hero/tharon)</option>
                                 <option value="foxtree">FoxTree (hero/enemy-foxtree)</option>
                             </select>
+                        </div>
+                        <div class="control-group" style="margin-top:8px;">
+                            <label style="display:flex;align-items:center;justify-content:space-between;">
+                                <span>Karakter Bisa Dipilih di Map</span>
+                                <span id="val-map-playable-chars" class="val-badge">1</span>
+                            </label>
+                            <div id="map-playable-chars-list" class="map-char-checklist" title="Centang karakter yang boleh dipilih pemain sebelum bermain di map ini"></div>
                         </div>
                     </div>
 

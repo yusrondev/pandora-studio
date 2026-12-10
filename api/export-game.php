@@ -347,7 +347,7 @@ function loadStageData($file) {
 }
 function stagePlanningData($data) {
     $lite = [];
-    foreach (['id', 'name', 'character', 'portals', 'importedObjects', 'foxes', 'triggers'] as $key) {
+    foreach (['id', 'name', 'character', 'playableCharacters', 'portals', 'importedObjects', 'foxes', 'triggers'] as $key) {
         if (array_key_exists($key, $data)) $lite[$key] = $data[$key];
     }
     if (!empty($data['cinematic']['scenes'])) {
@@ -451,9 +451,15 @@ reportProgress(0.08, 'Menyiapkan karakter');
 // --- Karakter yang dipakai ---
 $manifest = buildHeroManifest($root);
 if (!$manifest) fail('Gagal membaca daftar karakter');
+$allManifestChars = (array) ($manifest['characters'] ?? []);
 $usedCharacters = [];
 foreach ($stages as $stage) {
-    $usedCharacters[] = $stage['data']['character'] ?? 'red';
+    $defChar = $stage['data']['character'] ?? 'red';
+    $usedCharacters[] = $defChar;
+    foreach ((array) ($stage['data']['playableCharacters'] ?? []) as $pcId) {
+        $pcId = trim((string) $pcId);
+        if ($pcId !== '') $usedCharacters[] = $pcId;
+    }
     foreach ((array) ($stage['data']['foxes'] ?? []) as $fox) {
         $species = $fox['species'] ?? 'foxtree';
         $usedCharacters[] = $species === 'enemy-foxtree' ? 'foxtree' : $species;
@@ -469,14 +475,35 @@ foreach ($stages as $stage) {
     }
 }
 $usedCharacters = array_values(array_unique($usedCharacters));
-$manifest['characters'] = array_values(array_filter($manifest['characters'], function ($c) use ($usedCharacters) {
+$manifest['characters'] = array_values(array_filter($allManifestChars, function ($c) use ($usedCharacters) {
     return in_array($c['id'], $usedCharacters, true);
 }));
 $bundled = array_column($manifest['characters'], 'id');
 
-// Karakter tanpa animasi lengkap meminjam klip dari hero/red (lihat fallbackSlots di fox-model.js),
-// jadi red ikut sebagai sumber animasi. Attachment-nya tidak ikut kecuali red benar-benar dimainkan.
+// Attachment hanya untuk karakter yang benar-benar dimainkan/tampil, bukan donor animasi semata
 $attachmentOwners = $bundled;
+
+// Acuan gerakan utama: hero/fisher/*. Bila ada karakter tanpa klip lengkap (mis. lucy hanya punya idle.fbx),
+// ikutkan fisher sebagai donor animasi dan masukkan ke manifest agar PandoraHeroRegistry dapat memuat klipnya.
+$fisherEntry = null;
+foreach ($allManifestChars as $mc) {
+    if (($mc['id'] ?? '') === 'fisher') { $fisherEntry = $mc; break; }
+}
+$fisherRefSlots = $fisherEntry ? array_keys((array) ($fisherEntry['slots'] ?? [])) : ['swimming', 'treadingWater', 'throwObject'];
+$needFisherDonor = false;
+foreach ($manifest['characters'] as $character) {
+    if (($character['id'] ?? '') === 'fisher') continue;
+    if (array_diff($fisherRefSlots, array_keys((array) ($character['slots'] ?? [])))) {
+        $needFisherDonor = true;
+        break;
+    }
+}
+if ($needFisherDonor && $fisherEntry && !in_array('fisher', $bundled, true)) {
+    $bundled[] = 'fisher';
+    $manifest['characters'][] = $fisherEntry;
+}
+
+// Karakter tanpa animasi lokomosi/lompat lengkap juga meminjam klip dari hero/red (lihat fallbackSlots di fox-model.js)
 $borrowedSlots = ['walk', 'run', 'jump'];
 foreach ($manifest['characters'] as $character) {
     if (array_diff($borrowedSlots, array_keys((array) ($character['slots'] ?? []))) && !in_array('red', $bundled, true)) {
@@ -588,6 +615,10 @@ if ($titleLogoFile === '') {
 }
 $titleLogo = uiImageDataUrl($root, $titleLogoFile, $warnings, 'Logo judul');
 $studioLogo = uiImageDataUrl($root, $studioLogoFile, $warnings, 'Logo studio');
+$charNames = [];
+foreach ((array) ($manifest['characters'] ?? []) as $mc) {
+    if (!empty($mc['id'])) $charNames[$mc['id']] = $mc['name'] ?? $mc['id'];
+}
 file_put_contents($dest . '/data/project.json', json_encode([
     'name' => $gameName,
     'titleTheme' => in_array($project['titleTheme'] ?? '', ['classic', 'wood'], true) ? $project['titleTheme'] : 'classic',
@@ -597,9 +628,17 @@ file_put_contents($dest . '/data/project.json', json_encode([
     'titleBackgroundPos' => (string) ($project['titleBackgroundPos'] ?? 'center'),
     'startStageId' => $startStageId,
     'playableStages' => $playable,
+    'fisherDonor' => in_array('fisher', $bundled, true) ? 'fisher' : null,
     'animationDonor' => in_array('red', $bundled, true) ? 'red' : null,
+    'characterNames' => $charNames,
     'stages' => array_map(function ($id) use ($stages) {
         $data = $stages[$id]['data'];
+        $defChar = $data['character'] ?? 'red';
+        $stageChars = [$defChar];
+        foreach ((array) ($data['playableCharacters'] ?? []) as $pcId) {
+            $pcId = trim((string) $pcId);
+            if ($pcId !== '' && !in_array($pcId, $stageChars, true)) $stageChars[] = $pcId;
+        }
         $enemies = [];
         foreach ((array) ($data['foxes'] ?? []) as $fox) {
             $species = $fox['species'] ?? 'foxtree';
@@ -616,7 +655,8 @@ file_put_contents($dest . '/data/project.json', json_encode([
         return [
             'id' => $id,
             'name' => $stages[$id]['name'],
-            'player' => $data['character'] ?? 'red',
+            'player' => $defChar,
+            'characters' => $stageChars,
             'others' => array_values(array_unique($enemies))
         ];
     }, $order)

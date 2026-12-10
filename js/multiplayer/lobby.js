@@ -21,14 +21,38 @@
         else console.log('[Multiplayer]', message);
     }
 
-    function playableCharacters() {
+    function playableCharacters(stageId) {
         const reg = window.PandoraHeroRegistry;
         const list = reg && Array.isArray(reg.characters) ? reg.characters : [];
-        return list.filter(c => c && c.id && !/^enemy/i.test(c.id) && !/^enemy/i.test(c.folder || ''));
+        const all = list.filter(c => c && c.id && !/^enemy/i.test(c.id) && !/^enemy/i.test(c.folder || ''));
+        // Filter sesuai checklist karakter yang diizinkan pada map terpilih (jika ada)
+        let allowed = null;
+        const sid = stageId || (Net.room && Net.room.stage) || hostStageId();
+        if (window.PANDORA_RUNTIME && window.PandoraRuntime && PandoraRuntime.project && Array.isArray(PandoraRuntime.project.stages)) {
+            const st = PandoraRuntime.project.stages.find(s => s.id === sid) || PandoraRuntime.project.stages[0];
+            if (st && Array.isArray(st.characters) && st.characters.length) allowed = st.characters;
+            else if (st && st.player) allowed = [st.player];
+        } else if (sid) {
+            const known = (typeof PandoraLobby !== 'undefined' && Array.isArray(PandoraLobby.mapList))
+                ? PandoraLobby.mapList.find(m => m.id === sid) : null;
+            if (known && Array.isArray(known.playableCharacters) && known.playableCharacters.length) {
+                allowed = known.playableCharacters;
+            } else if (typeof currentActiveMapId !== 'undefined' && sid === currentActiveMapId
+                && Array.isArray(window.currentStagePlayableCharacters) && window.currentStagePlayableCharacters.length) {
+                allowed = window.currentStagePlayableCharacters;
+            }
+        }
+        if (Array.isArray(allowed) && allowed.length) {
+            const filtered = all.filter(c => allowed.includes(c.id));
+            if (filtered.length) return filtered;
+        }
+        return all;
     }
 
     function characterMeta(id) {
-        return playableCharacters().find(c => c.id === id) || { id, name: id };
+        const reg = window.PandoraHeroRegistry;
+        const list = reg && Array.isArray(reg.characters) ? reg.characters : [];
+        return list.find(c => c && c.id === id) || { id, name: id };
     }
 
     // Monogram karakter (huruf awal nama) menggantikan emoji badge
@@ -67,11 +91,11 @@
             // pilihan map: stage awal + stage yang dicentang di panel Project (bukan stage yang hanya dicapai lewat portal)
             const stages = rt && Array.isArray(rt.playable) && rt.playable.length ? rt.playable
                 : (rt && rt.project && Array.isArray(rt.project.stages) ? rt.project.stages : []);
-            return stages.map(st => ({ id: st.id, name: st.name || st.id }));
+            return stages.map(st => ({ id: st.id, name: st.name || st.id, playableCharacters: st.characters || (st.player ? [st.player] : null) }));
         }
         if (typeof MapStorageAPI === 'undefined') return [];
         const maps = await MapStorageAPI.fetchMapsList();
-        return (maps || []).filter(m => m && m.id).map(m => ({ id: m.id, name: m.name || m.id }));
+        return (maps || []).filter(m => m && m.id).map(m => ({ id: m.id, name: m.name || m.id, playableCharacters: m.playableCharacters || (m.character ? [m.character] : null) }));
     }
 
     const PandoraLobby = {
@@ -481,7 +505,11 @@
             ch.appendChild(el('span', 'mp-section-note', selected.name || me.char || '-'));
             charCard.appendChild(ch);
             const grid = el('div', 'mp-char-grid');
-            const chars = playableCharacters();
+            const chars = playableCharacters(room.stage);
+            // Bila host mengganti map dan karakter pemain sekarang tidak masuk daftar map tersebut, geser otomatis ke karakter valid pertama
+            if (!room.started && chars.length && me.char && !chars.some(c => c.id === me.char)) {
+                this.pickCharacter(chars[0].id);
+            }
             chars.forEach(c => {
                 const btn = el('button', 'mp-char' + (c.id === me.char ? ' selected' : ''));
                 const mono = el('span', 'mp-mono');

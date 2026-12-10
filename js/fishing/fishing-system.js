@@ -262,6 +262,39 @@ const PandoraFishing = {
         this.setState('unequip');
     },
 
+    // Tombol Kotak (saat tangan kosong / memegang joran): keluarkan joran terpilih di Gear, atau simpan kembali ke tangan kosong
+    toggleRod() {
+        if (typeof isPlayMode === 'undefined' || !isPlayMode) return false;
+        if (window.PandoraGearWheel && PandoraGearWheel.isOpen) return false;
+        if (window.PandoraGamePaused || window.PandoraUltimateCasting) return false;
+        if (typeof CinematicPlayer !== 'undefined' && CinematicPlayer.active) return false;
+        if (typeof ItemSystem !== 'undefined' && ItemSystem.equippedItem) return false;
+        const w = window.wolfCharacter;
+        if (!w || !w.root || w.isDead || w.isTakingHit) return false;
+        if (typeof PlayerHealthState !== 'undefined' && PlayerHealthState.isDead) return false;
+        if (typeof isFoxSwimmingDeep !== 'undefined' && isFoxSwimmingDeep) return false;
+        if (window.isFoxShoulderInWater) return false;
+        if (window.PandoraDodge && PandoraDodge.active) return false;
+        if (window.PandoraBackflip && PandoraBackflip.active) return false;
+        if (window.PandoraRockSeat && PandoraRockSeat.state === 'approach') return false;
+        if (window.PandoraPebbleThrow && (PandoraPebbleThrow.state === 'aim' || PandoraPebbleThrow.state === 'throw')) return false;
+
+        if (this.state !== 'none' && this.state !== 'unequip') {
+            if (this.busy) {
+                this.toast('Kail sedang di air', 'Gulung kail dulu sebelum menyimpan pancing', 'warn');
+                if (this.sound) this.sound('thud', 0.6);
+                return true;
+            }
+            this.unequip(false);
+            if (this.sound) this.sound('tick', 0.6);
+            return true;
+        }
+        const id = (this.rodId && FISHING_ROD_TYPES[this.rodId] && this.ownsRod(this.rodId)) ? this.rodId : 'bambu';
+        this.equip(id);
+        if (this.state !== 'none' && this.sound) this.sound('tick', 0.7);
+        return true;
+    },
+
     setTackle(id) {
         if (!FISHING_TACKLE_TYPES[id]) return;
         this.tackleId = id;
@@ -3324,6 +3357,11 @@ window.PandoraFishingBusy = false;
 window.addEventListener('keydown', (e) => {
     if (e.code === 'ArrowLeft') PandoraFishing.steerArrowL = true;
     else if (e.code === 'ArrowRight') PandoraFishing.steerArrowR = true;
+    else if (e.code === 'KeyR' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        const tag = e.target && e.target.tagName;
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || (e.target && e.target.isContentEditable)) return;
+        if (PandoraFishing.toggleRod()) e.preventDefault();
+    }
 });
 window.addEventListener('keyup', (e) => {
     if (e.code === 'ArrowLeft') PandoraFishing.steerArrowL = false;

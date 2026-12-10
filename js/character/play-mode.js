@@ -29,12 +29,14 @@ window.triggerWolfKick = triggerWolfKick;
 
 let lastPunchTriggerTime = 0;
 function triggerWolfPunch() {
-    if (window.PandoraRockSeat && PandoraRockSeat.active) return; // sedang duduk / menuju batu
     if (window.PandoraUltimateCasting || window.PandoraFishingBusy || isPlayerDodging()) return;
     // Debounce 40ms agar pointerdown + mousedown fisik dihitung tepat 1x klik per input
     const now = (typeof performance !== 'undefined') ? performance.now() : Date.now();
     if (now - lastPunchTriggerTime < 40) return;
     lastPunchTriggerTime = now;
+    // Tombol Kotak (tangan kosong / pegang joran): toggle pakai / simpan joran terpilih dari Gear
+    if (window.PandoraFishing && typeof PandoraFishing.toggleRod === 'function' && PandoraFishing.toggleRod()) return;
+    if (window.PandoraRockSeat && PandoraRockSeat.active) return; // sedang duduk / menuju batu
     // Tangan kosong + hero punya square.fbx: kotak memutar klip itu, bukan pukulan
     if (window.PandoraPadMoves && PandoraPadMoves.request('square')) return;
 
@@ -377,9 +379,10 @@ function startPlayMode() {
 
     // Inisialisasi atau sinkronisasi model rubah sesuai karakter yang dipilih di Player Spawn Inspector / switcher
     const selPlayerHero = document.getElementById('select-player-hero-folder');
-    // Online: karakter pilihan di lobby menimpa karakter bawaan stage
+    // Online: karakter pilihan di lobby menimpa karakter bawaan stage; Solo build: karakter pilihan sebelum main juga diprioritaskan
     const onlineCharacter = window.PandoraMultiplayer ? PandoraMultiplayer.characterOverride() : null;
-    const targetSpecies = onlineCharacter || window._pendingStageCharacter || (selPlayerHero && selPlayerHero.value) || window.currentFoxSpeciesKey || currentFoxSpeciesKey || 'red';
+    const soloCharacter = window.PANDORA_RUNTIME ? (window.PandoraChosenCharacter || null) : null;
+    const targetSpecies = onlineCharacter || soloCharacter || window._pendingStageCharacter || (selPlayerHero && selPlayerHero.value) || window.currentFoxSpeciesKey || currentFoxSpeciesKey || 'red';
     window._pendingStageCharacter = null;
 
     // Di Studio Demo, bangun ulang instance wolfCharacter dari cache HeroAssetManager (instan ~2ms)

@@ -3053,20 +3053,32 @@ function createWolfCharacterModel(speciesKey = 'red') {
                 this.actions.treadingWater.timeScale = 1.0;
             }
 
-            // Pose jutsu / bidik lempar (throw-object.fbx asli) menimpa animasi lain secara penuh
+            // Pose khusus (jutsu, lempar kerikil, jatuh & bangun dari tabrakan) menimpa animasi lain secara penuh.
+            // Mendukung crossfade 2-aksi (castAction -> castActionB) untuk transisi mulus fall -> getting-up.
             if (this.castAction) {
                 const realDt = dt / (window.PandoraTimeScale || 1);
-                this.castWeight = THREE.MathUtils.lerp(this.castWeight || 0, this.castTarget || 0, Math.min(1.0, 14.0 * realDt));
+                const rate = this.castLerpRate || 14.0;
+                this.castWeight = THREE.MathUtils.lerp(this.castWeight || 0, this.castTarget || 0, Math.min(1.0, rate * realDt));
                 const others = 1 - this.castWeight;
                 for (const key of Object.keys(this.actions)) {
                     if (this.actions[key] && this.actions[key].getEffectiveWeight) {
                         this.actions[key].setEffectiveWeight(this.actions[key].getEffectiveWeight() * others);
                     }
                 }
-                this.castAction.setEffectiveWeight(this.castWeight);
+                if (this.castActionB) {
+                    const bMix = THREE.MathUtils.clamp(this.castBlendB || 0, 0, 1);
+                    this.castAction.setEffectiveWeight(this.castWeight * (1 - bMix));
+                    this.castActionB.setEffectiveWeight(this.castWeight * bMix);
+                } else {
+                    this.castAction.setEffectiveWeight(this.castWeight);
+                }
                 if (!this.castTarget && this.castWeight < 0.01) {
                     this.castAction.stop();
+                    if (this.castActionB) this.castActionB.stop();
                     this.castAction = null;
+                    this.castActionB = null;
+                    this.castBlendB = 0;
+                    this.castLerpRate = 0;
                 }
             }
 
@@ -3089,7 +3101,11 @@ function createWolfCharacterModel(speciesKey = 'red') {
             this.swimBlendPhase = 0;
             this.swimMovePhase = 0;
             if (this.castAction) { try { this.castAction.stop(); } catch (_) {} }
+            if (this.castActionB) { try { this.castActionB.stop(); } catch (_) {} }
             this.castAction = null;
+            this.castActionB = null;
+            this.castBlendB = 0;
+            this.castLerpRate = 0;
             this.castWeight = 0;
             this.castTarget = 0;
             this.isBlocking = false;
@@ -4308,7 +4324,7 @@ window.createEnemyCharacterModel = createEnemyFoxTreeModel;
                         }
 
                         const heroClips = (window.HeroAssetManager && window.HeroAssetManager.clips) ? window.HeroAssetManager.clips : {};
-                        const fallbackSlots = ['idle', 'idle2', 'idle3', 'walk', 'backward', 'run', 'swimming', 'treadingWater', 'throwObject', 'jump', 'jumpRun', 'jumpNormal', 'kick1', 'kick2', 'kick3', 'flyingKick', 'punch1', 'punch2', 'punch3', 'flyingPunch', 'block'];
+                        const fallbackSlots = ['idle', 'idle2', 'idle3', 'walk', 'backward', 'run', 'swimming', 'treadingWater', 'throwObject', 'fall', 'gettingUp', 'jump', 'jumpRun', 'jumpNormal', 'kick1', 'kick2', 'kick3', 'flyingKick', 'punch1', 'punch2', 'punch3', 'flyingPunch', 'block'];
                         fallbackSlots.forEach(fKey => {
                             if (!this.clips[fKey] && heroClips[fKey]) {
                                 const cloned = heroClips[fKey].clone();
@@ -4406,7 +4422,11 @@ window.createEnemyCharacterModel = createEnemyFoxTreeModel;
                     this.clips.throwObject = this.clips.throw_object;
                     delete this.clips.throw_object;
                 }
-                ['throwObject', 'jump', 'jumpNormal', 'kick1', 'kick2', 'kick3', 'flyingKick', 'punch1', 'punch2', 'punch3', 'flyingPunch', 'hit1', 'hit2', 'dead1', 'dead2'].forEach(k => {
+                if (!this.clips.gettingUp && this.clips.getting_up) {
+                    this.clips.gettingUp = this.clips.getting_up;
+                    delete this.clips.getting_up;
+                }
+                ['throwObject', 'fall', 'gettingUp', 'jump', 'jumpNormal', 'kick1', 'kick2', 'kick3', 'flyingKick', 'punch1', 'punch2', 'punch3', 'flyingPunch', 'hit1', 'hit2', 'dead1', 'dead2'].forEach(k => {
                     if (this.clips[k]) {
                         const sanitized = sanitizeAnimationClipForModel(this.clips[k], modelClone);
                         if (k === 'jump') getJumpRootMotion(sanitized); // Kunci X/Z Hips sejak awal, juga saat jatuh bebas

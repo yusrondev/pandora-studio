@@ -83,6 +83,7 @@
 
         // Tombol Segitiga / Klik kanan. true = tombol dipakai di sini (tendangan / klip segitiga tidak dijalankan).
         request() {
+            if (window.PandoraCrashFall && PandoraCrashFall.active) return false;
             const c = this.character();
             if (!this.hasClip(c)) return false;
             // Debounce agar pointerdown + mousedown (atau touchstart + click) dari 1 klik tidak memicu duduk lalu langsung batal

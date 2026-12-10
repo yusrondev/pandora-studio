@@ -267,6 +267,7 @@ const PandoraFishing = {
         if (typeof isPlayMode === 'undefined' || !isPlayMode) return false;
         if (window.PandoraGearWheel && PandoraGearWheel.isOpen) return false;
         if (window.PandoraGamePaused || window.PandoraUltimateCasting) return false;
+        if (window.PandoraCrashFall && PandoraCrashFall.active) return false;
         if (typeof CinematicPlayer !== 'undefined' && CinematicPlayer.active) return false;
         if (typeof ItemSystem !== 'undefined' && ItemSystem.equippedItem) return false;
         const w = window.wolfCharacter;
@@ -310,6 +311,7 @@ const PandoraFishing = {
     // ---------- Tombol O (lingkaran) / Q ----------
     onCircleDown() {
         if (typeof isPlayMode === 'undefined' || !isPlayMode) return false;
+        if (window.PandoraCrashFall && PandoraCrashFall.active) return true;
         if (window.PandoraGearWheel && PandoraGearWheel.isOpen) return true;
         if (typeof PlayerHealthState !== 'undefined' && PlayerHealthState.isDead) return false;
         // Ambil ikan yang tergeletak di daratan (bisa saat tangan kosong maupun memegang joran, selama tidak sedang bertarung)

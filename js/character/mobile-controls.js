@@ -182,6 +182,7 @@ function initMobileControls() {
         let pressedAt = 0;
         let lastTouchTime = 0;
         const press = () => {
+            if (window.PandoraCrashFall && PandoraCrashFall.active) return;
             pressedAt = performance.now();
             keys.shift = true;
             btnJump.classList.add('active');
@@ -232,6 +233,7 @@ function initMobileControls() {
             if (now - lastPunchTap < 70) return;
             lastPunchTap = now;
 
+            if (window.PandoraCrashFall && PandoraCrashFall.active) return;
             btnPunch.classList.add('active');
             setTimeout(() => { btnPunch.classList.remove('active'); }, 140);
             // Tanpa tombol tembak terpisah: selama senjata dipegang, tombol kotak menembak;
@@ -262,6 +264,7 @@ function initMobileControls() {
             if (now - lastKickTap < 70) return;
             lastKickTap = now;
 
+            if (window.PandoraCrashFall && PandoraCrashFall.active) return;
             btnKick.classList.add('active');
             setTimeout(() => { btnKick.classList.remove('active'); }, 140);
             if (typeof triggerWolfKick === 'function') {
@@ -279,6 +282,7 @@ function initMobileControls() {
     if (btnShield) {
         let lastDodgeTouchTime = 0;
         const pressDodge = () => {
+            if (window.PandoraCrashFall && PandoraCrashFall.active) return;
             btnShield.classList.add('active');
             setTimeout(() => { btnShield.classList.remove('active'); }, 180);
             if (window.PandoraFishing && PandoraFishing.onCircleDown()) return;

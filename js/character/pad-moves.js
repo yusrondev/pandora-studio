@@ -708,4 +708,368 @@ window.PandoraPadMoves = PandoraPadMoves;
     };
 
     window.PandoraPebbleThrow = PandoraPebbleThrow;
+
+    /* =========================================================
+       JATUH & BANGUN SAAT MENABRAK OBJEK 3D KETIKA BERLARI (PandoraCrashFall)
+       - Dipicu saat karakter berlari kencang lalu menabrak pohon, objek 3D GLB, atau batu besar.
+       - Memutar fall.fbx -> jeda sejenak di tanah -> transisi mulus ke getting-up.fbx -> kembali ke idle.
+       - Hips XZ dikunci in-place + orientasi spine getting-up diselaraskan persis dengan akhir fall.fbx
+         sehingga transisi roll di tanah & bangun berdiri 100% mulus tanpa teleport, tanpa berputar aneh,
+         dan tanpa menembus objek yang ditabrak.
+       - Semua kontrol interaksi (analog, WASD, segitiga, kotak, bulat, silang, tas) dinonaktifkan sementara,
+         HANYA perputaran kamera yang tetap bebas digerakkan pemain.
+       ========================================================= */
+    const FALL_SPEED = 1.08;
+    const REST_DUR = 0.38;
+    const BLEND_UP_DUR = 0.55;
+    const GETUP_SPEED = 1.38;
+    const GETUP_END_CAP = 6.45; // Di t=6.45s getting-up.fbx sudah tegak sempurna menyamai idle
+    const RECOVER_DUR = 0.38;
+    const CRASH_COOLDOWN = 1.5;
+
+    function normAngle(a) {
+        while (a > Math.PI) a -= Math.PI * 2;
+        while (a < -Math.PI) a += Math.PI * 2;
+        return a;
+    }
+
+    function lockClipHipsXZ(clip, name) {
+        const cloned = clip.clone();
+        cloned.name = name;
+        for (let i = 0; i < cloned.tracks.length; i++) {
+            const t = cloned.tracks[i];
+            if (/Hips\.position$/i.test(t.name)) {
+                const v = t.values.slice();
+                for (let k = 0; k < v.length; k += 3) {
+                    v[k] = 0;
+                    v[k + 2] = 0;
+                }
+                t.values = v;
+                break;
+            }
+        }
+        return cloned;
+    }
+
+    function sampleClipHipsQuat(clip, atEnd) {
+        const q = new THREE.Quaternion();
+        for (let i = 0; i < clip.tracks.length; i++) {
+            const t = clip.tracks[i];
+            if (/Hips\.quaternion$/i.test(t.name) && t.values && t.values.length >= 4) {
+                const off = atEnd ? (t.values.length - 4) : 0;
+                q.set(t.values[off], t.values[off + 1], t.values[off + 2], t.values[off + 3]).normalize();
+                return q;
+            }
+        }
+        return q;
+    }
+
+    function rotateClipHipsYaw(clip, yaw, name) {
+        const cloned = clip.clone();
+        cloned.name = name;
+        const qYaw = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
+        const q = new THREE.Quaternion();
+        const prev = new THREE.Quaternion();
+        for (let i = 0; i < cloned.tracks.length; i++) {
+            const t = cloned.tracks[i];
+            if (/Hips\.quaternion$/i.test(t.name) && t.values && t.values.length >= 4) {
+                const v = t.values.slice();
+                for (let k = 0; k < v.length; k += 4) {
+                    q.set(v[k], v[k + 1], v[k + 2], v[k + 3]).normalize();
+                    q.premultiply(qYaw).normalize();
+                    if (k > 0 && q.dot(prev) < 0) q.set(-q.x, -q.y, -q.z, -q.w);
+                    v[k] = q.x; v[k + 1] = q.y; v[k + 2] = q.z; v[k + 3] = q.w;
+                    prev.copy(q);
+                }
+                t.values = v;
+                break;
+            }
+        }
+        return cloned;
+    }
+
+    const PandoraCrashFall = {
+        active: false,
+        phase: 'idle',        // 'idle' | 'fall' | 'rest' | 'blend_up' | 'getup' | 'recover'
+        phaseT: 0,
+        cooldown: 0,
+        slideVx: 0,
+        slideVz: 0,
+        slideT: 0,
+        _char: null,
+        _deltaYaw: 0,
+        _getUpEndT: GETUP_END_CAP,
+
+        // Siapkan & cache klip fall (in-place) + gettingUp (in-place & yaw-aligned) pada instance karakter
+        ensureActions(c) {
+            if (!c || !c.mixer || !c.actions) return null;
+            if (c._crashRig && c._crashRig.mixer === c.mixer) return c._crashRig;
+            const rawFallAct = c.actions.fall;
+            const rawGetUpAct = c.actions.gettingUp || c.actions.getting_up;
+            if (!rawFallAct || !rawGetUpAct || !rawFallAct.getClip || !rawGetUpAct.getClip) return null;
+
+            const fallClip = lockClipHipsXZ(rawFallAct.getClip(), 'crashFall');
+            const getUpClip = lockClipHipsXZ(rawGetUpAct.getClip(), 'crashGetUp');
+
+            // Hitung sudut arah tulang punggung di akhir fall.fbx vs awal getting-up.fbx agar roll di tanah 100% searah
+            const qFallEnd = sampleClipHipsQuat(fallClip, true);
+            const fallUp = new THREE.Vector3(0, 1, 0).applyQuaternion(qFallEnd);
+            const fallEndYaw = Math.atan2(fallUp.x, fallUp.z);
+
+            const qGetStart = sampleClipHipsQuat(getUpClip, false);
+            const getUp = new THREE.Vector3(0, 1, 0).applyQuaternion(qGetStart);
+            const getStartYaw = Math.atan2(getUp.x, getUp.z);
+
+            const deltaYaw = normAngle(fallEndYaw - getStartYaw);
+            const getUpAlignedClip = rotateClipHipsYaw(getUpClip, deltaYaw, 'crashGetUpAligned');
+
+            const makeAct = (clip) => {
+                const a = c.mixer.clipAction(clip);
+                a.setLoop(THREE.LoopOnce, 1);
+                a.clampWhenFinished = true;
+                a.setEffectiveWeight(0);
+                return a;
+            };
+
+            const actFall = makeAct(fallClip);
+            const actGetUpAligned = makeAct(getUpAlignedClip);
+            const actGetUp = makeAct(getUpClip);
+
+            // Daftarkan ke c.actions agar remote-players.js otomatis menyinkronkan ke pemain online lain
+            c.actions.crashFall = actFall;
+            c.actions.crashGetUpAligned = actGetUpAligned;
+            c.actions.crashGetUp = actGetUp;
+
+            c._crashRig = {
+                mixer: c.mixer,
+                fallClip,
+                getUpClip,
+                getUpAlignedClip,
+                actFall,
+                actGetUpAligned,
+                actGetUp,
+                deltaYaw,
+                fallDur: fallClip.duration || 1.6,
+                getUpEndT: Math.min(Math.max(1.0, (getUpClip.duration || 7.5) - 0.18), GETUP_END_CAP)
+            };
+            return c._crashRig;
+        },
+
+        // Untuk remote-players.js: bangun klip yang identik pada pemain online lain
+        getRemoteClip(key, remoteInstance) {
+            if (key !== 'crashFall' && key !== 'crashGetUpAligned' && key !== 'crashGetUp') return null;
+            const rig = this.ensureActions(remoteInstance);
+            if (!rig) return null;
+            if (key === 'crashFall') return rig.fallClip;
+            if (key === 'crashGetUpAligned') return rig.getUpAlignedClip;
+            if (key === 'crashGetUp') return rig.getUpClip;
+            return null;
+        },
+
+        canTrigger(c) {
+            if (this.active || this.cooldown > 0) return false;
+            if (typeof isPlayMode === 'undefined' || !isPlayMode) return false;
+            if (!c || !c.root || !c.mixer || !c.isLoaded || c.isDead || c.isTakingHit) return false;
+            if (typeof PlayerHealthState !== 'undefined' && PlayerHealthState.isDead) return false;
+            if (window.PandoraGamePaused || window.PandoraUltimateCasting) return false;
+            if (typeof CinematicPlayer !== 'undefined' && CinematicPlayer.active) return false;
+            if (window.PandoraRockSeat && PandoraRockSeat.active) return false;
+            if (window.PandoraFishingBusy) return false;
+            if (typeof isFoxSwimmingDeep !== 'undefined' && isFoxSwimmingDeep) return false;
+            if (window.isFoxShoulderInWater) return false;
+            return !!this.ensureActions(c);
+        },
+
+        trigger(c, nx, nz, runSpd) {
+            if (!this.canTrigger(c)) return false;
+            const rig = this.ensureActions(c);
+            if (!rig) return false;
+
+            // Batalkan aksi lain yang mungkin sedang berjalan & simpan joran agar tidak menembus tanah
+            if (window.PandoraPebbleThrow && PandoraPebbleThrow.state !== 'idle') PandoraPebbleThrow.cancel(c);
+            if (window.PandoraPadMoves && PandoraPadMoves.active) PandoraPadMoves.stop(c, true);
+            if (window.PandoraFishing && PandoraFishing.state && PandoraFishing.state !== 'none') PandoraFishing.unequip(true);
+            if (c.isPunching && typeof c.cancelPunch === 'function') c.cancelPunch();
+            if (c.isKicking && typeof c.cancelKick === 'function') c.cancelKick();
+            if (c.isBlocking && typeof c.stopBlock === 'function') c.stopBlock();
+            if (typeof window.resetMobileJoystick === 'function') window.resetMobileJoystick();
+
+            // Pastikan aksi lain yang mungkin tersisa berhenti bersih
+            rig.actGetUpAligned.stop();
+            rig.actGetUp.stop();
+            rig.actFall.reset();
+            rig.actFall.setLoop(THREE.LoopOnce, 1);
+            rig.actFall.clampWhenFinished = true;
+            rig.actFall.timeScale = FALL_SPEED;
+            rig.actFall.enabled = true;
+            rig.actFall.play();
+
+            c.castAction = rig.actFall;
+            c.castActionB = null;
+            c.castBlendB = 0;
+            c.castLerpRate = 18.0;
+            c.castTarget = 1;
+            c.castWeight = Math.max(c.castWeight || 0, 0.25);
+
+            // Pantulan mundur lembut menjauhi objek yang ditabrak (tetap dibatasi collision di frame yg sama)
+            const len = Math.hypot(nx || 0, nz || 0);
+            const pushSpd = Math.min(2.5, 1.3 + (runSpd || 5) * 0.16);
+            if (len > 1e-4) {
+                this.slideVx = (nx / len) * pushSpd;
+                this.slideVz = (nz / len) * pushSpd;
+            } else {
+                const yaw = c.root.rotation.y || 0;
+                this.slideVx = -Math.sin(yaw) * pushSpd;
+                this.slideVz = -Math.cos(yaw) * pushSpd;
+            }
+            this.slideT = 0;
+
+            this.active = true;
+            this.phase = 'fall';
+            this.phaseT = 0;
+            this._char = c;
+            this._deltaYaw = rig.deltaYaw;
+            this._getUpEndT = rig.getUpEndT;
+            document.body.classList.add('player-crash-fall');
+
+            // Umpan balik benturan fisik (getar kamera singkat + suara benturan)
+            if (window.PandoraHitFeedback && typeof PandoraHitFeedback.trigger === 'function') {
+                PandoraHitFeedback.trigger(0.45);
+            }
+            if (window.PandoraFishing && typeof PandoraFishing.sound === 'function') {
+                PandoraFishing.sound('thud', 0.95);
+            }
+            return true;
+        },
+
+        cancel(c) {
+            const target = c || this._char || (typeof wolfCharacter !== 'undefined' ? wolfCharacter : window.wolfCharacter);
+            if (target && target._crashRig) {
+                const rig = target._crashRig;
+                if (target.castAction === rig.actFall || target.castAction === rig.actGetUpAligned || target.castAction === rig.actGetUp) {
+                    target.castTarget = 0;
+                    target.castWeight = 0;
+                    target.castAction = null;
+                    target.castActionB = null;
+                    target.castBlendB = 0;
+                    target.castLerpRate = 0;
+                }
+                try { rig.actFall.stop(); rig.actGetUpAligned.stop(); rig.actGetUp.stop(); } catch (_) {}
+            }
+            this.active = false;
+            this.phase = 'idle';
+            this.phaseT = 0;
+            this.slideVx = 0;
+            this.slideVz = 0;
+            this.slideT = 0;
+            this._char = null;
+            document.body.classList.remove('player-crash-fall');
+        },
+
+        update(dt, c) {
+            if (this.cooldown > 0) this.cooldown = Math.max(0, this.cooldown - dt);
+            if (!this.active) return;
+
+            const ch = c || this._char;
+            if (!ch || !ch.root || ch.isDead || (typeof PlayerHealthState !== 'undefined' && PlayerHealthState.isDead)
+                || (typeof isPlayMode !== 'undefined' && !isPlayMode)) {
+                this.cancel(ch);
+                return;
+            }
+            const rig = this.ensureActions(ch);
+            if (!rig) { this.cancel(ch); return; }
+
+            // Kunci analog sentuh agar tidak nyantol
+            if (typeof window.resetMobileJoystick === 'function') window.resetMobileJoystick();
+
+            this.phaseT += dt;
+
+            if (this.phase === 'fall') {
+                // Dorongan pantul menjauhi objek selama 0.62s pertama (luruh eksponensial)
+                if (this.slideT < 0.62) {
+                    this.slideT += dt;
+                    ch.root.position.x += this.slideVx * dt;
+                    ch.root.position.z += this.slideVz * dt;
+                    const decay = Math.exp(-5.4 * dt);
+                    this.slideVx *= decay;
+                    this.slideVz *= decay;
+                }
+                if (rig.actFall.time >= rig.fallDur - 0.03 || this.phaseT >= rig.fallDur / FALL_SPEED + 0.08) {
+                    this.phase = 'rest';
+                    this.phaseT = 0;
+                }
+            } else if (this.phase === 'rest') {
+                if (this.phaseT >= REST_DUR) {
+                    // Mulai transisi roll mulus di tanah: fall (akhir) -> gettingUpAligned (awal, spine sejajar persis!)
+                    rig.actGetUpAligned.reset();
+                    rig.actGetUpAligned.setLoop(THREE.LoopOnce, 1);
+                    rig.actGetUpAligned.clampWhenFinished = true;
+                    rig.actGetUpAligned.timeScale = GETUP_SPEED;
+                    rig.actGetUpAligned.enabled = true;
+                    rig.actGetUpAligned.play();
+
+                    ch.castAction = rig.actFall;
+                    ch.castActionB = rig.actGetUpAligned;
+                    ch.castBlendB = 0;
+                    ch.castTarget = 1;
+                    ch.castWeight = 1;
+                    this.phase = 'blend_up';
+                    this.phaseT = 0;
+                }
+            } else if (this.phase === 'blend_up') {
+                const u = THREE.MathUtils.clamp(this.phaseT / BLEND_UP_DUR, 0, 1);
+                ch.castBlendB = u * u * (3 - 2 * u); // smoothstep
+                if (u >= 1) {
+                    // Serah terima tak terlihat: pindahkan deltaYaw ke root.rotation.y & tukar ke klip gettingUp asli di waktu yang sama persis!
+                    const curT = rig.actGetUpAligned.time;
+                    ch.root.rotation.y = normAngle((ch.root.rotation.y || 0) + rig.deltaYaw);
+                    rig.actFall.stop();
+                    rig.actGetUpAligned.stop();
+
+                    rig.actGetUp.reset();
+                    rig.actGetUp.setLoop(THREE.LoopOnce, 1);
+                    rig.actGetUp.clampWhenFinished = true;
+                    rig.actGetUp.timeScale = GETUP_SPEED;
+                    rig.actGetUp.time = curT;
+                    rig.actGetUp.enabled = true;
+                    rig.actGetUp.play();
+                    rig.actGetUp.setEffectiveWeight(1);
+
+                    ch.castAction = rig.actGetUp;
+                    ch.castActionB = null;
+                    ch.castBlendB = 0;
+                    ch.castWeight = 1;
+                    ch.castTarget = 1;
+                    this.phase = 'getup';
+                    this.phaseT = 0;
+                }
+            } else if (this.phase === 'getup') {
+                if (rig.actGetUp.time >= this._getUpEndT) {
+                    // Mulai fade halus dari berdiri tegak getting-up -> idle
+                    ch.castTarget = 0;
+                    ch.castLerpRate = 7.5;
+                    this.phase = 'recover';
+                    this.phaseT = 0;
+                }
+            } else if (this.phase === 'recover') {
+                if (this.phaseT >= RECOVER_DUR || !ch.castAction || ch.castWeight < 0.03) {
+                    if (ch.castAction === rig.actGetUp) {
+                        rig.actGetUp.stop();
+                        ch.castAction = null;
+                        ch.castWeight = 0;
+                        ch.castTarget = 0;
+                        ch.castLerpRate = 0;
+                    }
+                    this.active = false;
+                    this.phase = 'idle';
+                    this.phaseT = 0;
+                    this.cooldown = CRASH_COOLDOWN;
+                    this._char = null;
+                    document.body.classList.remove('player-crash-fall');
+                }
+            }
+        }
+    };
+
+    window.PandoraCrashFall = PandoraCrashFall;
 })();

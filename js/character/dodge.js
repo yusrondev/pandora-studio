@@ -100,6 +100,7 @@ const PandoraDodge = {
     // dengan analog yang sedang ditekan.
     request() {
         if (typeof isPlayMode === 'undefined' || !isPlayMode) return;
+        if (window.PandoraCrashFall && PandoraCrashFall.active) return;
         if (!this.clip) {
             this.load();
             return;

@@ -1,6 +1,6 @@
 {
     "success": true,
-    "updatedAt": "2026-12-10T07:56:36+00:00",
+    "updatedAt": "2026-12-10T08:16:20+00:00",
     "general": {
         "basePath": "hero\/general\/",
         "files": [
@@ -128,6 +128,8 @@
             "scale": 0.012,
             "files": [
                 "circle.fbx",
+                "fall.fbx",
+                "getting-up.fbx",
                 "idle.fbx",
                 "idle2.fbx",
                 "idle3.fbx",
@@ -145,7 +147,9 @@
                 "idle3": "idle3.fbx",
                 "swimming": "swimming.fbx",
                 "treadingWater": "treading-water.fbx",
-                "throwObject": "throw-object.fbx"
+                "throwObject": "throw-object.fbx",
+                "fall": "fall.fbx",
+                "gettingUp": "getting-up.fbx"
             },
             "extraClips": {
                 "circle": "circle.fbx",

@@ -1120,6 +1120,7 @@ const PandoraFishBag = {
         if (typeof isPlayMode === 'undefined' || !isPlayMode || !window.wolfCharacter) return false;
         if (typeof PlayerHealthState !== 'undefined' && PlayerHealthState.isDead) return false;
         if (window.PandoraGamePaused || (window.PandoraStageFlow && PandoraStageFlow.isTransitioning)) return false;
+        if (window.PandoraCrashFall && PandoraCrashFall.active) return false;
         if (typeof CinematicPlayer !== 'undefined' && CinematicPlayer.active) return false;
         if (window.PandoraFishing && ['fight', 'land', 'trophy', 'strike', 'cast'].includes(PandoraFishing.state)) return false;
         return true;

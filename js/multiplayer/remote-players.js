@@ -29,12 +29,15 @@
         return a + d * t;
     }
 
-    // Aksi tambahan yang dibuat modul lain hanya saat dipakai (dodge, backflip, ultimate, duduk)
-    function lazyClip(key) {
+    // Aksi tambahan yang dibuat modul lain hanya saat dipakai (dodge, backflip, ultimate, duduk, jatuh-bangun)
+    function lazyClip(key, inst) {
         if (key === 'dodge' && window.PandoraDodge) return PandoraDodge.clip;
         if (key === 'backflip' && window.PandoraBackflip) return PandoraBackflip.clip;
         if (key === 'rageIntro' && window.PandoraUltimate) return PandoraUltimate.rageClip;
         if (key === 'jutsuPose' && window.PandoraUltimate) return PandoraUltimate.jutsuClip;
+        if ((key === 'crashFall' || key === 'crashGetUpAligned' || key === 'crashGetUp') && window.PandoraCrashFall && PandoraCrashFall.getRemoteClip) {
+            return PandoraCrashFall.getRemoteClip(key, inst);
+        }
         if (key === 'stand_to_sitting') {
             const w = window.wolfCharacter;
             if (w && w.actions && w.actions.stand_to_sitting && w.actions.stand_to_sitting.getClip) {
@@ -554,7 +557,8 @@
         ensureLazyAction(key) {
             const inst = this.instance;
             if (inst.actions[key]) return inst.actions[key];
-            const clip = lazyClip(key);
+            const clip = lazyClip(key, inst);
+            if (inst.actions[key]) return inst.actions[key];
             if (!clip || typeof sanitizeAnimationClipForModel !== 'function') return null;
             const target = inst.modelMesh || inst.meshContainer || inst.root;
             const action = inst.mixer.clipAction(sanitizeAnimationClipForModel(clip, target));

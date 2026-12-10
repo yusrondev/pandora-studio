@@ -178,3 +178,12 @@ body.play-mode-active:not(.cinematic-playing) #btn-game-pause.touch { display: f
 /* tas / roda alat terbuka: tombol jeda disembunyikan agar tidak bertumpuk dengan tombol tutup (×) */
 body.fish-bag-open #btn-game-pause,
 body.gear-wheel-open #btn-game-pause { visibility: hidden; pointer-events: none; }
+
+/* Jatuh & bangun saat menabrak objek: seluruh tombol aksi & analog dikunci, hanya geser kamera yang tetap aktif */
+body.player-crash-fall .mobile-action-buttons,
+body.player-crash-fall #mobile-joystick-zone,
+body.player-crash-fall #btn-hud-bag,
+body.player-crash-fall #btn-ultimate {
+    opacity: 0.32 !important;
+    pointer-events: none !important;
+}

@@ -56,6 +56,7 @@ window.addEventListener('keydown', (e) => {
         if (!e.repeat) keys.space = true;
     }
     if (k === 'q' || code === 'KeyQ') {
+        if (window.PandoraCrashFall && PandoraCrashFall.active) return;
         keys.q = true;
         // Q = tombol O: dodge sekali tekan, auto-repeat dari tombol yang ditahan diabaikan
         // Saat joran dipegang, Q = lempar / sentak / gulung (lihat js/fishing/fishing-system.js)
@@ -66,6 +67,7 @@ window.addEventListener('keydown', (e) => {
         }
     }
     if (k === 'c' || code === 'KeyC') {
+        if (window.PandoraCrashFall && PandoraCrashFall.active) return;
         manualProne = !manualProne;
         if (!manualProne) foxIdleTimer = 0;
     }
@@ -1063,6 +1065,15 @@ function updateWolfPhysics(dt, elapsed) {
         inputMag = 0;
         keys.space = false;
     }
+    // Jatuh & bangun akibat menabrak objek saat berlari: kunci seluruh gerak & aksi (hanya rotasi kamera yang aktif)
+    const crashFallActive = !!(window.PandoraCrashFall && PandoraCrashFall.active);
+    if (crashFallActive) {
+        inputX = 0;
+        inputY = 0;
+        inputMag = 0;
+        keys.space = false;
+        keys.shift = false;
+    }
     window.currentFoxInputMag = inputMag;
 
     // Update Sistem Stamina:
@@ -1106,7 +1117,7 @@ function updateWolfPhysics(dt, elapsed) {
     const isStationaryJumping = !!(wolfCharacter && wolfCharacter.isJumping && (wolfCharacter.isStationaryJump || wolfCharacter.activeJumpKey === 'jumpNormal' || wolfCharacter.jumpRootMotion));
     const isPlayerInCombat = !!(wolfCharacter && (wolfCharacter.isKicking || wolfCharacter.isPunching || wolfCharacter.isTakingHit || wolfCharacter.isBlocking));
     const backflipStep = PandoraBackflip.update(dt, wolfCharacter, _bossEncounter, inputX, inputY, isGrounded);
-    let isMovementLocked = isPlayerInCombat || isStationaryJumping || !!window.PandoraUltimateCasting || !!window.PandoraFishingBusy || backflipStep !== null || seatActive;
+    let isMovementLocked = isPlayerInCombat || isStationaryJumping || !!window.PandoraUltimateCasting || !!window.PandoraFishingBusy || backflipStep !== null || seatActive || crashFallActive;
 
     // Vektor arah pandangan kamera pada bidang horizontal (XZ ground plane)
     let camFwd;
@@ -1141,6 +1152,7 @@ function updateWolfPhysics(dt, elapsed) {
 
     // Gerakan tombol pad (tangan kosong): batal saat pemain mulai bergerak atau melompat
     if (window.PandoraPadMoves) PandoraPadMoves.update(dt, wolfCharacter, inputMag > DODGE_INPUT_DEADZONE || !!keys.space);
+    if (window.PandoraCrashFall) PandoraCrashFall.update(dt, wolfCharacter);
 
     // Auto-Lock target musuh terdekat untuk orientasi pertarungan & kamera
     const combatTarget = getCombatLockTarget(foxRoot, 9.5, 12.0);
@@ -1293,6 +1305,10 @@ function updateWolfPhysics(dt, elapsed) {
         { offset: 0.00, radius: heroRadius } // Silinder terpusat di badan/pinggang hero
     ];
 
+    // Akumulasi vektor dorongan tabrakan objek solid (pohon, objek 3D GLB, batu besar) untuk mendeteksi tabrakan saat berlari
+    const preColSpeed = Math.abs(currentSpeed);
+    let crashPushX = 0, crashPushZ = 0;
+
     if (typeof treesList !== 'undefined' && Array.isArray(treesList) && treesList.length > 0) {
         const foxPosX = foxRoot.position.x;
         const foxPosZ = foxRoot.position.z;
@@ -1328,13 +1344,18 @@ function updateWolfPhysics(dt, elapsed) {
                         const dist = Math.sqrt(distSq);
                         if (dist > 0.0001) {
                             const pushDist = minAllowedDist - dist;
-                            foxRoot.position.x += (dx / dist) * pushDist;
-                            foxRoot.position.z += (dz / dist) * pushDist;
-                            camera.position.x += (dx / dist) * pushDist;
-                            camera.position.z += (dz / dist) * pushDist;
+                            const px = (dx / dist) * pushDist;
+                            const pz = (dz / dist) * pushDist;
+                            foxRoot.position.x += px;
+                            foxRoot.position.z += pz;
+                            camera.position.x += px;
+                            camera.position.z += pz;
+                            crashPushX += px;
+                            crashPushZ += pz;
                         } else {
                             foxRoot.position.x += minAllowedDist;
                             camera.position.x += minAllowedDist;
+                            crashPushX += minAllowedDist;
                         }
                     }
                 }
@@ -1355,6 +1376,7 @@ function updateWolfPhysics(dt, elapsed) {
         if (tc) {
             foxRoot.position.x += tc.dx; foxRoot.position.z += tc.dz;
             camera.position.x += tc.dx; camera.position.z += tc.dz;
+            crashPushX += tc.dx; crashPushZ += tc.dz;
         }
         ud.tpPrevX = foxRoot.position.x; ud.tpPrevZ = foxRoot.position.z;
     }
@@ -1368,6 +1390,8 @@ function updateWolfPhysics(dt, elapsed) {
     // Mengikuti bentuk asli permukaan mesh 3D (lubang/gerbang/terowongan bisa dilewati!)
     // ========================================================
     let glbGroundSupportY = -999;
+    const preGlbX = foxRoot.position.x, preGlbZ = foxRoot.position.z;
+    let glbHitWallFlag = false;
     if (window.PandoraGLBCollision && Array.isArray(window.importedObjectsList) && window.importedObjectsList.length > 0) {
         const maxGlbStepUp = (huntBlend > 0.4) ? 0.90 : 0.65;
         const glbRes = window.PandoraGLBCollision.resolveCharacterCollision(
@@ -1382,8 +1406,11 @@ function updateWolfPhysics(dt, elapsed) {
         if (glbRes && glbRes.supportY > glbGroundSupportY) {
             glbGroundSupportY = glbRes.supportY;
         }
-        if (glbRes && glbRes.hitWall && currentSpeed > 0.1) {
-            currentSpeed = Math.max(currentSpeed * 0.65, targetSpeed * WALL_SLIDE_KEEP);
+        if (glbRes && glbRes.hitWall) {
+            glbHitWallFlag = true;
+            if (currentSpeed > 0.1) {
+                currentSpeed = Math.max(currentSpeed * 0.65, targetSpeed * WALL_SLIDE_KEEP);
+            }
         }
     } else if (Array.isArray(window.importedObjectsList) && window.importedObjectsList.length > 0) {
         const foxPosX = foxRoot.position.x;
@@ -1497,6 +1524,15 @@ function updateWolfPhysics(dt, elapsed) {
                     }
                 }
             }
+        }
+    }
+
+    // Catat dorongan horizontal dari tabrakan objek 3D GLB (termasuk fallback AABB)
+    {
+        const gdx = foxRoot.position.x - preGlbX, gdz = foxRoot.position.z - preGlbZ;
+        if (glbHitWallFlag || Math.hypot(gdx, gdz) > 0.008) {
+            crashPushX += gdx;
+            crashPushZ += gdz;
         }
     }
 
@@ -1708,6 +1744,8 @@ function updateWolfPhysics(dt, elapsed) {
                                 foxRoot.position.z += pushVecZ;
                                 camera.position.x += pushVecX;
                                 camera.position.z += pushVecZ;
+                                crashPushX += pushVecX;
+                                crashPushZ += pushVecZ;
 
                                 const pushDist = Math.hypot(pushVecX, pushVecZ);
                                 if (pushDist > 0.0001) {
@@ -1723,6 +1761,27 @@ function updateWolfPhysics(dt, elapsed) {
                         }
                     }
                 }
+            }
+        }
+    }
+
+    // Evaluasi tabrakan kepala-depan saat berlari kencang ke pohon / objek 3D / batu besar -> fall.fbx -> getting-up.fbx
+    {
+        const pushLen = Math.hypot(crashPushX, crashPushZ);
+        if (pushLen > 0.012 && isGrounded && !isFoxSwimmingDeep && !window.isFoxShoulderInWater
+            && !isMovementLocked && !PandoraDodge.active && !PandoraBackflip.active && !crashFallActive
+            && huntBlend > 0.38 && preColSpeed >= walkSpeed * 1.85) {
+            const nx = crashPushX / pushLen, nz = crashPushZ / pushLen;
+            const mvLen = Math.hypot(moveDisplacement.x, moveDisplacement.z);
+            const mx = mvLen > 1e-4 ? (moveDisplacement.x / mvLen) : forward.x;
+            const mz = mvLen > 1e-4 ? (moveDisplacement.z / mvLen) : forward.z;
+            const headOn = -(mx * nx + mz * nz);
+            if (headOn > 0.42 && window.PandoraCrashFall && PandoraCrashFall.trigger(wolfCharacter, nx, nz, preColSpeed)) {
+                currentSpeed = 0;
+                targetSpeed = 0;
+                huntBlend = 0;
+                keys.space = false;
+                keys.shift = false;
             }
         }
     }
@@ -1854,7 +1913,7 @@ function updateWolfPhysics(dt, elapsed) {
         }
 
         // Jump diperbolehkan meskipun sedang memukul atau menendang (jump akan meng-cancel aksi tersebut)
-        if (window.PandoraUltimateCasting || window.PandoraFishingBusy || PandoraBackflip.active || PandoraDodge.active) keys.space = false;
+        if (window.PandoraUltimateCasting || window.PandoraFishingBusy || PandoraBackflip.active || PandoraDodge.active || (window.PandoraCrashFall && PandoraCrashFall.active)) keys.space = false;
         if (keys.space && isGrounded && !(wolfCharacter && wolfCharacter.isJumping)) {
             const hasWalkRunInput = Boolean(keys.w || keys.s || (typeof mobileJoystickForward !== 'undefined' && Math.abs(mobileJoystickForward) > 0.18));
             const isSprinting = (huntBlend > 0.4 && Math.abs(currentSpeed) > 1.8);

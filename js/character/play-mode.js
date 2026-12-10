@@ -7,6 +7,7 @@ function isPlayerDodging() {
 window.isPlayerDodging = isPlayerDodging;
 
 function triggerWolfKick() {
+    if (window.PandoraCrashFall && PandoraCrashFall.active) return;
     if (window.PandoraUltimateCasting || window.PandoraFishingBusy || isPlayerDodging()) return;
     // Satu klik fisik bisa memicu pointerdown + mousedown + contextmenu sekaligus:
     // hanya event pertama dalam 40ms yang dihitung agar jumlah klik untuk combo akurat.
@@ -29,6 +30,7 @@ window.triggerWolfKick = triggerWolfKick;
 
 let lastPunchTriggerTime = 0;
 function triggerWolfPunch() {
+    if (window.PandoraCrashFall && PandoraCrashFall.active) return;
     if (window.PandoraUltimateCasting || window.PandoraFishingBusy || isPlayerDodging()) return;
     // Debounce 40ms agar pointerdown + mousedown fisik dihitung tepat 1x klik per input
     const now = (typeof performance !== 'undefined') ? performance.now() : Date.now();
@@ -48,6 +50,7 @@ function triggerWolfPunch() {
 window.triggerWolfPunch = triggerWolfPunch;
 
 function startWolfBlock() {
+    if (window.PandoraCrashFall && PandoraCrashFall.active) return;
     if (window.PandoraBackflip && PandoraBackflip.active) return;
     if (isPlayerDodging()) return;
     if (window.PandoraUltimateCasting || window.PandoraFishingBusy) return;
@@ -620,6 +623,7 @@ function startPlayMode() {
     if (window.PandoraRockSeat) PandoraRockSeat.reset(wolfCharacter);
     if (window.PandoraPadMoves) PandoraPadMoves.stop(wolfCharacter, true);
     if (window.PandoraPebbleThrow) PandoraPebbleThrow.cancel(wolfCharacter);
+    if (window.PandoraCrashFall) PandoraCrashFall.cancel(wolfCharacter);
     if (window.PandoraFishBag && PandoraFishBag.isOpen) PandoraFishBag.close();
 
     if (window.plasmaWeaponInstance && typeof window.plasmaWeaponInstance.prewarm === 'function') {
@@ -648,6 +652,7 @@ function stopPlayMode() {
     if (window.PandoraDodge) PandoraDodge.stop(wolfCharacter);
     if (window.PandoraPadMoves) PandoraPadMoves.stop(wolfCharacter, true);
     if (window.PandoraPebbleThrow) PandoraPebbleThrow.cancel(wolfCharacter);
+    if (window.PandoraCrashFall) PandoraCrashFall.cancel(wolfCharacter);
     if (window.PandoraFishBag && PandoraFishBag.isOpen) PandoraFishBag.close();
     const transitioning = !!(window.PandoraStageFlow && PandoraStageFlow.isTransitioning);
     // Game hasil generate tidak punya mode editor untuk dituju

@@ -621,6 +621,10 @@ let earTwitchR = { x: 0, y: 0, z: 0 };
 let nextTailFlickTime = 2.2;
 let tailFlickAmp = 0;
 let footstepCycle = 0;
+let _runCamPhase = 0;
+let _runCamBob = 0;
+const _runBobRight = new THREE.Vector3();
+const _runBobUp = new THREE.Vector3();
 
 // Perilaku Hidup Idle Rubah Alami: Melihat sekeliling waspada & menekuk 1 kaki acak
 let idleLookTimer = 0;
@@ -1243,8 +1247,11 @@ function updateWolfPhysics(dt, elapsed) {
         foxRoot.position.add(moveStep);
         camera.position.add(moveStep);
 
-        // Footstep sound
-        footstepCycle += dt * (isHunting ? 14 : 9);
+        // Footstep sound & fase goyangan kamera lari (1 langkah = PI, 1 siklus kiri-kanan = 2*PI)
+        const stepRate = isHunting ? 14 : 9;
+        footstepCycle += dt * stepRate;
+        _runCamPhase += dt * (stepRate * 0.5);
+        if (_runCamPhase > Math.PI * 200) _runCamPhase -= Math.PI * 200;
         if (footstepCycle > Math.PI) {
             footstepCycle = 0;
             if (isGrounded && typeof foxSoundFX !== 'undefined' && foxSoundFX.playFootstep) {
@@ -2257,10 +2264,24 @@ function updateWolfPhysics(dt, elapsed) {
         else _springArmDist = Math.min(allowed, _springArmDist + SPRING_ARM_OUT_SPEED * dt);
         if (!isFinite(_springArmDist)) _springArmDist = allowed;
     }
-    camera.position.copy(controls.target).addScaledVector(rayDir, Math.min(currentCamDist, _springArmDist));
+    const actualCamDist = Math.min(currentCamDist, _springArmDist);
+    camera.position.copy(controls.target).addScaledVector(rayDir, actualCamDist);
 
-    // FOV: eksplorasi sedikit lebih lebar (pemandangan), saat membidik kerikil agak zoom fokus
-    const camFov = THREE.MathUtils.lerp(THREE.MathUtils.lerp(BASE_CAM_FOV, EXPLORE_CAM_FOV, exploreWeight), 46, aimK);
+    // Hitung bobot getaran langkah lari (hanya aktif saat benar-benar berlari di darat/dangkal,
+    // penuh saat kamera dekat, mengecil halus saat agak jauh, dan hilang total saat kamera terlalu wide)
+    const absRunSpd = Math.abs(currentSpeed);
+    const runSpdK = THREE.MathUtils.smoothstep(absRunSpd, walkSpeed * 1.15, huntRunSpeed * 0.72);
+    const runDistFade = 1.0 - THREE.MathUtils.smoothstep(actualCamDist, 4.8, 8.5);
+    const canRunBob = isGrounded && !isFoxSwimmingDeep && !window.isFoxShoulderInWater
+        && !isMovementLocked && !PandoraDodge.active && !PandoraBackflip.active
+        && !aimingPebble && !window.PandoraFishingBusy;
+    const targetRunBob = canRunBob ? (runSpdK * THREE.MathUtils.clamp(huntBlend * 1.25, 0, 1) * runDistFade) : 0;
+    const runBobRate = targetRunBob > _runCamBob ? 7.5 : 9.5;
+    _runCamBob += (targetRunBob - _runCamBob) * Math.min(1, dt * runBobRate);
+    if (_runCamBob < 0.0005 && targetRunBob === 0) _runCamBob = 0;
+
+    // FOV: eksplorasi sedikit lebih lebar (pemandangan), lari menambah sedikit efek kecepatan (+1.6°), membidik kerikil agak zoom fokus
+    const camFov = THREE.MathUtils.lerp(THREE.MathUtils.lerp(BASE_CAM_FOV, EXPLORE_CAM_FOV, exploreWeight) + _runCamBob * 1.6, 46, aimK);
     if (Math.abs(camera.fov - camFov) > 0.001) { camera.fov = camFov; camera.updateProjectionMatrix(); }
     // Kamera bahu: offset layar ringan melengkapi pergeseran fisik kamera ke sisi kanan bahu
     const camShoulder = THREE.MathUtils.lerp(PLAY_CAMERA_SHOULDER + EXPLORE_CAM_SHOULDER * exploreWeight, 0.10, aimK);
@@ -2271,14 +2292,35 @@ function updateWolfPhysics(dt, elapsed) {
     }
 
     // Mencegah kamera menembus lantai tanah (ground floor clamp)
+    let camGroundFloor = -Infinity;
     if (typeof getTerrainHeightFast === 'function') {
-        const groundFloor = getTerrainHeightFast(camera.position.x, camera.position.z) + 0.45;
-        if (camera.position.y < groundFloor) {
-            camera.position.y = groundFloor;
+        camGroundFloor = getTerrainHeightFast(camera.position.x, camera.position.z) + 0.45;
+        if (camera.position.y < camGroundFloor) {
+            camera.position.y = camGroundFloor;
         }
     }
 
     camera.lookAt(controls.target);
+
+    // Getaran & ayunan kamera natural mengikuti langkah kaki saat berlari (seperti POV orang berlari)
+    if (_runCamBob > 0.001) {
+        const stride2 = _runCamPhase * 2;
+        const downStroke = Math.max(0, Math.cos(stride2));
+        const impact = Math.pow(downStroke, 2.2);
+        const bobY = (-Math.cos(stride2) * 0.044 - impact * 0.020 + Math.sin(_runCamPhase * 3.7) * 0.005) * _runCamBob;
+        const swayX = (Math.sin(_runCamPhase) * 0.036 + Math.cos(_runCamPhase * 2.9) * 0.004) * _runCamBob;
+        const rollZ = Math.sin(_runCamPhase) * 0.0115 * _runCamBob;
+        const pitchX = (-impact * 0.0085 + Math.sin(stride2) * 0.003) * _runCamBob;
+
+        _runBobRight.set(1, 0, 0).applyQuaternion(camera.quaternion);
+        _runBobUp.set(0, 1, 0).applyQuaternion(camera.quaternion);
+        camera.position.addScaledVector(_runBobRight, swayX);
+        camera.position.addScaledVector(_runBobUp, bobY);
+        if (camera.position.y < camGroundFloor) camera.position.y = camGroundFloor;
+        camera.rotateX(pitchX);
+        camera.rotateZ(rollZ);
+    }
+
     PandoraHitFeedback.applyCameraShake();
 
     // ========================================================

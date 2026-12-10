@@ -82,6 +82,11 @@
 
         has(id) { return !!(this.buffers[id] && this.buffers[id].length); },
         muted() { const fx = this.fx(); return !!(fx && fx.muted); },
+        isInMenu() {
+            return !!(window.PandoraGamePaused || window.PandoraRenderHold ||
+                (window.PandoraLobby && PandoraLobby.isOpen && PandoraLobby.isOpen()) ||
+                document.getElementById('game-title-screen'));
+        },
 
         pick(id) {
             const list = this.buffers[id];
@@ -108,7 +113,7 @@
 
         // opsi: vol, rate, rand (acakan nada), pos (Vector3 dunia), ref (jarak tanpa redaman), max (jarak terdengar)
         play(id, o = {}) {
-            if (this.muted()) return this.has(id); // dianggap terputar: jangan jatuh ke sintesis
+            if (this.muted() || this.isInMenu()) return this.has(id); // dianggap terputar: jangan jatuh ke sintesis
             this.init();
             const buf = this.pick(id);
             if (!buf || !this.ctx) return false;
@@ -179,6 +184,44 @@
             });
         },
 
+        // Hentikan semua suara in-game saat keluar ke room/lobby/menu jeda/layar judul
+        silence(fade = 0.15) {
+            if (Object.keys(this.amb).length) this.stopLoops(fade);
+            this.feet.clear();
+            if (window.PandoraWeather && PandoraWeather.stopAudio) PandoraWeather.stopAudio(fade);
+            if (!this.ctx) return;
+            if (this._silenced) return;
+            this._silenced = true;
+            if (this.master) {
+                const now = this.ctx.currentTime;
+                this.master.gain.cancelScheduledValues(now);
+                this.master.gain.setValueAtTime(this.master.gain.value, now);
+                this.master.gain.linearRampToValueAtTime(0, now + Math.max(0.02, fade));
+            }
+            clearTimeout(this._suspendTimer);
+            this._suspendTimer = setTimeout(() => {
+                if (this._silenced && this.ctx && this.ctx.state === 'running') {
+                    this.ctx.suspend().catch(() => {});
+                }
+            }, Math.round(Math.max(0.05, fade) * 1000) + 60);
+        },
+
+        wake() {
+            clearTimeout(this._suspendTimer);
+            this._suspendTimer = null;
+            if (!this.ctx) return;
+            if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+            if (this._silenced) {
+                this._silenced = false;
+                if (this.master) {
+                    const now = this.ctx.currentTime;
+                    this.master.gain.cancelScheduledValues(now);
+                    this.master.gain.setValueAtTime(this.master.gain.value, now);
+                    this.master.gain.linearRampToValueAtTime(this.volume, now + 0.15);
+                }
+            }
+        },
+
         waterLevel(x, z) {
             const TP = window.TerraPaint;
             if (TP && TP.ready && TP.waterLevelAt) { const l = TP.waterLevelAt(x, z); if (l === l) return l; }
@@ -201,14 +244,15 @@
             return 1;
         },
 
-        // dipanggil render loop: suasana hanya di Play Mode
+        // dipanggil render loop: suasana hanya di Play Mode aktif (bukan di lobby/room/title/jeda)
         update(dt) {
+            const play = typeof isPlayMode !== 'undefined' && isPlayMode && !this.muted() && !this.isInMenu();
+            if (!play) { this.silence(0.2); return; }
             if (!this.ctx) {
-                if (typeof isPlayMode !== 'undefined' && isPlayMode) this.init();
+                this.init();
                 if (!this.ctx) return;
             }
-            const play = typeof isPlayMode !== 'undefined' && isPlayMode && !this.muted();
-            if (!play) { if (Object.keys(this.amb).length) this.stopLoops(); this.feet.clear(); return; }
+            this.wake();
             if (this.stepsReady()) {
                 if (window.wolfCharacter) this.trackFeet(wolfCharacter, dt);
                 const R = window.PandoraRemotePlayers;

@@ -22,7 +22,9 @@ class FoxSoundController {
     }
     // bank suara rekaman (assets/sfx) bila sampelnya ada; sintesis di bawah hanya cadangan
     sfx() { return window.PandoraSFX || null; }
+    inMenu() { const S = this.sfx(); return !!(S && S.isInMenu && S.isInMenu()); }
     playJump() {
+        if (this.inMenu()) return;
         const S = this.sfx();
         if (S && (S.play('jump', { pos: this.playerPos(), ref: 4 }) | S.footstep(this.playerPos(), 1.3))) return;
         if (this.muted || !this.ctx) return;
@@ -46,6 +48,7 @@ class FoxSoundController {
         osc.stop(now + 0.24);
     }
     playLand(opt) {
+        if (this.inMenu()) return;
         const S = this.sfx();
         if (S) {
             if (opt && opt.breath) { if (S.play('player_breath', { vol: 0.8 })) return; }
@@ -75,7 +78,7 @@ class FoxSoundController {
         noise.start(now);
     }
     playHowl() {
-        if (this.muted || !this.ctx) return;
+        if (this.inMenu() || this.muted || !this.ctx) return;
         this.init();
         if (this.ctx.state === 'suspended') this.ctx.resume();
         const now = this.ctx.currentTime;
@@ -101,6 +104,7 @@ class FoxSoundController {
     }
     // opt.cycle: ketukan berirama lama dari fisika; diabaikan bila langkah rekaman aktif (langkah dari kontak telapak kaki)
     playFootstep(opt) {
+        if (this.inMenu()) return;
         const S = this.sfx();
         if (S && S.stepsReady()) {
             if (!(opt && opt.cycle)) S.footstep(this.playerPos(), 1.2);
@@ -123,6 +127,7 @@ class FoxSoundController {
         osc.stop(now + 0.06);
     }
     playSplash(opt) {
+        if (this.inMenu()) return;
         const S = this.sfx();
         if (S && S.play((opt && opt.small) ? 'water_splash_small' : 'water_splash', { pos: (opt && opt.pos) || this.playerPos(), vol: (opt && opt.vol) || 1, ref: 6 })) return;
         if (this.muted || !this.ctx) return;

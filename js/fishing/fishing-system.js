@@ -45,17 +45,16 @@ window.fishRarityLabel = fishRarityLabel;
 // lw = bobot tangan kiri, lmode = 'butt' (gagang belakang) / 'knob' (engkol reel).
 const FISH_POSES = {
     carry: { g: [0.38, -0.27, 0.39], pitch: 34, yaw: 12, roll: 0, twist: 0, lean: 0, side: 0, lw: 0, lmode: 'butt', poleR: [0.98, -0.46, -0.14], poleL: [-0.55, -0.85, -0.1], curl: 1 },
-    ready: { g: [0.22, -0.23, 0.45], pitch: 30, yaw: 4, roll: 0, twist: 0.04, lean: 0.04, side: 0, lw: 1, lmode: 'butt', poleR: [0.84, -0.58, -0.16], poleL: [-0.95, -0.75, 0.25], curl: 1 },
-    windup: { g: [0.26, 0.13, 0.14], pitch: 116, yaw: 9, roll: 0.15, twist: -0.34, lean: -0.08, side: 0.05, lw: 1, lmode: 'butt', poleR: [0.84, -0.42, 0.14], poleL: [-0.9, -0.7, 0.3], curl: 1 },
-    release: { g: [0.24, -0.02, 0.39], pitch: 64, yaw: 4, roll: 0.05, twist: 0.04, lean: 0.07, side: 0, lw: 1, lmode: 'butt', poleR: [0.76, -0.64, -0.06], poleL: [-0.9, -0.8, 0.3], curl: 1 },
-    follow: { g: [0.21, -0.2, 0.48], pitch: 12, yaw: 0, roll: 0, twist: 0.2, lean: 0.15, side: -0.03, lw: 1, lmode: 'butt', poleR: [0.76, -0.68, -0.12], poleL: [-0.9, -0.8, 0.3], curl: 1 },
-    flight: { g: [0.20, -0.22, 0.46], pitch: 22, yaw: 0, roll: 0, twist: 0.12, lean: 0.08, side: 0, lw: 1, lmode: 'butt', poleR: [0.76, -0.68, -0.14], poleL: [-0.9, -0.8, 0.25], curl: 1 },
-    // lengan kiri memutar engkol: dada diputar sedikit ke kanan (twist negatif) supaya bahu kiri maju,
-    // genggaman kanan dibuka sedikit ke kanan-depan agar lengan kanan & siku tidak menembus rompi saat berdiri
-    wait: { g: [0.22, -0.18, 0.52], pitch: 30, yaw: 2, roll: 0, twist: -0.22, lean: 0.03, side: 0, lw: 1, lmode: 'knob', poleR: [0.88, -0.58, -0.14], poleL: [-1.2, -0.6, 0.35], curl: 1 },
-    strike: { g: [0.15, -0.02, 0.38], pitch: 82, yaw: 0, roll: 0, twist: -0.25, lean: -0.12, side: 0, lw: 1, lmode: 'knob', poleR: [0.72, -0.65, -0.18], poleL: [-1.2, -0.7, 0.3], curl: 1 },
-    fight: { g: [0.14, -0.13, 0.45], pitch: 54, yaw: 0, roll: 0, twist: -0.22, lean: -0.06, side: 0, lw: 1, lmode: 'knob', poleR: [0.7, -0.72, -0.22], poleL: [-1.25, -0.55, 0.35], curl: 1 },
-    lift: { g: [0.14, -0.02, 0.4], pitch: 74, yaw: 0, roll: 0, twist: -0.22, lean: -0.08, side: 0, lw: 1, lmode: 'knob', poleR: [0.72, -0.68, -0.18], poleL: [-1.2, -0.7, 0.3], curl: 1 }
+    ready: { g: [0.16, -0.22, 0.49], pitch: 30, yaw: 4, roll: 0, twist: 0.04, lean: 0.04, side: 0, lw: 1, lmode: 'butt', poleR: [0.88, -0.56, -0.06], poleL: [-1.15, -0.55, 0.55], curl: 1 },
+    windup: { g: [0.16, 0.14, 0.34], pitch: 112, yaw: 6, roll: 0.12, twist: -0.48, lean: -0.06, side: 0.04, lw: 1, lmode: 'butt', poleR: [0.92, -0.35, 0.30], poleL: [-1.15, -0.32, 0.88], curl: 1 },
+    release: { g: [0.17, 0.02, 0.46], pitch: 64, yaw: 4, roll: 0.05, twist: -0.08, lean: 0.07, side: 0, lw: 1, lmode: 'butt', poleR: [0.85, -0.58, 0.08], poleL: [-1.15, -0.48, 0.68], curl: 1 },
+    follow: { g: [0.11, -0.18, 0.58], pitch: 18, yaw: 0, roll: 0, twist: -0.18, lean: 0.10, side: -0.02, lw: 1, lmode: 'butt', poleR: [0.85, -0.60, 0.04], poleL: [-1.25, -0.45, 0.72], curl: 1 },
+    flight: { g: [0.11, -0.20, 0.56], pitch: 26, yaw: 0, roll: 0, twist: -0.16, lean: 0.06, side: 0, lw: 1, lmode: 'butt', poleR: [0.85, -0.60, 0.02], poleL: [-1.25, -0.48, 0.68], curl: 1 },
+    // lengan kiri memutar engkol: joran agak ke tengah & cukup maju agar kedua lengan bebas dari rompi/saku dada
+    wait: { g: [0.15, -0.18, 0.54], pitch: 30, yaw: 2, roll: 0, twist: -0.22, lean: 0.03, side: 0, lw: 1, lmode: 'knob', poleR: [0.92, -0.56, -0.06], poleL: [-1.35, -0.52, 0.55], curl: 1 },
+    strike: { g: [0.13, -0.02, 0.43], pitch: 82, yaw: 0, roll: 0, twist: -0.25, lean: -0.12, side: 0, lw: 1, lmode: 'knob', poleR: [0.82, -0.62, -0.10], poleL: [-1.35, -0.60, 0.50], curl: 1 },
+    fight: { g: [0.13, -0.13, 0.49], pitch: 54, yaw: 0, roll: 0, twist: -0.22, lean: -0.06, side: 0, lw: 1, lmode: 'knob', poleR: [0.82, -0.68, -0.12], poleL: [-1.38, -0.50, 0.55], curl: 1 },
+    lift: { g: [0.13, -0.02, 0.45], pitch: 74, yaw: 0, roll: 0, twist: -0.22, lean: -0.08, side: 0, lw: 1, lmode: 'knob', poleR: [0.82, -0.64, -0.10], poleL: [-1.35, -0.60, 0.50], curl: 1 }
 };
 
 const FISH_LINE_MAIN = 22;          // ruas senar ujung joran -> pelampung
@@ -1154,16 +1153,21 @@ const PandoraFishing = {
         fish.z = nz;
         const info = this.waterInfo(fish.x, fish.z);
         const L = this.fishLength(fish);
+        const groundY = this.groundAt(fish.x, fish.z);
+        const validLvl = Number.isFinite(info.level);
+        if (!Number.isFinite(fish.y)) fish.y = validLvl ? info.level - 0.15 : groundY + 0.05;
         // riak V di permukaan seperti pemain berjalan di air: makin dekat permukaan & makin cepat, makin jelas
         // tingkat rontaan 0..1 (tampilan): ikan menarik / baru menyentak / senar tegang, ikan berat & segar meronta paling keras
         const wk = this.fishWeightK(fish);
         const thr = THREE.MathUtils.clamp((run ? 0.5 : 0.12) + fish.lunge * 0.45 + this.tension * 0.3, 0, 1)
             * (0.45 + 0.55 * wk) * (0.45 + 0.55 * fish.stamina);
         this.thrash += (thr - this.thrash) * Math.min(1, dt * (thr > this.thrash ? 8 : 2.5));
-        if (info.depth > 0 && window.PandoraFishThrash) {
+        if (validLvl && info.depth > 0 && window.PandoraFishThrash) {
             PandoraFishThrash.water(this.thrashSt, fish.x, fish.z, info.level, fish.h, fish.wvx, fish.wvz, L, this.thrash, info.level - fish.y, dt);
         }
-        const depthWant = info.level - Math.min(Math.max(0.12, info.depth * 0.5), 0.18 + 0.35 * fish.stamina) - L * 0.05;
+        const depthWant = validLvl
+            ? info.level - Math.min(Math.max(0.12, info.depth * 0.5), 0.18 + 0.35 * fish.stamina) - L * 0.05
+            : Math.max(fish.y, groundY + 0.06);
         fish.y += (depthWant - fish.y) * Math.min(1, dt * 2);
         // tegangan = tarikan ikan + hentakan ketukan (meluruh); hentakan awal tarikan juga terasa di senar
         this.tapSpike = Math.max(0, this.tapSpike * Math.exp(-FISH_SPIKE_DECAY * dt));
@@ -1207,16 +1211,17 @@ const PandoraFishing = {
     onFishLunge(fish) {
         this.lungeCount = (this.lungeCount || 0) + 1;
         const info = this.waterInfo(fish.x, fish.z);
+        const surfY = Number.isFinite(info.level) ? info.level : (Number.isFinite(fish.y) ? fish.y : this.groundAt(fish.x, fish.z));
         const TP = window.TerraPaint;
-        if (TP && TP.waterSpray) TP.waterSpray(fish.x, info.level, fish.z, 12, 0.5, Math.cos(fish.h) * 0.4, Math.sin(fish.h) * 0.4);
+        if (TP && TP.waterSpray && Number.isFinite(info.level)) TP.waterSpray(fish.x, surfY, fish.z, 12, 0.5, Math.cos(fish.h) * 0.4, Math.sin(fish.h) * 0.4);
         // ikan cukup berat & masih segar sesekali melompat keluar air (sentakan pertama, lalu tiap ke-3/ke-4); dikirim ke pemain lain
         const wk = this.fishWeightK(fish);
-        this.lungeBreach = wk > 0.3 && fish.stamina > 0.3 && this.lungeCount % (wk > 0.7 ? 3 : 4) === 1 && info.level - fish.y < 0.9;
-        if (window.PandoraFishThrash) {
-            PandoraFishThrash.lunge(this.thrashSt, fish.x, info.level, fish.z, this.fishLength(fish),
+        this.lungeBreach = wk > 0.3 && fish.stamina > 0.3 && this.lungeCount % (wk > 0.7 ? 3 : 4) === 1 && surfY - fish.y < 0.9;
+        if (window.PandoraFishThrash && Number.isFinite(info.level)) {
+            PandoraFishThrash.lunge(this.thrashSt, fish.x, surfY, fish.z, this.fishLength(fish),
                 Math.max(this.thrash, 0.5 + wk * 0.4), this.lungeBreach);
         }
-        this.sound('whoosh', 0.35, { id: 'water_splash_small', pos: new THREE.Vector3(fish.x, info.level, fish.z) });
+        this.sound('whoosh', 0.35, { id: 'water_splash_small', pos: new THREE.Vector3(fish.x, surfY, fish.z) });
         if (navigator.vibrate) navigator.vibrate(fish.stamina > 0.4 ? 60 : 30);
     },
 
@@ -1254,11 +1259,17 @@ const PandoraFishing = {
     startLand() {
         const fish = this.fish;
         const info = this.waterInfo(fish.x, fish.z);
+        const gY = this.groundAt(fish.x, fish.z);
+        if (!Number.isFinite(fish.y)) fish.y = Number.isFinite(info.level) ? info.level - 0.1 : gY + 0.08;
         fish.liftFrom = this.fishMouth(fish, new THREE.Vector3());
+        if (!Number.isFinite(fish.liftFrom.x + fish.liftFrom.y + fish.liftFrom.z)) {
+            const tip = this.rod && this.rod.tip ? this.rod.tip.getWorldPosition(new THREE.Vector3()) : wolfCharacter.root.position.clone().addScaledVector(_fUp, 1.5);
+            fish.liftFrom.copy(tip).addScaledVector(_fUp, -0.8);
+        }
         fish.lift = 0;
         fish.scaleFrom = this.fishLength(fish);
         const TP = window.TerraPaint;
-        if (TP && TP.waterSplash) {
+        if (TP && TP.waterSplash && Number.isFinite(info.level)) {
             TP.waterSplash(fish.x, info.level, fish.z, 0.6, 0.12);
             TP.waterRing(fish.x, fish.z, 0.9);
         }
@@ -1531,6 +1542,7 @@ const PandoraFishing = {
         off.set(0, 0, 0);
         const base = this.fishMouth(fish, _fv2);
         const shown = this.shownMouth(mesh, _fv3);
+        if (!Number.isFinite(base.x + base.y + base.z + shown.x + shown.y + shown.z)) return;
         off.subVectors(shown, base);
         // geser ujung senar (kail + sedikit tali di atasnya) ke mulut yang terlihat
         const p = this.pts, q = this.prev;
@@ -1621,7 +1633,9 @@ const PandoraFishing = {
         let thrashBend = 0;
         if (this.state !== 'fight') this.thrash = Math.max(0, this.thrash - dt * 3);
         if (window.PandoraFishThrash && this.thrashSt && !airborne && (this.state === 'fight' || this.thrashSt.jump > 0)) {
-            thrashBend = PandoraFishThrash.pose(this.thrashSt, mesh, this.waterInfo(fish.x, fish.z).level, L, this.thrash, dt);
+            const wLvl = this.waterInfo(fish.x, fish.z).level;
+            const thrLvl = Number.isFinite(wLvl) ? wLvl : (Number.isFinite(fish.y) ? fish.y : this.groundAt(fish.x, fish.z));
+            thrashBend = PandoraFishThrash.pose(this.thrashSt, mesh, thrLvl, L, this.thrash, dt);
             wiggle = Math.max(wiggle, this.thrash * 1.1);
         }
         const ph = mesh.userData.ph;
@@ -1822,9 +1836,13 @@ const PandoraFishing = {
     // ---------- Kamera tangkapan: zoom ke ikan, tepi layar digelapkan (vignette) ----------
     startCatchCam(fish) {
         const focus = this.fishMesh && this.fishMesh.visible ? this.fishMesh.position.clone() : this.pointVec(FISH_HOOK, new THREE.Vector3());
+        if (!Number.isFinite(focus.x + focus.y + focus.z)) {
+            if (this.rod && this.rod.tip) this.rod.tip.getWorldPosition(focus).addScaledVector(_fUp, -0.7);
+            else focus.copy(wolfCharacter.root.position).addScaledVector(_fUp, 1.3);
+        }
         // kamera tetap di sisi pemain melihat: arah dari ikan ke kamera saat ini, mendatar
         const dir = new THREE.Vector3().subVectors(camera.position, focus).setY(0);
-        if (dir.lengthSq() < 1e-4) dir.set(-Math.sin(wolfCharacter.root.rotation.y), 0, -Math.cos(wolfCharacter.root.rotation.y));
+        if (!(dir.lengthSq() > 1e-4)) dir.set(-Math.sin(wolfCharacter.root.rotation.y || 0), 0, -Math.cos(wolfCharacter.root.rotation.y || 0));
         dir.normalize();
         // sedikit menyamping supaya pemancing tidak menutupi ikan
         dir.applyAxisAngle(_fUp, 0.35);
@@ -1838,6 +1856,7 @@ const PandoraFishing = {
         if (instant) {
             this.catchCam = null;
             document.body.classList.remove('fishing-catch-cam');
+            if (typeof camera !== 'undefined' && camera && camera.view && camera.view.enabled) camera.clearViewOffset();
             if (this.hud && this.hud.bokeh) { this.hud.bokeh.style.opacity = '0'; this.hud.bokeh.classList.remove('on'); }
         } else {
             this.catchCam.out = true;
@@ -1874,7 +1893,14 @@ const PandoraFishing = {
         }
         const e = THREE.MathUtils.smootherstep(cc.k, 0, 1);
         if (bokeh && !bokeh.classList.contains('on')) bokeh.classList.add('on');
-        if (this.fish && this.fishMesh && this.fishMesh.visible) cc.focus.lerp(this.fishMesh.position, 1 - Math.exp(-18 * dt));
+        if (this.fish && this.fishMesh && this.fishMesh.visible) {
+            const fp = this.fishMesh.position;
+            if (Number.isFinite(fp.x + fp.y + fp.z)) cc.focus.lerp(fp, 1 - Math.exp(-18 * dt));
+        }
+        if (!Number.isFinite(cc.focus.x + cc.focus.y + cc.focus.z) || !Number.isFinite(cc.dir.x + cc.dir.y + cc.dir.z)) {
+            this.endCatchCam(true);
+            return;
+        }
         // ikan dibingkai di area layar yang tidak tertutup kartu nama ikan: layar mendatar = kartu di kiri,
         // ikan di tengah sisa kanan; layar tegak = kartu di atas, ikan di tengah sisa bawah
         const frame = this.catchFrame();
@@ -1887,7 +1913,9 @@ const PandoraFishing = {
         const camPos = _fv1.copy(cc.focus).addScaledVector(cc.dir, cc.dist).addScaledVector(_fUp, 0.05 + cc.L * 0.15);
         const g = this.groundAt(camPos.x, camPos.z) + 0.3;
         if (camPos.y < g) camPos.y = g;
+        if (!Number.isFinite(camPos.x + camPos.y + camPos.z)) { this.endCatchCam(true); return; }
         const lookFrom = _fv2.copy(controls.target);
+        if (!Number.isFinite(lookFrom.x + lookFrom.y + lookFrom.z)) lookFrom.copy(cc.focus);
         camera.position.lerp(camPos, e);
         camera.lookAt(lookFrom.lerp(cc.focus, e));
         const fov = THREE.MathUtils.lerp(camera.fov, FOV, e);
@@ -2065,10 +2093,11 @@ const PandoraFishing = {
             L: D.clone().multiplyScalar(Math.sin(thR)).addScaledVector(U, Math.cos(thR)).normalize(),
             N: new THREE.Vector3().crossVectors(U, D).normalize()
         };
+        const torso = F.hips ? { hips: F.hips, chest: F.chest, radius: F.torsoR, fwd: F.fwd } : null;
         const targetR = rig.handTarget(true, grip, basisR, { f: 0.6, n: 0.027, l: 0.004 });
         const poleR = this.bodyPoint(F, pose.poleR, new THREE.Vector3());
         if (seatK > 0) poleR.lerp(seatPole, seatK);
-        rig.solveHand(true, targetR, poleR, W);
+        rig.solveHand(true, targetR, poleR, W, torso);
         // offset joran terhadap tangan dihitung dari pose yang diinginkan (konstan), lalu joran
         // mengikuti tangan sebenarnya: saat bobot IK turun (memukul, dodge) joran tetap di genggaman
         const qInv = targetR.qHand.clone().invert();
@@ -2094,29 +2123,30 @@ const PandoraFishing = {
         g.updateMatrixWorld(true);
 
         // tangan kiri: gagang belakang (melempar) atau kenop engkol (menggulung)
+        // Arah jari (F) dibuat sejajar datangnya lengan bawah kiri (maju & sedikit ke kanan) dengan ibu jari ke atas
+        // agar pergelangan tidak patah/terpelintir dan telapak menghadap ke dalam ke arah reel/gagang.
         const DL = new THREE.Vector3(0, 1, 0).applyQuaternion(rodQ);
         const UL = new THREE.Vector3(0, 0, 1).applyQuaternion(rodQ);
         const XL = new THREE.Vector3(1, 0, 0).applyQuaternion(rodQ);
         let targetL;
         if (this.leftMode === 'knob') {
             const knob = this.rod.reel.knob.getWorldPosition(new THREE.Vector3());
-            const Fk = DL.clone().multiplyScalar(0.35).addScaledVector(UL, -0.94).normalize();
-            Fk.addScaledVector(XL, -Fk.dot(XL)).normalize();
-            const Lk = new THREE.Vector3().crossVectors(XL, Fk).normalize();
-            targetL = rig.handTarget(false, knob, { F: Fk, L: Lk, N: XL.clone() }, { f: 0.95, n: 0.012, l: 0.008 });
+            const Fk = DL.clone().multiplyScalar(0.72).addScaledVector(XL, 0.55).addScaledVector(UL, -0.28).normalize();
+            const Lk = UL.clone().addScaledVector(DL, 0.25);
+            Lk.addScaledVector(Fk, -Lk.dot(Fk)).normalize();
+            const Nk = new THREE.Vector3().crossVectors(Fk, Lk).normalize();
+            targetL = rig.handTarget(false, knob, { F: Fk, L: Lk, N: Nk }, { f: 0.78, n: 0.014, l: 0.006 });
         } else {
-            const thL = THREE.MathUtils.degToRad(30);
             const butt = rodP.clone().addScaledVector(DL, this.rod.buttY * sc);
-            const basisL = {
-                F: DL.clone().multiplyScalar(Math.cos(thL)).addScaledVector(UL, -Math.sin(thL)).normalize(),
-                L: DL.clone().multiplyScalar(Math.sin(thL)).addScaledVector(UL, Math.cos(thL)).normalize(),
-                N: new THREE.Vector3().crossVectors(DL, UL).normalize()
-            };
-            targetL = rig.handTarget(false, butt, basisL, { f: 0.6, n: 0.028, l: 0.004 });
+            const Fb = DL.clone().multiplyScalar(0.76).addScaledVector(XL, 0.44).addScaledVector(UL, -0.36).normalize();
+            const Lb = UL.clone().multiplyScalar(0.86).addScaledVector(DL, 0.51);
+            Lb.addScaledVector(Fb, -Lb.dot(Fb)).normalize();
+            const Nb = new THREE.Vector3().crossVectors(Fb, Lb).normalize();
+            targetL = rig.handTarget(false, butt, { F: Fb, L: Lb, N: Nb }, { f: 0.62, n: 0.026, l: 0.005 });
         }
         const poleL = this.bodyPoint(F, pose.poleL, new THREE.Vector3());
         const wl = W * this.leftW;
-        rig.solveHand(false, targetL, poleL, wl);
+        rig.solveHand(false, targetL, poleL, wl, torso);
 
         // jari menggenggam
         const curlR = W * pose.curl;
@@ -2185,6 +2215,7 @@ const PandoraFishing = {
     },
 
     pinPoint(i, v) {
+        if (!v || !Number.isFinite(v.x + v.y + v.z)) return;
         const p = this.pts, q = this.prev;
         q[i * 3] = p[i * 3]; q[i * 3 + 1] = p[i * 3 + 1]; q[i * 3 + 2] = p[i * 3 + 2];
         p[i * 3] = v.x; p[i * 3 + 1] = v.y; p[i * 3 + 2] = v.z;
@@ -2268,9 +2299,9 @@ const PandoraFishing = {
             pin[FISH_HOOK] = 0;
         }
         this.inv[FISH_HOOK] = 0.6;
-        // integrasi verlet dengan koreksi waktu
+        // integrasi verlet dengan koreksi waktu (dibatasi agar lonjakan dt / jeda tab tidak meledakkan senar jadi NaN)
         const dt0 = this.lastDt || dt;
-        const ratio = dt0 > 0 ? dt / dt0 : 1;
+        const ratio = THREE.MathUtils.clamp(dt0 > 1e-4 ? dt / dt0 : 1, 0.25, 2.0);
         this.lastDt = dt;
         // redaman per detik (bukan per frame): saat waktu dilambatkan (roda L1 / tas) redaman per frame
         // menghabiskan kecepatan sebelum gravitasi sempat bekerja, sehingga kail tampak melayang di udara
@@ -2278,6 +2309,12 @@ const PandoraFishing = {
         for (let i = 1; i < n; i++) {
             if (pin[i]) continue;
             const ix = i * 3;
+            if (!Number.isFinite(p[ix] + p[ix + 1] + p[ix + 2] + q[ix] + q[ix + 1] + q[ix + 2])) {
+                p[ix] = q[ix] = tip.x;
+                p[ix + 1] = q[ix + 1] = tip.y - i * 0.05;
+                p[ix + 2] = q[ix + 2] = tip.z;
+                continue;
+            }
             const under = this.isUnderwater(p[ix], p[ix + 1], p[ix + 2]);
             const damp = under ? dampWater : dampAir;
             const grav = under ? (i >= FISH_SINKER ? 2.5 : 0.6) : FISH_GRAVITY;
@@ -3226,6 +3263,7 @@ const PandoraFishing = {
     // opt.id = id sampel khusus, opt.pos = posisi dunia (suara 3D)
     sound(kind, vol = 1, opt) {
         const S = window.PandoraSFX;
+        if (S && S.isInMenu && S.isInMenu()) return;
         if (S) {
             const id = (opt && opt.id) || FISH_SFX_IDS[kind];
             if (id && S.play(id, { vol, pos: opt && opt.pos, ref: 5 })) return;

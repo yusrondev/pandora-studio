@@ -334,6 +334,7 @@ function animate(rafTs) {
     if (window.PandoraGamePaused) {
         clock.getDelta();
         if (window.PandoraMotionBlur) PandoraMotionBlur.reset();
+        if (window.PandoraSFX && PandoraSFX.silence) PandoraSFX.silence(0.15);
         // Hemat suhu & baterai saat menu jeda/pengaturan terbuka: cukup gambar ulang tiap 10 frame (~6 FPS)
         if (!window.PandoraRenderHold && frameCounter % 10 === 0) renderSceneTo(null);
         return;
@@ -525,11 +526,21 @@ function animate(rafTs) {
         }
     }
 
-    // Posisi kamera tidak valid juga membuat layar kosong: kembali ke posisi valid terakhir
+    // Posisi / rotasi / FOV kamera tidak valid membuat layar putih kosong: pulihkan ke nilai aman terakhir
     if (Number.isFinite(camera.position.x + camera.position.y + camera.position.z)) {
         lastValidCameraPosition.copy(camera.position);
     } else {
         camera.position.copy(lastValidCameraPosition);
+    }
+    if (!Number.isFinite(camera.quaternion.x + camera.quaternion.y + camera.quaternion.z + camera.quaternion.w)) {
+        camera.quaternion.identity();
+        if (typeof controls !== 'undefined' && controls && controls.target && Number.isFinite(controls.target.x + controls.target.y + controls.target.z)) {
+            camera.lookAt(controls.target);
+        }
+    }
+    if (!Number.isFinite(camera.fov) || camera.fov < 5 || camera.fov > 150) {
+        camera.fov = 60;
+        camera.updateProjectionMatrix();
     }
 
     if (typeof BossKillCam !== 'undefined') BossKillCam.beforeRender(realDelta);

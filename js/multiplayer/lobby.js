@@ -116,6 +116,7 @@
             if (!this.root) this.build();
             this.root.classList.add('open');
             document.body.classList.add('mp-lobby-open');
+            if (window.PandoraSFX && PandoraSFX.silence) PandoraSFX.silence(0.15);
             this.view = Net.room ? 'room' : 'menu';
             this.render();
             fetchMapList().then(list => { this.mapList = list; this.render(); }).catch(() => {});
@@ -854,12 +855,14 @@
             Net.inGame = false;
             if (Net.room) Net.leaveRoom();
             if (window.PandoraRemotePlayers) PandoraRemotePlayers.stop();
+            if (window.PandoraSFX && PandoraSFX.silence) PandoraSFX.silence(0.15);
             this.hideHud();
         },
 
         endLocalGame() {
             Net.inGame = false;
             if (window.PandoraRemotePlayers) PandoraRemotePlayers.stop();
+            if (window.PandoraSFX && PandoraSFX.silence) PandoraSFX.silence(0.15);
             this.hideHud();
             if (typeof SettingsPanel !== 'undefined' && SettingsPanel.isOpen) {
                 SettingsPanel.onClose = null;

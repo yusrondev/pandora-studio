@@ -724,8 +724,17 @@ const PandoraWeather = {
     },
 
     // ---------- Suara hujan (derau tersaring, tanpa file audio) ----------
+    stopAudio(fade = 0.1) {
+        if (this.audio && this.audio.gain && this.audio.ctx) {
+            this.audio.gain.gain.setTargetAtTime(0, this.audio.ctx.currentTime, Math.max(0.02, fade * 0.4));
+        }
+    },
+
     updateAudio() {
-        const playing = (typeof isPlayMode !== 'undefined' && isPlayMode) || !!window.PANDORA_RUNTIME;
+        const inMenu = !!(window.PandoraGamePaused || window.PandoraRenderHold ||
+            (window.PandoraLobby && PandoraLobby.isOpen && PandoraLobby.isOpen()) ||
+            document.getElementById('game-title-screen'));
+        const playing = !inMenu && ((typeof isPlayMode !== 'undefined' && isPlayMode) || !!window.PANDORA_RUNTIME);
         const level = playing && this.type === 'rain' ? this.precip : 0;
         const fx = typeof foxSoundFX !== 'undefined' ? foxSoundFX : null;
         if (!fx || !fx.ctx) return;

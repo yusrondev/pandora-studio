@@ -107,8 +107,15 @@ const PandoraFishingRig = {
         for (const bn of this.touched) {
             const w = this.written.get(bn);
             const base = this.base.get(bn);
-            if (w && base && bn.quaternion.equals(w)) bn.quaternion.copy(base);
-            if (base) base.copy(bn.quaternion); else this.base.set(bn, bn.quaternion.clone());
+            const q = bn.quaternion;
+            const finite = Number.isFinite(q.x + q.y + q.z + q.w);
+            if (!finite) {
+                if (base && Number.isFinite(base.x + base.y + base.z + base.w)) q.copy(base);
+                else q.identity();
+            } else if (w && base && q.equals(w)) {
+                q.copy(base);
+            }
+            if (base) base.copy(q); else this.base.set(bn, q.clone());
         }
         this.character.root.updateMatrixWorld(true);
         return true;
@@ -134,8 +141,11 @@ const PandoraFishingRig = {
 
     // ---------- Utilitas rotasi dunia ----------
     setWorldQuat(bone, q) {
+        if (!bone || !q || !Number.isFinite(q.x + q.y + q.z + q.w)) return;
         bone.parent.getWorldQuaternion(this._q1).invert();
-        bone.quaternion.copy(this._q1.multiply(q));
+        this._q1.multiply(q);
+        if (!Number.isFinite(this._q1.x + this._q1.y + this._q1.z + this._q1.w)) return;
+        bone.quaternion.copy(this._q1);
         bone.updateMatrixWorld(true);
     },
 
@@ -186,8 +196,8 @@ const PandoraFishingRig = {
         list[0].updateMatrixWorld(true);
     },
 
-    // ---------- IK dua tulang (bahu-siku-pergelangan) ----------
-    solveArm(upper, lower, hand, target, pole) {
+    // ---------- IK dua tulang (bahu-siku-pergelangan) dengan penolak silinder badan/rompi ----------
+    solveArm(upper, lower, hand, target, pole, torso) {
         const a = upper.getWorldPosition(this._v1);
         const b = lower.getWorldPosition(this._v2);
         const c = hand.getWorldPosition(this._v3);
@@ -205,6 +215,46 @@ const PandoraFishingRig = {
         const sinA = Math.sqrt(1 - cosA * cosA);
         const elbow = a.clone().addScaledVector(dir, cosA * la).addScaledVector(pv, sinA * la);
         const wrist = a.clone().addScaledVector(dir, d);
+        // Dorong siku & lengan bawah keluar dari silinder dada/rompi sambil mempertahankan panjang tulang persis
+        if (torso && torso.hips && torso.chest && sinA > 0.02) {
+            const segY = Math.max(0.25, torso.chest.y - torso.hips.y);
+            const clearE = torso.radius + 0.13;
+            const clearM = torso.radius + 0.11;
+            for (let it = 0; it < 3; it++) {
+                let pushed = false;
+                // Cek siku & titik tengah lengan bawah terhadap sumbu badan (pinggul -> dada)
+                for (let k = 0; k < 2; k++) {
+                    const px = k === 0 ? elbow.x : (elbow.x * 0.52 + wrist.x * 0.48);
+                    const py = k === 0 ? elbow.y : (elbow.y * 0.52 + wrist.y * 0.48);
+                    const pz = k === 0 ? elbow.z : (elbow.z * 0.52 + wrist.z * 0.48);
+                    const tH = THREE.MathUtils.clamp((py - torso.hips.y) / segY, -0.1, 1.05);
+                    const cX = torso.hips.x + (torso.chest.x - torso.hips.x) * tH;
+                    const cZ = torso.hips.z + (torso.chest.z - torso.hips.z) * tH;
+                    const dx = px - cX, dz = pz - cZ;
+                    const dXZ = Math.hypot(dx, dz);
+                    const lim = k === 0 ? clearE : clearM;
+                    if (dXZ < lim) {
+                        const push = (lim - dXZ) * (k === 0 ? 1.05 : 1.45);
+                        if (dXZ > 1e-4) {
+                            elbow.x += (dx / dXZ) * push;
+                            elbow.z += (dz / dXZ) * push;
+                        } else if (torso.fwd) {
+                            elbow.addScaledVector(torso.fwd, push);
+                        }
+                        if (torso.fwd) elbow.addScaledVector(torso.fwd, push * 0.35);
+                        pushed = true;
+                    }
+                }
+                if (!pushed) break;
+                // Proyeksikan kembali ke lingkaran IK eksak (jarak la dari bahu, lb dari pergelangan)
+                pv.copy(elbow).sub(a);
+                pv.addScaledVector(dir, -pv.dot(dir));
+                if (pv.lengthSq() > 1e-10) {
+                    pv.normalize();
+                    elbow.copy(a).addScaledVector(dir, cosA * la).addScaledVector(pv, sinA * la);
+                }
+            }
+        }
         this.rotateToward(upper, b.clone().sub(a), elbow.sub(a));
         const b2 = lower.getWorldPosition(new THREE.Vector3());
         const c2 = hand.getWorldPosition(new THREE.Vector3());
@@ -249,13 +299,13 @@ const PandoraFishingRig = {
     },
 
     // Lengan diarahkan ke target lalu dicampur dengan pose animasi sebesar w
-    solveHand(isRight, target, pole, w) {
+    solveHand(isRight, target, pole, w, torso) {
         if (w <= 0.001) return;
         const B = this.bones;
         const upper = isRight ? B.rArm : B.lArm, lower = isRight ? B.rFore : B.lFore, hb = isRight ? B.rHand : B.lHand;
         const list = [upper, lower, hb];
         const before = this.snapshot(list);
-        this.solveArm(upper, lower, hb, target.wristTarget, pole);
+        this.solveArm(upper, lower, hb, target.wristTarget, pole, torso);
         this.setHandQuat(lower, hb, target.qHand);
         this.blend(list, before, w);
         upper.updateMatrixWorld(true);
@@ -287,15 +337,17 @@ const PandoraFishingRig = {
     // Kepala & leher menoleh ke titik (dibatasi supaya tidak patah)
     lookAt(target, faceDir, w) {
         const { neck, head } = this.bones;
-        if (!head || w <= 0.001 || !target) return;
+        if (!head || w <= 0.001 || !target || !faceDir) return;
+        if (!Number.isFinite(target.x + target.y + target.z) || !Number.isFinite(faceDir.x + faceDir.y + faceDir.z)) return;
         const hp = head.getWorldPosition(new THREE.Vector3());
+        if (!Number.isFinite(hp.x + hp.y + hp.z)) return;
         const want = target.clone().sub(hp);
-        if (want.lengthSq() < 1e-6) return;
+        if (!(want.lengthSq() > 1e-6)) return;
         want.normalize();
         // batasi menunduk/mendongak dan menoleh
         const flat = new THREE.Vector3(want.x, 0, want.z);
         const faceFlat = new THREE.Vector3(faceDir.x, 0, faceDir.z);
-        if (flat.lengthSq() < 1e-8 || faceFlat.lengthSq() < 1e-8) return;
+        if (!(flat.lengthSq() > 1e-8) || !(faceFlat.lengthSq() > 1e-8)) return;
         flat.normalize();
         faceFlat.normalize();
         // sudut putar di sumbu +Y dari arah badan ke arah target
@@ -304,9 +356,12 @@ const PandoraFishingRig = {
         const pitch = THREE.MathUtils.clamp(Math.asin(THREE.MathUtils.clamp(want.y, -1, 1)), -0.6, 0.45);
         const up = new THREE.Vector3(0, 1, 0);
         const dir = faceFlat.clone().applyAxisAngle(up, yaw);
-        const side = new THREE.Vector3().crossVectors(dir, up).normalize();
+        const side = new THREE.Vector3().crossVectors(dir, up);
+        if (!(side.lengthSq() > 1e-8)) return;
+        side.normalize();
         dir.applyAxisAngle(side, pitch);
         const q = new THREE.Quaternion().setFromUnitVectors(faceFlat, dir);
+        if (!Number.isFinite(q.x + q.y + q.z + q.w)) return;
         const qPart = new THREE.Quaternion();
         if (neck) {
             qPart.identity().slerp(q, 0.4 * w);

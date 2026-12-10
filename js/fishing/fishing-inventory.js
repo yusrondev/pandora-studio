@@ -235,17 +235,17 @@ const PandoraCharPreview = {
     _q3: new THREE.Quaternion(),
     _m1: new THREE.Matrix4(),
     _col: new THREE.Color(),
-    _clearCol: new THREE.Color(0x090c11),
+    _clearCol: new THREE.Color(0x110d09),
 
     ensureStudio() {
         if (this.group) return;
         this.cam = new THREE.PerspectiveCamera(30, 1, 0.1, 60);
         const g = new THREE.Group();
         g.name = 'InvPreviewStudio';
-        g.add(new THREE.HemisphereLight(0xd8e6f6, 0x1a1f2a, 0.98));
-        const key = new THREE.DirectionalLight(0xfff4e6, 1.55);
-        const rim = new THREE.DirectionalLight(0x6ea8e0, 1.0);
-        const accent = new THREE.DirectionalLight(0xe86452, 0.36);
+        g.add(new THREE.HemisphereLight(0xe8dfd0, 0x241a11, 0.98));
+        const key = new THREE.DirectionalLight(0xfff1dc, 1.55);
+        const rim = new THREE.DirectionalLight(0x58b5ac, 1.05);
+        const accent = new THREE.DirectionalLight(0xd69650, 0.42);
         [key, rim, accent].forEach((l) => { g.add(l); g.add(l.target); });
         this.keyLight = key; this.rimLight = rim; this.accentLight = accent;
 
@@ -253,16 +253,16 @@ const PandoraCharPreview = {
         cv.width = 256; cv.height = 256;
         const c = cv.getContext('2d');
         const grd = c.createRadialGradient(128, 128, 12, 128, 128, 124);
-        grd.addColorStop(0, 'rgba(34, 42, 58, 0.65)');
-        grd.addColorStop(0.55, 'rgba(20, 26, 38, 0.32)');
-        grd.addColorStop(0.82, 'rgba(14, 18, 26, 0.08)');
-        grd.addColorStop(1, 'rgba(9, 12, 17, 0)');
+        grd.addColorStop(0, 'rgba(48, 36, 24, 0.68)');
+        grd.addColorStop(0.55, 'rgba(30, 22, 15, 0.34)');
+        grd.addColorStop(0.82, 'rgba(18, 14, 10, 0.08)');
+        grd.addColorStop(1, 'rgba(14, 10, 7, 0)');
         c.fillStyle = grd;
         c.fillRect(0, 0, 256, 256);
-        c.strokeStyle = 'rgba(232, 90, 74, 0.24)';
+        c.strokeStyle = 'rgba(88, 181, 172, 0.30)';
         c.lineWidth = 2;
         c.beginPath(); c.arc(128, 128, 88, 0, Math.PI * 2); c.stroke();
-        c.strokeStyle = 'rgba(220, 232, 248, 0.12)';
+        c.strokeStyle = 'rgba(216, 170, 114, 0.18)';
         c.lineWidth = 1.5;
         c.beginPath(); c.arc(128, 128, 108, 0, Math.PI * 2); c.stroke();
         const discGeo = new THREE.CircleGeometry(1.18, 48);

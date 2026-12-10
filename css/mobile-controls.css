@@ -102,12 +102,12 @@
     justify-content: center;
     gap: 4px;
     padding: 0;
-    background: rgba(255, 255, 255, 0.05);
-    border: 1.5px solid rgba(255, 255, 255, 0.34);
+    background: rgba(24, 18, 13, 0.52);
+    border: 1.5px solid rgba(216, 170, 114, 0.52);
     border-radius: 50%;
 }
 body.play-mode-active:not(.cinematic-playing) #btn-game-pause.touch { display: flex; }
-#btn-game-pause i { display: block; width: 3px; height: 13px; background: rgba(255, 255, 255, 0.85); }
+#btn-game-pause i { display: block; width: 3px; height: 13px; background: rgba(244, 236, 220, 0.9); }
 
 /* HUD ponsel: bar boss di atas tengah dan bar pemain di bawah tengah, sejajar di sumbu yang sama
    dan di antara kedua ibu jari, sehingga tidak tertutup tangan dan tidak menimpa area pertarungan. */
@@ -165,8 +165,8 @@ body.play-mode-active:not(.cinematic-playing) #btn-game-pause.touch { display: f
     align-items: center;
     justify-content: center;
     padding: 0 30px;
-    background: #000;
-    color: #e8e4da;
+    background: #110d09;
+    color: #f4ecdc;
     font: 500 16px/1.5 'Inter', 'Segoe UI', sans-serif;
     text-align: center;
 }

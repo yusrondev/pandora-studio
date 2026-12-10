@@ -20,8 +20,8 @@
     justify-content: center;
     padding: clamp(14px, 3.2vh, 34px) clamp(14px, 4vw, 56px);
     background:
-        radial-gradient(70% 60% at 78% 18%, rgba(224, 173, 92, 0.07), transparent 70%),
-        radial-gradient(140% 110% at 50% 0%, #1a1c21 0%, #0f1013 58%, #060607 100%);
+        radial-gradient(70% 60% at 78% 18%, rgba(88, 181, 172, 0.12), transparent 70%),
+        radial-gradient(140% 110% at 50% 0%, #241b13 0%, #15100b 58%, #0c0906 100%);
     color: var(--mp-text);
     font: 500 14px 'Inter', -apple-system, 'Segoe UI', Roboto, sans-serif;
     overflow: auto;
@@ -265,8 +265,8 @@ body.cinematic-playing #mp-nametags { display: none; }
 .mp-hchat-line { padding: 0 2px; text-shadow: 0 0 3px rgba(0, 0, 0, 0.95), 0 1px 2px #000; transition: opacity 1s; overflow-wrap: anywhere; }
 .mp-hchat-line b { color: #f0c879; font-weight: 600; }
 .mp-hchat-line.fade { opacity: 0; }
-.mp-hchat-row { display: none; align-items: center; gap: 8px; height: 30px; padding: 0 10px; background: linear-gradient(90deg, rgba(8, 9, 11, 0.78), rgba(8, 9, 11, 0.3)); border-left: 2px solid #d8a24a; pointer-events: auto; }
-.mp-hchat-row kbd { font: 600 9px 'Inter', sans-serif; letter-spacing: 0.1em; color: #d8a24a; text-transform: uppercase; }
+.mp-hchat-row { display: none; align-items: center; gap: 8px; height: 30px; padding: 0 10px; background: linear-gradient(90deg, rgba(22, 16, 11, 0.86), rgba(22, 16, 11, 0.36)); border-left: 2px solid #58b5ac; pointer-events: auto; }
+.mp-hchat-row kbd { font: 600 9px 'Inter', sans-serif; letter-spacing: 0.1em; color: #7ad2c9; text-transform: uppercase; }
 .mp-hchat-input { flex: 1; min-width: 0; height: 100%; padding: 0; background: none; border: 0; color: #fff; font: inherit; outline: none; }
 .mp-hchat-input::placeholder { color: rgba(242, 238, 230, 0.4); }
 .mp-hud.typing .mp-hchat-row { display: flex; }

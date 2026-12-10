@@ -1,14 +1,14 @@
-/* Panel pengaturan: senada dengan Inventory UI (dark obsidian, garis tipis, aksen coral, rapat & ramah mobile) */
+/* Panel pengaturan & jeda: senada Hookland (kayu coklat gelap hangat + aksen biru-kehijauan sungai) */
 #pset-overlay {
-    --ps-bg: rgba(11, 15, 22, 0.96);
-    --ps-bg-2: rgba(16, 21, 30, 0.96);
-    --ps-line: rgba(224, 234, 248, 0.11);
-    --ps-line-hi: rgba(224, 234, 248, 0.26);
-    --ps-ink: #eef2f7;
-    --ps-muted: rgba(214, 224, 238, 0.58);
-    --ps-dim: rgba(214, 224, 238, 0.4);
-    --ps-accent: #e85a4a;
-    --ps-accent-soft: rgba(232, 90, 74, 0.2);
+    --ps-bg: rgba(24, 18, 13, 0.97);
+    --ps-bg-2: rgba(34, 26, 18, 0.97);
+    --ps-line: rgba(216, 170, 114, 0.18);
+    --ps-line-hi: rgba(216, 170, 114, 0.36);
+    --ps-ink: #f4ecdc;
+    --ps-muted: rgba(232, 217, 194, 0.64);
+    --ps-dim: rgba(232, 217, 194, 0.42);
+    --ps-accent: #58b5ac;
+    --ps-accent-soft: rgba(88, 181, 172, 0.22);
     --ps-cond: 'DIN Condensed', 'Bahnschrift SemiCondensed', 'Bahnschrift', 'Roboto Condensed', 'Arial Narrow', sans-serif-condensed, sans-serif;
     position: fixed;
     inset: 0;
@@ -17,7 +17,7 @@
     align-items: center;
     justify-content: center;
     padding: max(8px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
-    background: rgba(5, 7, 11, 0.78);
+    background: rgba(10, 8, 5, 0.78);
     backdrop-filter: blur(6px);
     font-family: 'Inter', 'Segoe UI', Roboto, sans-serif;
     user-select: none;
@@ -36,7 +36,7 @@
     border: 1px solid var(--ps-line);
     border-top: 2px solid var(--ps-accent);
     border-radius: 2px;
-    box-shadow: 0 22px 54px rgba(0, 0, 0, 0.72), 0 0 24px rgba(232, 90, 74, 0.08);
+    box-shadow: 0 22px 54px rgba(0, 0, 0, 0.72), 0 0 24px rgba(88, 181, 172, 0.1);
     color: var(--ps-ink);
     overflow: hidden;
     animation: inv-fade 0.14s ease-out;
@@ -73,13 +73,13 @@
     cursor: pointer;
     transition: border-color 0.12s, background 0.12s, color 0.12s;
 }
-.pset-close:hover { background: rgba(232, 90, 74, 0.18); border-color: var(--ps-accent); color: #fff; }
+.pset-close:hover { background: rgba(88, 181, 172, 0.2); border-color: var(--ps-accent); color: #fff; }
 
 .pset-body {
     padding: 8px 14px 10px;
     overflow-y: auto;
     scrollbar-width: thin;
-    scrollbar-color: rgba(224, 234, 248, 0.2) transparent;
+    scrollbar-color: rgba(216, 170, 114, 0.24) transparent;
 }
 
 .pset-section {
@@ -115,7 +115,7 @@
 
 .pset-label {
     text-align: right;
-    color: rgba(224, 234, 248, 0.78);
+    color: rgba(244, 236, 220, 0.84);
     font: 600 11.5px/1.2 'Inter', sans-serif;
 }
 
@@ -124,7 +124,7 @@
     gap: 2px;
     padding: 2px;
     min-width: 0;
-    background: rgba(6, 8, 12, 0.65);
+    background: rgba(12, 9, 6, 0.72);
     border: 1px solid var(--ps-line);
     border-radius: 2px;
 }
@@ -155,7 +155,7 @@
     width: 22px;
     height: 22px;
     padding: 0;
-    background: rgba(6, 8, 12, 0.7);
+    background: rgba(12, 9, 6, 0.74);
     border: 1px solid var(--ps-line-hi);
     border-radius: 2px;
     cursor: pointer;
@@ -165,7 +165,7 @@
 .pset-check.on {
     background: var(--ps-accent);
     border-color: var(--ps-accent);
-    box-shadow: 0 0 10px rgba(232, 90, 74, 0.35);
+    box-shadow: 0 0 10px rgba(88, 181, 172, 0.38);
 }
 .pset-check.on::after {
     content: '';
@@ -217,7 +217,7 @@
     border-color: var(--ps-accent);
     color: #fff;
 }
-.pset-action.primary:hover { background: var(--ps-accent); }
+.pset-action.primary:hover { background: var(--ps-accent); color: #0c1716; }
 
 /* Mobile landscape & layar pendek: rapat seperti Inventory */
 @media (max-height: 500px) {
@@ -266,9 +266,9 @@
     justify-content: center;
     padding-left: 9vw;
     background:
-        radial-gradient(60% 70% at 85% 30%, rgba(224, 173, 92, 0.08), transparent 70%),
-        linear-gradient(90deg, #060607 0%, #111215 50%, #1a1c21 100%);
-    color: #ece7db;
+        radial-gradient(60% 70% at 85% 30%, rgba(88, 181, 172, 0.12), transparent 70%),
+        linear-gradient(90deg, #110d09 0%, #1a140e 50%, #221a12 100%);
+    color: #f4ecdc;
     user-select: none;
     -webkit-user-select: none;
     cursor: default;
@@ -285,10 +285,10 @@
     color: #f6efe0;
     text-shadow: 0 4px 30px rgba(0, 0, 0, 0.7);
 }
-#game-title-screen h1::after { content: ''; display: block; width: 90px; height: 2px; margin: 26px 0 34px; background: linear-gradient(90deg, #e0ad5c, transparent); }
+#game-title-screen h1::after { content: ''; display: block; width: 90px; height: 2px; margin: 26px 0 34px; background: linear-gradient(90deg, #58b5ac, #d69952, transparent); }
 
 .game-menu { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
-.game-menu-sub { margin: -14px 0 14px 10px; font: 700 12px 'Inter', sans-serif; letter-spacing: 0.32em; text-transform: uppercase; color: #e0ad5c; }
+.game-menu-sub { margin: -14px 0 14px 10px; font: 700 12px 'Inter', sans-serif; letter-spacing: 0.32em; text-transform: uppercase; color: #58b5ac; }
 .game-menu button.game-menu-back { margin-top: 10px; height: 38px; font-size: 16px; color: #6b665d; }
 .game-menu button.game-menu-back.active { color: #cfc8ba; }
 .game-menu button {
@@ -314,11 +314,11 @@
     width: 8px;
     height: 8px;
     margin-top: -4px;
-    background: #e0ad5c;
+    background: #58b5ac;
     transform: rotate(45deg) scale(0);
     transition: transform 0.18s ease-out;
 }
-.game-menu button.active { color: #fff; padding-left: 42px; background: linear-gradient(90deg, rgba(224, 173, 92, 0.16), transparent 75%); }
+.game-menu button.active { color: #fff; padding-left: 42px; background: linear-gradient(90deg, rgba(88, 181, 172, 0.2), transparent 75%); }
 .game-menu button.active::before { transform: rotate(45deg) scale(1); }
 .game-menu-hints { position: absolute; left: 9vw; bottom: max(28px, env(safe-area-inset-bottom)); z-index: 1; display: flex; gap: 22px; font: 700 11px 'Inter', sans-serif; letter-spacing: 0.2em; text-transform: uppercase; color: #6b665d; }
 .game-menu-hints span { display: inline-flex; align-items: center; gap: 8px; }

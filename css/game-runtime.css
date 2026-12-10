@@ -15,7 +15,7 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    background: #000;
+    background: #110d09;
     animation: game-splash-out 0.4s 1.3s ease-in forwards;
     pointer-events: none;
 }

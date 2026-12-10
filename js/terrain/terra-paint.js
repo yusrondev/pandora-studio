@@ -4779,10 +4779,11 @@ float wetK(){ float sub = smoothstep(uWetW + .05, uWetW - .01, vWetY); // terend
         colGrid = new Map(); colDirty = false;
         PLANTS.forEach((P, k) => { // batu: masuk ke semua sel yang tersentuh lingkaran batasnya
             if (P.tree || !P.solid || !FL[k].length) return;
+            const isCliff = P.id === 'cliff';
             for (const it of FL[k]) {
                 const L = rockLocal(k, (it.v || 0) % P.variants), rb = L.rmax * it.s * Math.max(1, it.sy) * 1.05 + 0.05;
                 if (rb < 0.12) continue;
-                const e = { rock: true, it, k, rb, st: 0 };
+                const e = { rock: true, cliff: isCliff, it, k, rb, st: 0 };
                 for (let ix = Math.floor((it.x - rb) / COL_CELL); ix <= Math.floor((it.x + rb) / COL_CELL); ix++)
                     for (let iz = Math.floor((it.z - rb) / COL_CELL); iz <= Math.floor((it.z + rb) / COL_CELL); iz++) {
                         const key = colKey(ix, iz); let arr = colGrid.get(key); if (!arr) colGrid.set(key, arr = []); arr.push(e);
@@ -4808,13 +4809,14 @@ float wetK(){ float sub = smoothstep(uWetW + .05, uWetW - .01, vWetY); // terend
     // Dorong lingkaran (x, z, radius) keluar dari batang & garis. Mengembalikan geseran {dx, dz} atau null.
     // (prevX, prevZ) = posisi aman frame sebelumnya: garis collision diuji sebagai sapuan dari posisi itu, jadi
     // langkah besar (lari, dodge, FPS rendah) tidak bisa melompati garis. Sisi yang dipakai selalu sisi asal.
-    const _colOut = { dx: 0, dz: 0 };
+    const _colOut = { dx: 0, dz: 0, crashDx: 0, crashDz: 0, crashTopY: -Infinity };
     TP.collideCircle = function (x, z, y, rad, prevX, prevZ) {
         // garis collision tetap aktif walau material landscape belum / tidak bisa disiapkan (mis. tanpa WebGL2)
         const trees = TP.ready;
         if (!trees && !CLINES.length) return null;
         if (trees && (colDirty || !colGrid)) buildColGrid();
         let px = x, pz = z;
+        let crashDx = 0, crashDz = 0, crashTopY = -Infinity;
         const sweep = Number.isFinite(prevX) && Number.isFinite(prevZ) && Math.hypot(x - prevX, z - prevZ) < 6; // > 6 m = teleport / respawn
         if (sweep && CLINES.length) {
             // potong lintasan prev -> sekarang dengan tiap segmen; bila menyeberang, kembalikan ke sisi asal
@@ -4846,12 +4848,26 @@ float wetK(){ float sub = smoothstep(uWetW + .05, uWetW - .01, vWetY); // terend
                         const it = e.it, ddx = px - it.x, ddz = pz - it.z, mr = e.rb + rad; if (ddx * ddx + ddz * ddz >= mr * mr) continue;
                         const rc = rockShape(e); if (!rc) continue;
                         if (y !== undefined && y > rc.top - 0.2) continue; // di atas batu (melompat / turun dari tebing)
-                        if (rockPush(rc, it.x, it.z, px, pz, rad)) { px = _rockOut.x; pz = _rockOut.z; }
+                        if (rockPush(rc, it.x, it.z, px, pz, rad)) {
+                            const pdx = _rockOut.x - px, pdz = _rockOut.z - pz;
+                            px = _rockOut.x; pz = _rockOut.z;
+                            // Tebing (cliff) tidak menyebabkan karakter jatuh saat ditabrak berlari
+                            if (!e.cliff) {
+                                crashDx += pdx; crashDz += pdz;
+                                if (rc.top > crashTopY) crashTopY = rc.top;
+                            }
+                        }
                         continue;
                     }
                     const dx = px - e.x, dz = pz - e.z, md = e.r + rad, d2 = dx * dx + dz * dz; if (d2 >= md * md) continue;
-                    if (y !== undefined && y > heightAt(e.tx, e.tz) + e.h) continue; // di atas batang (mis. melompat dari tebing)
-                    const d = Math.sqrt(d2); if (d > 1e-4) { px += dx / d * (md - d); pz += dz / d * (md - d); } else px += md;
+                    const topH = heightAt(e.tx, e.tz) + e.h;
+                    if (y !== undefined && y > topH) continue; // di atas batang (mis. melompat dari tebing)
+                    const d = Math.sqrt(d2);
+                    const pdx = d > 1e-4 ? (dx / d * (md - d)) : md;
+                    const pdz = d > 1e-4 ? (dz / d * (md - d)) : 0;
+                    px += pdx; pz += pdz;
+                    crashDx += pdx; crashDz += pdz;
+                    if (topH > crashTopY) crashTopY = topH;
                 }
             }
             for (const l of CLINES) {
@@ -4873,7 +4889,9 @@ float wetK(){ float sub = smoothstep(uWetW + .05, uWetW - .01, vWetY); // terend
             }
         }
         if (px === x && pz === z) return null;
-        _colOut.dx = px - x; _colOut.dz = pz - z; return _colOut;
+        _colOut.dx = px - x; _colOut.dz = pz - z;
+        _colOut.crashDx = crashDx; _colOut.crashDz = crashDz; _colOut.crashTopY = crashTopY;
+        return _colOut;
     };
     // tampilan garis di editor: dinding tipis transparan 2 m mengikuti tanah + garis atas
     function buildLineMeshes() {

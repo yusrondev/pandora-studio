@@ -719,13 +719,14 @@ window.PandoraPadMoves = PandoraPadMoves;
        - Semua kontrol interaksi (analog, WASD, segitiga, kotak, bulat, silang, tas) dinonaktifkan sementara,
          HANYA perputaran kamera yang tetap bebas digerakkan pemain.
        ========================================================= */
-    const FALL_SPEED = 1.08;
-    const REST_DUR = 0.38;
-    const BLEND_UP_DUR = 0.55;
-    const GETUP_SPEED = 1.38;
-    const GETUP_END_CAP = 6.45; // Di t=6.45s getting-up.fbx sudah tegak sempurna menyamai idle
-    const RECOVER_DUR = 0.38;
-    const CRASH_COOLDOWN = 1.5;
+    const FALL_SPEED = 1.18;
+    const REST_DUR = 0.12;
+    const BLEND_UP_DUR = 0.34;
+    const GETUP_START_T = 0.85; // Lewati 0.85s awal berbaring diam agar langsung mulai mendorong tubuh bangun
+    const GETUP_SPEED = 2.35;   // Bangun cepat & sigap (~2.1s) namun tetap mulus
+    const GETUP_END_CAP = 5.85; // Di t=5.85s sudah tegak berdiri, langsung berbaur halus ke idle
+    const RECOVER_DUR = 0.24;
+    const CRASH_COOLDOWN = 1.3;
 
     function normAngle(a) {
         while (a > Math.PI) a -= Math.PI * 2;
@@ -796,6 +797,9 @@ window.PandoraPadMoves = PandoraPadMoves;
         slideVx: 0,
         slideVz: 0,
         slideT: 0,
+        spinYawVel: 0,
+        fallMode: 'side',     // 'forward_over' | 'forward_side' | 'side'
+        pendingVaultVy: 0,
         _char: null,
         _deltaYaw: 0,
         _getUpEndT: GETUP_END_CAP,
@@ -828,6 +832,10 @@ window.PandoraPadMoves = PandoraPadMoves;
                 a.setLoop(THREE.LoopOnce, 1);
                 a.clampWhenFinished = true;
                 a.setEffectiveWeight(0);
+                if (c.isRemotePlayer) {
+                    a.enabled = true;
+                    a.play();
+                }
                 return a;
             };
 
@@ -880,7 +888,77 @@ window.PandoraPadMoves = PandoraPadMoves;
             return !!this.ensureActions(c);
         },
 
-        trigger(c, nx, nz, runSpd) {
+        // Cek apakah titik daratan (x, z) bebas dari pohon, tebing/batu tinggi, objek 3D tinggi, dan air dalam
+        probeSpotClear(x, z, footY) {
+            const mapHalf = (typeof groundSize !== 'undefined' ? groundSize : 80) / 2;
+            if (Math.abs(x) >= mapHalf - 1.5 || Math.abs(z) >= mapHalf - 1.5) return false;
+            const gy = (typeof getTerrainHeightFast === 'function') ? getTerrainHeightFast(x, z) : footY;
+            if (Math.abs(gy - footY) > 1.35) return false;
+
+            // Jangan jatuh tercebur ke air dalam
+            const TP = window.TerraPaint;
+            if (TP && TP.ready && TP.waterDepthAt && TP.waterDepthAt(x, z) > 0.45) return false;
+            if (typeof isWaterAtWorld === 'function' && isWaterAtWorld(x, z)) {
+                const wl = (typeof getWaterCurrentLevel === 'function') ? getWaterCurrentLevel() : 0;
+                if (wl - gy > 0.45) return false;
+            }
+
+            // Cek batang pohon standar
+            if (typeof treesList !== 'undefined' && Array.isArray(treesList)) {
+                for (let i = 0; i < treesList.length; i++) {
+                    const tr = treesList[i];
+                    if (!tr || !tr.visible) continue;
+                    const dx = x - tr.position.x, dz = z - tr.position.z;
+                    if (dx * dx + dz * dz < 0.72 * 0.72) return false;
+                }
+            }
+
+            // Cek pohon, tebing & garis collision TerraPaint
+            if (TP && TP.collideCircle) {
+                const tc = TP.collideCircle(x, z, gy, 0.36);
+                if (tc && Math.hypot(tc.dx, tc.dz) > 0.02) return false;
+            }
+
+            // Cek batu besar
+            if (typeof rocksList !== 'undefined' && Array.isArray(rocksList)) {
+                for (let i = 0; i < rocksList.length; i++) {
+                    const rk = rocksList[i];
+                    if (!rk || !rk.visible) continue;
+                    const rd = rk.userData || {};
+                    const topY = (rd.topY !== undefined) ? rd.topY : (rk.position.y + rk.scale.y * 1.12);
+                    if (topY - gy <= 0.7) continue;
+                    const cx = rd.centerX !== undefined ? rd.centerX : rk.position.x;
+                    const cz = rd.centerZ !== undefined ? rd.centerZ : rk.position.z;
+                    const r = (rd.radiusMax || Math.max(rk.scale.x, rk.scale.z) * 1.0) + 0.32;
+                    const dx = x - cx, dz = z - cz;
+                    if (dx * dx + dz * dz < r * r) return false;
+                }
+            }
+
+            // Cek objek 3D GLB impor yang tinggi (tembok / bangunan / benda padat di depan)
+            if (window.PandoraGLBCollision && typeof PandoraGLBCollision.surfaceAt === 'function') {
+                const surfY = PandoraGLBCollision.surfaceAt(x, z, gy + 2.3, gy + 0.45);
+                if (surfY > gy + 0.45) return false;
+            } else if (Array.isArray(window.importedObjectsList)) {
+                for (let i = 0; i < window.importedObjectsList.length; i++) {
+                    const it = window.importedObjectsList[i];
+                    if (!it || it.hasCollision === false || !it.root || !it.root.visible) continue;
+                    const box = it._box3;
+                    if (!box || box.isEmpty() || box.max.y - gy <= 0.65) continue;
+                    if (x >= box.min.x - 0.34 && x <= box.max.x + 0.34 && z >= box.min.z - 0.34 && z <= box.max.z + 0.34) return false;
+                }
+            }
+            return true;
+        },
+
+        probeCorridorClear(px, pz, footY, dx, dz, dists) {
+            for (let i = 0; i < dists.length; i++) {
+                if (!this.probeSpotClear(px + dx * dists[i], pz + dz * dists[i], footY)) return false;
+            }
+            return true;
+        },
+
+        trigger(c, nx, nz, runSpd, mx, mz, obstTopY) {
             if (!this.canTrigger(c)) return false;
             const rig = this.ensureActions(c);
             if (!rig) return false;
@@ -911,16 +989,80 @@ window.PandoraPadMoves = PandoraPadMoves;
             c.castTarget = 1;
             c.castWeight = Math.max(c.castWeight || 0, 0.25);
 
-            // Pantulan mundur lembut menjauhi objek yang ditabrak (tetap dibatasi collision di frame yg sama)
-            const len = Math.hypot(nx || 0, nz || 0);
-            const pushSpd = Math.min(2.5, 1.3 + (runSpd || 5) * 0.16);
-            if (len > 1e-4) {
-                this.slideVx = (nx / len) * pushSpd;
-                this.slideVz = (nz / len) * pushSpd;
+            // Arah jatuhan realistis 3-tingkat:
+            // 1) Objek rendah (<= ~1.28 m di atas kaki) & ruang di depannya bebas -> tersandung & jatuh LURUS KE DEPAN melewati objek!
+            // 2) Objek tinggi (pohon/sudut batu/objek 3D) namun koridor depan-samping di sisi tabrakan bebas -> jatuh KE DEPAN melewati sisi objek!
+            // 3) Ruang depan tertutup (tembok/tebing lebar/rapat) -> terpelanting memantul ke kiri/kanan seperti sebelumnya.
+            const pos = c.root.position;
+            const yaw = c.root.rotation.y || 0;
+            const nLen = Math.hypot(nx || 0, nz || 0);
+            const unx = nLen > 1e-4 ? (nx / nLen) : -Math.sin(yaw);
+            const unz = nLen > 1e-4 ? (nz / nLen) : -Math.cos(yaw);
+            const mLen = Math.hypot(mx || 0, mz || 0);
+            const umx = mLen > 1e-4 ? (mx / mLen) : Math.sin(yaw);
+            const umz = mLen > 1e-4 ? (mz / mLen) : Math.cos(yaw);
+
+            const dotMN = umx * unx + umz * unz;
+            let tx = umx - dotMN * unx;
+            let tz = umz - dotMN * unz;
+            let tLen = Math.hypot(tx, tz);
+            let sideSign = 1;
+            if (tLen > 0.16) {
+                tx /= tLen;
+                tz /= tLen;
+                sideSign = (umx * unz - umz * unx) >= 0 ? 1 : -1;
             } else {
-                const yaw = c.root.rotation.y || 0;
-                this.slideVx = -Math.sin(yaw) * pushSpd;
-                this.slideVz = -Math.cos(yaw) * pushSpd;
+                sideSign = Math.random() < 0.5 ? 1 : -1;
+                tx = -unz * sideSign;
+                tz = unx * sideSign;
+                tLen = 0.65;
+            }
+
+            const randMul = 0.90 + Math.random() * 0.24;
+            const spd = runSpd || 5.2;
+            const obstH = (typeof obstTopY === 'number' && isFinite(obstTopY)) ? (obstTopY - pos.y) : 99;
+            const isLowObst = obstH > 0.22 && obstH <= 1.28;
+
+            // Cek kandidat koridor jatuh ke depan melewati sisi tabrakan
+            let fsx = umx * 0.72 + tx * 0.68;
+            let fsz = umz * 0.72 + tz * 0.68;
+            const fsLen = Math.hypot(fsx, fsz) || 1;
+            fsx /= fsLen; fsz /= fsLen;
+
+            this.pendingVaultVy = 0;
+
+            if (isLowObst && this.probeCorridorClear(pos.x, pos.z, pos.y, umx, umz, [1.25, 1.95])) {
+                // Mode 1: Tersandung objek rendah -> jatuh terlempar ke depan melewatinya!
+                this.fallMode = 'forward_over';
+                const fwdSpd = Math.min(3.9, 2.0 + spd * 0.26) * randMul;
+                const jitterA = (Math.random() - 0.5) * 0.20;
+                const ca = Math.cos(jitterA), sa = Math.sin(jitterA);
+                this.slideVx = (umx * ca - umz * sa) * fwdSpd;
+                this.slideVz = (umx * sa + umz * ca) * fwdSpd;
+                this.pendingVaultVy = THREE.MathUtils.clamp(2.4 + obstH * 1.4, 2.8, 4.1);
+                this.spinYawVel = sideSign * (0.35 + Math.random() * 0.45);
+            } else if (this.probeCorridorClear(pos.x, pos.z, pos.y, fsx, fsz, [0.80, 1.40, 2.00])) {
+                // Mode 2: Ruang depan-samping di sisi objek bebas -> momentum membawa tubuh jatuh KE DEPAN melewati sisi objek!
+                this.fallMode = 'forward_side';
+                const fwdSideSpd = Math.min(3.7, 1.85 + spd * 0.24) * randMul;
+                const jitterA = (Math.random() - 0.5) * 0.24;
+                const ca = Math.cos(jitterA), sa = Math.sin(jitterA);
+                this.slideVx = (fsx * ca - fsz * sa) * fwdSideSpd;
+                this.slideVz = (fsx * sa + fsz * ca) * fwdSideSpd;
+                this.spinYawVel = sideSign * (0.85 + Math.random() * 0.75);
+            } else {
+                // Mode 3: Depan tertutup (tembok/tebing/objek lebar) -> memantul terpelanting ke kiri/kanan menjauhi objek
+                this.fallMode = 'side';
+                const bounceSpd = Math.min(2.3, 1.05 + spd * 0.14) * randMul;
+                const glanceK = THREE.MathUtils.clamp(0.55 + tLen * 0.65, 0.55, 1.15);
+                const glanceSpd = Math.min(3.5, (1.45 + spd * 0.24) * glanceK) * randMul;
+                const jitterA = (Math.random() - 0.5) * 0.34;
+                const rawVx = unx * bounceSpd + tx * glanceSpd;
+                const rawVz = unz * bounceSpd + tz * glanceSpd;
+                const ca = Math.cos(jitterA), sa = Math.sin(jitterA);
+                this.slideVx = rawVx * ca - rawVz * sa;
+                this.slideVz = rawVx * sa + rawVz * ca;
+                this.spinYawVel = sideSign * (1.8 + Math.random() * 1.4);
             }
             this.slideT = 0;
 
@@ -962,6 +1104,9 @@ window.PandoraPadMoves = PandoraPadMoves;
             this.slideVx = 0;
             this.slideVz = 0;
             this.slideT = 0;
+            this.spinYawVel = 0;
+            this.fallMode = 'side';
+            this.pendingVaultVy = 0;
             this._char = null;
             document.body.classList.remove('player-crash-fall');
         },
@@ -985,14 +1130,18 @@ window.PandoraPadMoves = PandoraPadMoves;
             this.phaseT += dt;
 
             if (this.phase === 'fall') {
-                // Dorongan pantul menjauhi objek selama 0.62s pertama (luruh eksponensial)
-                if (this.slideT < 0.62) {
+                // Dorongan terpelanting dinamis (kiri/kanan objek) selama 0.92s dengan gesekan tanah halus
+                if (this.slideT < 0.92) {
                     this.slideT += dt;
                     ch.root.position.x += this.slideVx * dt;
                     ch.root.position.z += this.slideVz * dt;
-                    const decay = Math.exp(-5.4 * dt);
+                    const decay = Math.exp(-3.4 * dt);
                     this.slideVx *= decay;
                     this.slideVz *= decay;
+                    if (Math.abs(this.spinYawVel) > 0.01) {
+                        ch.root.rotation.y = normAngle((ch.root.rotation.y || 0) + this.spinYawVel * dt);
+                        this.spinYawVel *= Math.exp(-4.6 * dt);
+                    }
                 }
                 if (rig.actFall.time >= rig.fallDur - 0.03 || this.phaseT >= rig.fallDur / FALL_SPEED + 0.08) {
                     this.phase = 'rest';
@@ -1000,11 +1149,12 @@ window.PandoraPadMoves = PandoraPadMoves;
                 }
             } else if (this.phase === 'rest') {
                 if (this.phaseT >= REST_DUR) {
-                    // Mulai transisi roll mulus di tanah: fall (akhir) -> gettingUpAligned (awal, spine sejajar persis!)
+                    // Mulai transisi roll mulus di tanah: fall (akhir) -> gettingUpAligned (langsung masuk fase bangun)
                     rig.actGetUpAligned.reset();
                     rig.actGetUpAligned.setLoop(THREE.LoopOnce, 1);
                     rig.actGetUpAligned.clampWhenFinished = true;
                     rig.actGetUpAligned.timeScale = GETUP_SPEED;
+                    rig.actGetUpAligned.time = Math.min(GETUP_START_T, Math.max(0, rig.getUpEndT - 0.8));
                     rig.actGetUpAligned.enabled = true;
                     rig.actGetUpAligned.play();
 

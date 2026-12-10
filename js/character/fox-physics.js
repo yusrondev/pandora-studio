@@ -1307,7 +1307,7 @@ function updateWolfPhysics(dt, elapsed) {
 
     // Akumulasi vektor dorongan tabrakan objek solid (pohon, objek 3D GLB, batu besar) untuk mendeteksi tabrakan saat berlari
     const preColSpeed = Math.abs(currentSpeed);
-    let crashPushX = 0, crashPushZ = 0;
+    let crashPushX = 0, crashPushZ = 0, crashObstTopY = -Infinity;
 
     if (typeof treesList !== 'undefined' && Array.isArray(treesList) && treesList.length > 0) {
         const foxPosX = foxRoot.position.x;
@@ -1352,10 +1352,12 @@ function updateWolfPhysics(dt, elapsed) {
                             camera.position.z += pz;
                             crashPushX += px;
                             crashPushZ += pz;
+                            crashObstTopY = Math.max(crashObstTopY, foxRoot.position.y + 4.0);
                         } else {
                             foxRoot.position.x += minAllowedDist;
                             camera.position.x += minAllowedDist;
                             crashPushX += minAllowedDist;
+                            crashObstTopY = Math.max(crashObstTopY, foxRoot.position.y + 4.0);
                         }
                     }
                 }
@@ -1376,7 +1378,14 @@ function updateWolfPhysics(dt, elapsed) {
         if (tc) {
             foxRoot.position.x += tc.dx; foxRoot.position.z += tc.dz;
             camera.position.x += tc.dx; camera.position.z += tc.dz;
-            crashPushX += tc.dx; crashPushZ += tc.dz;
+            // Hanya pohon & batu non-tebing yang memicu jatuh (tebing cliff & garis batas CLINES tidak memicu jatuh)
+            if (tc.crashDx || tc.crashDz) {
+                crashPushX += tc.crashDx;
+                crashPushZ += tc.crashDz;
+                if (typeof tc.crashTopY === 'number' && isFinite(tc.crashTopY)) {
+                    crashObstTopY = Math.max(crashObstTopY, tc.crashTopY);
+                }
+            }
         }
         ud.tpPrevX = foxRoot.position.x; ud.tpPrevZ = foxRoot.position.z;
     }
@@ -1527,12 +1536,31 @@ function updateWolfPhysics(dt, elapsed) {
         }
     }
 
-    // Catat dorongan horizontal dari tabrakan objek 3D GLB (termasuk fallback AABB)
+    // Catat dorongan horizontal & perkiraan tinggi puncak dari tabrakan objek 3D GLB (termasuk fallback AABB)
     {
         const gdx = foxRoot.position.x - preGlbX, gdz = foxRoot.position.z - preGlbZ;
-        if (glbHitWallFlag || Math.hypot(gdx, gdz) > 0.008) {
+        const gLen = Math.hypot(gdx, gdz);
+        if (glbHitWallFlag || gLen > 0.008) {
             crashPushX += gdx;
             crashPushZ += gdz;
+            // Ukur tinggi objek 3D di arah tabrakan untuk tahu apakah objek rendah (bisa tersandung jatuh ke depan) atau tinggi
+            const probeX = foxRoot.position.x - (gLen > 1e-4 ? (gdx / gLen) * 0.45 : forward.x * 0.45);
+            const probeZ = foxRoot.position.z - (gLen > 1e-4 ? (gdz / gLen) * 0.45 : forward.z * 0.45);
+            let glbTop = -Infinity;
+            if (window.PandoraGLBCollision && typeof PandoraGLBCollision.surfaceAt === 'function') {
+                glbTop = PandoraGLBCollision.surfaceAt(probeX, probeZ, foxRoot.position.y + 3.5, foxRoot.position.y);
+            }
+            if (glbTop <= -900 && Array.isArray(window.importedObjectsList)) {
+                for (let gi = 0; gi < window.importedObjectsList.length; gi++) {
+                    const it = window.importedObjectsList[gi];
+                    if (!it || !it._box3 || it._box3.isEmpty()) continue;
+                    const b = it._box3;
+                    if (probeX >= b.min.x - 0.6 && probeX <= b.max.x + 0.6 && probeZ >= b.min.z - 0.6 && probeZ <= b.max.z + 0.6) {
+                        if (b.max.y > glbTop) glbTop = b.max.y;
+                    }
+                }
+            }
+            crashObstTopY = Math.max(crashObstTopY, glbTop > -900 ? glbTop : (foxRoot.position.y + 3.0));
         }
     }
 
@@ -1744,8 +1772,12 @@ function updateWolfPhysics(dt, elapsed) {
                                 foxRoot.position.z += pushVecZ;
                                 camera.position.x += pushVecX;
                                 camera.position.z += pushVecZ;
-                                crashPushX += pushVecX;
-                                crashPushZ += pushVecZ;
+                                const isCliffRock = rData.rockType === 'spawn_cliff' || /cliff|tebing/i.test(String(rData.rockType || rock.name || ''));
+                                if (!isCliffRock) {
+                                    crashPushX += pushVecX;
+                                    crashPushZ += pushVecZ;
+                                    crashObstTopY = Math.max(crashObstTopY, rockTopY);
+                                }
 
                                 const pushDist = Math.hypot(pushVecX, pushVecZ);
                                 if (pushDist > 0.0001) {
@@ -1776,12 +1808,17 @@ function updateWolfPhysics(dt, elapsed) {
             const mx = mvLen > 1e-4 ? (moveDisplacement.x / mvLen) : forward.x;
             const mz = mvLen > 1e-4 ? (moveDisplacement.z / mvLen) : forward.z;
             const headOn = -(mx * nx + mz * nz);
-            if (headOn > 0.42 && window.PandoraCrashFall && PandoraCrashFall.trigger(wolfCharacter, nx, nz, preColSpeed)) {
+            if (headOn > 0.42 && window.PandoraCrashFall && PandoraCrashFall.trigger(wolfCharacter, nx, nz, preColSpeed, mx, mz, crashObstTopY)) {
                 currentSpeed = 0;
                 targetSpeed = 0;
                 huntBlend = 0;
                 keys.space = false;
                 keys.shift = false;
+                if (PandoraCrashFall.pendingVaultVy > 0) {
+                    velocityY = PandoraCrashFall.pendingVaultVy;
+                    isGrounded = false;
+                    PandoraCrashFall.pendingVaultVy = 0;
+                }
             }
         }
     }

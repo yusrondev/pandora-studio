@@ -507,6 +507,8 @@
         push(msg) {
             const now = performance.now();
             this.lastHeard = now;
+            const prevHadCrashAligned = !!(this.anim && this.anim.crashGetUpAligned);
+            const prevSnapR = this.snapshots.length ? this.snapshots[this.snapshots.length - 1].r : (msg.r || 0);
             if (Array.isArray(msg.p)) {
                 this.snapshots.push({ at: now, x: msg.p[0], y: msg.p[1], z: msg.p[2], r: msg.r || 0 });
                 if (this.snapshots.length > MAX_SNAPSHOTS) this.snapshots.shift();
@@ -516,6 +518,18 @@
                 msg.a.forEach(entry => {
                     if (Array.isArray(entry) && typeof entry[0] === 'string') anim[entry[0]] = entry;
                 });
+                // Serah terima atomik crashGetUpAligned -> crashGetUp: geser sudut buffer snapshot agar
+                // pemain online lain tidak melihat tubuh berputar 150° selama 110ms interpolasi
+                if (prevHadCrashAligned && anim.crashGetUp && !anim.crashGetUpAligned) {
+                    const newR = msg.r || 0;
+                    let rDiff = newR - prevSnapR;
+                    while (rDiff > Math.PI) rDiff -= Math.PI * 2;
+                    while (rDiff < -Math.PI) rDiff += Math.PI * 2;
+                    for (let i = 0; i < this.snapshots.length - 1; i++) {
+                        this.snapshots[i].r += rDiff;
+                    }
+                    this._snapCrashSwap = true;
+                }
                 this.anim = anim;
                 this.animFresh = true;
             }
@@ -591,8 +605,19 @@
             if (seatForced || this.anim.stand_to_sitting) this.ensureLazyAction('stand_to_sitting');
             if (window.PandoraRockSeat) PandoraRockSeat.preAnim(inst);
             const blend = Math.min(1, dt * WEIGHT_RATE);
+            const snapCrash = !!this._snapCrashSwap;
+            this._snapCrashSwap = false;
             uniqueActions(inst).forEach(([key, action]) => {
                 let entry = this.anim[key] || (key === 'treadingWater' ? this.anim.treading_water : null) || (key === 'treading_water' ? this.anim.treadingWater : null);
+                if (snapCrash && (key === 'crashGetUpAligned' || key === 'crashGetUp' || key === 'crashFall')) {
+                    const w = entry ? entry[1] : 0;
+                    action.setEffectiveWeight(w);
+                    if (entry) {
+                        action.time = entry[2];
+                        action.timeScale = entry[3];
+                    }
+                    return;
+                }
                 if (seatForced) {
                     if (key === 'stand_to_sitting') {
                         const dur = (action.getClip && action.getClip().duration) || 2.23;

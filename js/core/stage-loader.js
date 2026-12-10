@@ -390,7 +390,9 @@ function applyMapDataToScene(mapData) {
         window.currentFoxSpeciesKey = mapData.character;
         if (window.PandoraHeroRegistry && PandoraHeroRegistry.getAssetManager) {
             const mgr = PandoraHeroRegistry.getAssetManager(mapData.character);
-            if (mgr && typeof mgr.load === 'function' && !mgr.isLoaded) mgr.load().catch(() => {});
+            if (mgr && typeof mgr.load === 'function' && !mgr.isLoaded) {
+                Promise.resolve(mgr.load()).catch(() => {});
+            }
         }
     }
 

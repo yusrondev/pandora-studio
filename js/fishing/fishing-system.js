@@ -44,16 +44,15 @@ window.fishRarityLabel = fishRarityLabel;
 // yaw = belok ke kanan, twist + = dada memutar ke kiri, lean + = condong ke depan,
 // lw = bobot tangan kiri, lmode = 'butt' (gagang belakang) / 'knob' (engkol reel).
 const FISH_POSES = {
-    carry: { g: [0.31, -0.29, 0.34], pitch: 34, yaw: 11, roll: 0, twist: 0, lean: 0, side: 0, lw: 0, lmode: 'butt', poleR: [0.82, -0.52, -0.22], poleL: [-0.55, -0.85, -0.1], curl: 1 },
-    ready: { g: [0.16, -0.24, 0.42], pitch: 30, yaw: 3, roll: 0, twist: 0.04, lean: 0.04, side: 0, lw: 1, lmode: 'butt', poleR: [0.72, -0.62, -0.22], poleL: [-0.95, -0.75, 0.25], curl: 1 },
-    windup: { g: [0.24, 0.13, 0.12], pitch: 116, yaw: 9, roll: 0.15, twist: -0.34, lean: -0.08, side: 0.05, lw: 1, lmode: 'butt', poleR: [0.78, -0.42, 0.14], poleL: [-0.9, -0.7, 0.3], curl: 1 },
-    release: { g: [0.21, -0.02, 0.37], pitch: 64, yaw: 4, roll: 0.05, twist: 0.04, lean: 0.07, side: 0, lw: 1, lmode: 'butt', poleR: [0.68, -0.68, -0.06], poleL: [-0.9, -0.8, 0.3], curl: 1 },
-    follow: { g: [0.17, -0.2, 0.46], pitch: 12, yaw: 0, roll: 0, twist: 0.2, lean: 0.15, side: -0.03, lw: 1, lmode: 'butt', poleR: [0.65, -0.72, -0.15], poleL: [-0.9, -0.8, 0.3], curl: 1 },
-    flight: { g: [0.16, -0.22, 0.44], pitch: 22, yaw: 0, roll: 0, twist: 0.12, lean: 0.08, side: 0, lw: 1, lmode: 'butt', poleR: [0.65, -0.72, -0.18], poleL: [-0.9, -0.8, 0.25], curl: 1 },
+    carry: { g: [0.38, -0.27, 0.39], pitch: 34, yaw: 12, roll: 0, twist: 0, lean: 0, side: 0, lw: 0, lmode: 'butt', poleR: [0.98, -0.46, -0.14], poleL: [-0.55, -0.85, -0.1], curl: 1 },
+    ready: { g: [0.22, -0.23, 0.45], pitch: 30, yaw: 4, roll: 0, twist: 0.04, lean: 0.04, side: 0, lw: 1, lmode: 'butt', poleR: [0.84, -0.58, -0.16], poleL: [-0.95, -0.75, 0.25], curl: 1 },
+    windup: { g: [0.26, 0.13, 0.14], pitch: 116, yaw: 9, roll: 0.15, twist: -0.34, lean: -0.08, side: 0.05, lw: 1, lmode: 'butt', poleR: [0.84, -0.42, 0.14], poleL: [-0.9, -0.7, 0.3], curl: 1 },
+    release: { g: [0.24, -0.02, 0.39], pitch: 64, yaw: 4, roll: 0.05, twist: 0.04, lean: 0.07, side: 0, lw: 1, lmode: 'butt', poleR: [0.76, -0.64, -0.06], poleL: [-0.9, -0.8, 0.3], curl: 1 },
+    follow: { g: [0.21, -0.2, 0.48], pitch: 12, yaw: 0, roll: 0, twist: 0.2, lean: 0.15, side: -0.03, lw: 1, lmode: 'butt', poleR: [0.76, -0.68, -0.12], poleL: [-0.9, -0.8, 0.3], curl: 1 },
+    flight: { g: [0.20, -0.22, 0.46], pitch: 22, yaw: 0, roll: 0, twist: 0.12, lean: 0.08, side: 0, lw: 1, lmode: 'butt', poleR: [0.76, -0.68, -0.14], poleL: [-0.9, -0.8, 0.25], curl: 1 },
     // lengan kiri memutar engkol: dada diputar sedikit ke kanan (twist negatif) supaya bahu kiri maju,
-    // genggaman setinggi dada bawah & agak jauh di depan, siku kiri dibuka ke samping-depan.
-    // Kalau dada menghadap lurus/ke kiri, lengan kiri lurus menyilang perut dan tampak tenggelam di rompi.
-    wait: { g: [0.14, -0.19, 0.48], pitch: 30, yaw: 0, roll: 0, twist: -0.25, lean: 0.03, side: 0, lw: 1, lmode: 'knob', poleR: [0.68, -0.65, -0.25], poleL: [-1.2, -0.6, 0.35], curl: 1 },
+    // genggaman kanan dibuka sedikit ke kanan-depan agar lengan kanan & siku tidak menembus rompi saat berdiri
+    wait: { g: [0.22, -0.18, 0.52], pitch: 30, yaw: 2, roll: 0, twist: -0.22, lean: 0.03, side: 0, lw: 1, lmode: 'knob', poleR: [0.88, -0.58, -0.14], poleL: [-1.2, -0.6, 0.35], curl: 1 },
     strike: { g: [0.15, -0.02, 0.38], pitch: 82, yaw: 0, roll: 0, twist: -0.25, lean: -0.12, side: 0, lw: 1, lmode: 'knob', poleR: [0.72, -0.65, -0.18], poleL: [-1.2, -0.7, 0.3], curl: 1 },
     fight: { g: [0.14, -0.13, 0.45], pitch: 54, yaw: 0, roll: 0, twist: -0.22, lean: -0.06, side: 0, lw: 1, lmode: 'knob', poleR: [0.7, -0.72, -0.22], poleL: [-1.25, -0.55, 0.35], curl: 1 },
     lift: { g: [0.14, -0.02, 0.4], pitch: 74, yaw: 0, roll: 0, twist: -0.22, lean: -0.08, side: 0, lw: 1, lmode: 'knob', poleR: [0.72, -0.68, -0.18], poleL: [-1.2, -0.7, 0.3], curl: 1 }
@@ -2005,7 +2004,7 @@ const PandoraFishing = {
             const cZ = F.hips.z + (F.chest.z - F.hips.z) * tH;
             const dx = grip.x - cX, dz = grip.z - cZ;
             const dXZ = Math.hypot(dx, dz);
-            const minClear = F.torsoR + 0.08 * F.scale;
+            const minClear = F.torsoR + 0.13 * F.scale;
             if (dXZ < minClear) {
                 if (dXZ > 1e-4) {
                     const push = minClear - dXZ;
@@ -2014,6 +2013,12 @@ const PandoraFishing = {
                 } else {
                     grip.addScaledVector(F.fwd, minClear);
                 }
+            }
+            // Saat berdiri tegak (bukan duduk), pastikan tangan kanan tidak terlalu masuk ke sisi kanan badan/rompi
+            const sideRight = (grip.x - cX) * F.right.x + (grip.z - cZ) * F.right.z;
+            const minRight = F.torsoR + 0.04 * F.scale;
+            if (seatK < 0.05 && this.state === 'held' && sideRight < minRight) {
+                grip.addScaledVector(F.right, minRight - sideRight);
             }
         }
         const rodPos = grip.clone().addScaledVector(D, -this.rod.gripY);

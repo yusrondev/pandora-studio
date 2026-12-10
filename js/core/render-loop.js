@@ -230,9 +230,9 @@ function updateShadowSchedule(isGameplay) {
     applyShadowExtent(isPlayMode);
     if (isPlayMode && window.PandoraBakedShadow) PandoraBakedShadow.checkSun();
     if (isPlayMode) {
-        // Saat bermain: peta bayangan digambar tiap frame (cepat, dasar statis disalin dari cache), jadi bayangan
-        // karakter & objek bergerak halus. Area hanya bergeser saat pemain keluar dari zona tengah.
-        if (frameCounter % (PandoraSettings.preset().shadowDynamicEvery || 1) === 0) renderer.shadowMap.needsUpdate = true;
+        // Bayangan dinamis karakter selalu diperbarui mulus setiap frame saat Play Mode
+        // (PandoraBakedShadow sudah memisahkan dynamicScene sehingga hanya karakter yang digambar ulang — super ringan & tidak sendat!)
+        renderer.shadowMap.needsUpdate = true;
         if (typeof sunBasePosition !== 'undefined' && typeof wolfCharacter !== 'undefined' && wolfCharacter && wolfCharacter.root) {
             const p = wolfCharacter.root.position, ext = sunLight.shadow.camera.right, texel = ext * 2 / (sunLight.shadow.mapSize.x || 1024);
             if (!(Math.hypot(p.x - shadowCenter.x, p.z - shadowCenter.z) < ext * 0.28)) {
@@ -334,8 +334,8 @@ function animate(rafTs) {
     if (window.PandoraGamePaused) {
         clock.getDelta();
         if (window.PandoraMotionBlur) PandoraMotionBlur.reset();
-        // Saat stage disiapkan di balik menu judul, menggambar hanya memboroskan baterai
-        if (!window.PandoraRenderHold) renderSceneTo(null);
+        // Hemat suhu & baterai saat menu jeda/pengaturan terbuka: cukup gambar ulang tiap 10 frame (~6 FPS)
+        if (!window.PandoraRenderHold && frameCounter % 10 === 0) renderSceneTo(null);
         return;
     }
     updateShadowSchedule(isGameplay);

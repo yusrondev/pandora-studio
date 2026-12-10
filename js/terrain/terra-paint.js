@@ -903,7 +903,8 @@ void terrainSample(vec3 baseCol){
         if (!m) {
             const cap = Math.ceil(need / 256) * 256;
             m = new THREE.InstancedMesh(scatterGeo(sc), sc.mat, cap);
-            m.name = sc.name + '_chunk'; m.raycast = noRay; m.receiveShadow = true; m.castShadow = false;
+            // Hemat suhu GPU: rumput & daun kering kecil tidak perlu membaca PCF shadow map per piksel
+            m.name = sc.name + '_chunk'; m.raycast = noRay; m.receiveShadow = (sc.name !== 'TerraGrass3D' && sc.name !== 'TerraLeafLitter3D'); m.castShadow = false;
             m.frustumCulled = true; // InstancedMesh r128 bawaannya false: tanpa ini petak di belakang kamera tetap digambar
             m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3), 3);
             sc.group.add(m);
@@ -3032,7 +3033,7 @@ vec3 impN(vec4 n, float a, float th){ vec3 d = n.rgb / max(a, 1e-3) * 2. - 1.; r
     const raysSunUp = () => { const e = sunElev(); return sstep(3, 14, e) * (1 - sstep(70, 88, e)); };
     const isXLow = () => { const p = (typeof PandoraSettings !== 'undefined') ? PandoraSettings.preset() : {}; return (p.label || '') === 'Sangat rendah'; };
     const pandoraSun = () => (typeof sunLight !== 'undefined' && sunLight && sunLight.isDirectionalLight) ? sunLight : null;
-    function raysOn() { const sl = pandoraSun(); return TP.ready && !isXLow() && !!sl && sl.visible !== false && sl.castShadow && renderer.shadowMap.enabled && !!sl.shadow.map && (warmForce || raysSunUp() > 0.01); }
+    function raysOn() { if (MOBILE) return false; const sl = pandoraSun(); return TP.ready && !isXLow() && !!sl && sl.visible !== false && sl.castShadow && renderer.shadowMap.enabled && !!sl.shadow.map && (warmForce || raysSunUp() > 0.01); }
     const rayMat = new THREE.ShaderMaterial({
         depthTest: false, depthWrite: false, toneMapped: false, defines: { RN: MOBILE ? 14 : 24 },
         uniforms: { tB: { value: null }, uBM: { value: new THREE.Matrix4() }, uBOn: { value: 0 }, tD: VOL.uD, tS: { value: null }, uSM: { value: new THREE.Matrix4() }, uPI: { value: new THREE.Matrix4() }, uCW: { value: new THREE.Matrix4() }, uCam: { value: new THREE.Vector3() }, uSun: TU.uSun, uMaxD: { value: 55 }, uDen: { value: 0.005 }, uJ: { value: 0 } },

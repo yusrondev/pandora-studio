@@ -4126,7 +4126,7 @@ float wetK(){ float sub = smoothstep(uWetW + .05, uWetW - .01, vWetY); // terend
 
     /* ---------- kuas sungai ---------- */
     function hAtArr(A, x, z) { const seg = SEG(), size = SIZE(), vn = seg + 1, gx = Math.max(0, Math.min(seg - 1.001, (x / size + 0.5) * seg)), gz = Math.max(0, Math.min(seg - 1.001, (z / size + 0.5) * seg)), i = Math.floor(gx), j = Math.floor(gz), fx = gx - i, fz = gz - j, o = j * vn + i; return A[o] * (1 - fx) * (1 - fz) + A[o + 1] * fx * (1 - fz) + A[o + vn] * (1 - fx) * fz + A[o + vn + 1] * fx * fz; }
-    function riverCarve(a, b) {
+    function riverCarve(a, b, skipSplat) {
         const r = curRiver, seg = SEG(), vn = seg + 1, size = SIZE(), cell = size / seg, Hp = HA(), B0 = beforeH;
         const hw0 = r.hw, D0 = r.D, nat = r.nat, rg = r.rg, aw = a.w || 1, bw = b.w || 1, ext = hw0 * 1.9 * Math.max(aw, bw) * (1 + rg * 0.6);
         const gx0 = Math.max(1, Math.floor((Math.min(a.x, b.x) - ext) / cell + seg / 2)), gx1 = Math.min(seg - 1, Math.ceil((Math.max(a.x, b.x) + ext) / cell + seg / 2));
@@ -4140,11 +4140,25 @@ float wetK(){ float sub = smoothstep(uWetW + .05, uWetW - .01, vWetY); // terend
             const lv = a.lv + (b.lv - a.lv) * s, o = j * vn + i, orig = B0[o];
             const tgt = t < 1 ? lv - D * (1 - t * t) * (0.85 + 0.15 * noise2(x * 0.4, z * 0.4, 131)) : lv + (orig - lv) * sstep(1, 1.9, t) + 0.05 * (1 - sstep(1, 1.9, t));
             if (tgt < Hp[o * 3 + 1]) Hp[o * 3 + 1] = tgt;
-            if (t < 1.3) { const cur = WL[o]; if (cur !== cur || lv < cur - 0.01) { WL[o] = lv; WFX[o] = fx; WFZ[o] = fz; } else if (Math.abs(lv - cur) <= 0.01) { const m = 1 - Math.min(1, t); WFX[o] += (fx - WFX[o]) * m; WFZ[o] += (fz - WFZ[o]) * m; } }
+            if (t < 1.3) {
+                const cur = WL[o];
+                if (!r.step) {
+                    const same = cur === cur && Math.abs(lv - cur) <= 0.01;
+                    WL[o] = lv;
+                    if (same) { const m = 1 - Math.min(1, t); WFX[o] += (fx - WFX[o]) * m; WFZ[o] += (fz - WFZ[o]) * m; }
+                    else { WFX[o] = fx; WFZ[o] = fz; }
+                } else if (cur !== cur || lv < cur - 0.01) {
+                    WL[o] = lv; WFX[o] = fx; WFZ[o] = fz;
+                } else if (Math.abs(lv - cur) <= 0.01) {
+                    const m = 1 - Math.min(1, t); WFX[o] += (fx - WFX[o]) * m; WFZ[o] += (fz - WFZ[o]) * m;
+                }
+            }
         }
+        r.box = growRect(r.box, gx0, gz0, gx1, gz1);
         wlBox = growRect(wlBox, gx0, gz0, gx1, gz1); waterVer++;
         heightTouched = true;
         updateGeom(gx0 - 1, gz0 - 1, gx1 + 1, gz1 + 1);
+        if (skipSplat) return;
         const sx0 = Math.max(0, Math.floor(gx0 / seg * SPL)), sx1 = Math.min(SPL - 1, Math.ceil(gx1 / seg * SPL)), sy0 = Math.max(0, Math.floor(gz0 / seg * SPL)), sy1 = Math.min(SPL - 1, Math.ceil(gz1 / seg * SPL));
         jTouch('W', sx0, sy0, sx1, sy1);
         for (let y = sy0; y <= sy1; y++) for (let xx = sx0; xx <= sx1; xx++) {
@@ -4175,9 +4189,23 @@ float wetK(){ float sub = smoothstep(uWetW + .05, uWetW - .01, vWetY); // terend
         if (Math.random() < step / (hw * 3) * 0.5) { const sd = Math.random() < 0.5 ? -1 : 1, u = sd * (1 + Math.random() * 0.3), x = p.x + px * u * hw, z = p.z + pz * u * hw; addObj(kRock, x, z, 0.8 + Math.random() * 1.4); }
     }
     function riverAt(px, pz) {
-        const r = curRiver; if (!r) return; const P = r.pts, hw = r.hw, step = Math.max(0.5, hw * 0.35), rg = r.rg, seg = SEG(), size = SIZE(), vn = seg + 1;
+        const r = curRiver; if (!r) return; const P = r.pts, hw = r.hw, step = Math.max(0.5, hw * 0.35), rg = r.rg, seg = SEG(), size = SIZE(), vn = seg + 1, cell = size / seg;
         const surf = (x, z) => { const i = Math.round((x / size + 0.5) * seg), j = Math.round((z / size + 0.5) * seg); const w = i >= 0 && j >= 0 && i <= seg && j <= seg ? wlStart[j * vn + i] : NaN; return w === w ? w + 0.12 : hAtArr(beforeH, x, z); };
         const lvAt = (x, z, dx, dz, wf) => { let m = surf(x, z); for (const u of [-1.1, -0.6, 0.6, 1.1]) m = Math.min(m, surf(x - dz * u * hw * wf, z + dx * u * hw * wf)); return m - 0.12; };
+        // Cari ketinggian air eksisting terdekat (dari snapshot wlStart) agar mode ukir air biasa selalu sejajar rata
+        const nearWaterLv = (x, z, rad) => {
+            const ci = Math.round((x / size + 0.5) * seg), cj = Math.round((z / size + 0.5) * seg);
+            if (ci >= 0 && cj >= 0 && ci <= seg && cj <= seg) { const w0 = wlStart[cj * vn + ci]; if (w0 === w0) return w0; }
+            const cr = Math.max(1, Math.ceil(rad / cell));
+            const i0 = Math.max(0, ci - cr), i1 = Math.min(seg, ci + cr), j0 = Math.max(0, cj - cr), j1 = Math.min(seg, cj + cr);
+            let bestD = rad * rad + 1e-6, bestW = NaN;
+            for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+                const w = wlStart[j * vn + i]; if (w !== w) continue;
+                const wx = (i / seg - 0.5) * size, wz = (j / seg - 0.5) * size, d2 = (wx - x) * (wx - x) + (wz - z) * (wz - z);
+                if (d2 < bestD) { bestD = d2; bestW = w; }
+            }
+            return bestW;
+        };
         // mode natural: goresan hanya panduan; alur berkelok di sekitarnya, lebar bernapas, ada lubuk/riam dan penampang asimetris
         const shapeAt = Lr => r.nat ? {
             off: (fbm2(Lr / (hw * 6) + r.ns, 1.7, 2, 141) * 1.3 + fbm2(Lr / (hw * 2.2) + r.ns, 4.1, 2, 142) * 0.35) * hw * rg,
@@ -4185,19 +4213,58 @@ float wetK(){ float sub = smoothstep(uWetW + .05, uWetW - .01, vWetY); // terend
             d: Math.max(0.5, 1 + fbm2(Lr / (hw * 2.6) + r.ns, 9.2, 2, 145) * 0.9 * rg),
             as: fbm2(Lr / (hw * 4) + r.ns, 13.1, 2, 146) * 0.5 * rg
         } : { off: 0, w: 1, d: 1, as: 0 };
-        if (!P.length) { r.rx = px; r.rz = pz; r.L = 0; const sh = shapeAt(0); P.push({ x: px, z: pz, lv: lvAt(px, pz, 1, 0, sh.w), w: sh.w, d: sh.d, as: sh.as }); return; }
+        if (!P.length) {
+            r.rx = px; r.rz = pz; r.L = 0; const sh = shapeAt(0);
+            let lv0;
+            if (!r.step) {
+                const wExist = nearWaterLv(px, pz, Math.max(hw * 1.4, cell * 2));
+                if (wExist === wExist) { lv0 = wExist; r.fromWater = true; }
+                else { lv0 = hAtArr(beforeH, px, pz) - 0.12; r.fromWater = false; }
+                r.flatLv = lv0;
+            } else {
+                lv0 = lvAt(px, pz, 1, 0, sh.w);
+            }
+            P.push({ x: px, z: pz, lv: lv0, w: sh.w, d: sh.d, as: sh.as });
+            return;
+        }
         let last = P[P.length - 1]; const dist = Math.hypot(px - r.rx, pz - r.rz); if (dist < step) return;
         const dx = (px - r.rx) / dist, dz = (pz - r.rz) / dist, k = Math.floor(dist / step);
         for (let q = 1; q <= k; q++) {
             r.rx += dx * step; r.rz += dz * step; r.L += step; const sh = shapeAt(r.L);
-            const x = r.rx - dz * sh.off, z = r.rz + dx * sh.off, base = lvAt(x, z, dx, dz, sh.w);
-            if (r.nl === undefined) r.nl = last.lv; r.nl = Math.max(Math.min(r.nl - (r.step ? 0.045 : 0.004) * step, base), base - 6); let lvN = r.step ? r.nl : Math.max(Math.min(last.lv - 0.004 * step, base), base - 6), stepped = false;
-            if (r.step) { // undakan: permukaan tetap datar (kolam) lalu turun satu tingkat penuh (air terjun kecil)
+            const x = r.rx - dz * sh.off, z = r.rz + dx * sh.off;
+            let lvN, stepped = false;
+            if (!r.step) {
+                // Mode ukir air biasa: permukaan atas air selalu datar sejajar (tidak turun/terasiring).
+                // Jika mulai dari darat lalu menyentuh air eksisting, samakan ketinggian seluruh goresan dengan air eksisting.
+                if (!r.fromWater) {
+                    const wHit = nearWaterLv(x, z, hw * sh.w * 1.15);
+                    if (wHit === wHit && Math.abs(wHit - r.flatLv) <= 3.0 && wHit <= hAtArr(beforeH, P[0].x, P[0].z) + 0.35) {
+                        r.flatLv = wHit; r.fromWater = true;
+                        if (r.box) {
+                            const Hp = HA(), [bx0, bz0, bx1, bz1] = r.box;
+                            for (let jj = bz0; jj <= bz1; jj++) for (let ii = bx0; ii <= bx1; ii++) {
+                                const oo = jj * vn + ii;
+                                Hp[oo * 3 + 1] = beforeH[oo]; WL[oo] = wlStart[oo]; WFX[oo] = r.wfx0[oo]; WFZ[oo] = r.wfz0[oo];
+                            }
+                            updateGeom(bx0 - 1, bz0 - 1, bx1 + 1, bz1 + 1);
+                        }
+                        for (let m = 0; m < P.length; m++) P[m].lv = r.flatLv;
+                        for (let m = 1; m < P.length; m++) riverCarve(P[m - 1], P[m], true);
+                        last = P[P.length - 1];
+                    }
+                }
+                lvN = r.flatLv;
+            } else {
+                const base = lvAt(x, z, dx, dz, sh.w);
+                if (r.nl === undefined) r.nl = last.lv;
+                r.nl = Math.max(Math.min(r.nl - 0.045 * step, base), base - 6);
+                lvN = r.nl;
+                // undakan: permukaan tetap datar (kolam) lalu turun satu tingkat penuh (air terjun kecil)
                 if (r.q0 === undefined) { r.q0 = P[0].lv; r.pool = P[0].lv; }
                 const qv = Math.floor((lvN - r.q0) / r.sh) * r.sh + r.q0 + r.sh; if (qv < r.pool - 0.01) { stepped = r.pool - qv > 0.2; r.pool = qv; } lvN = Math.min(r.pool, base);
             }
             const p = { x, z, lv: lvN, w: sh.w, d: sh.d, as: sh.as };
-            if (P.length === 1) P[0].lv = Math.max(P[0].lv, p.lv);
+            if (P.length === 1 && r.step) P[0].lv = Math.max(P[0].lv, p.lv);
             P.push(p); riverCarve(last, p); last = p;
             if (r.rocks) riverRocks(r, p, dx, dz, stepped, step);
         }
@@ -4419,7 +4486,8 @@ float wetK(){ float sub = smoothstep(uWetW + .05, uWetW - .01, vWetY); // terend
                 ensureWL(); beforeH = heightsCopy(); wlStart = WL.slice();
                 curRiver = {
                     step: chk('tp-rv-step', false), rocks: chk('tp-rv-rock', true), sh: 0.55 + S.rough * 0.5, nat: S.shape !== 'round', rg: 0.45 + S.rough * 0.8, ns: Math.random() * 100, pts: [],
-                    hw: S.size * 0.55, D: Math.min(2.6, Math.max(0.45, S.size * 0.55 * 0.42)) * (0.55 + S.strength * 0.9)
+                    hw: S.size * 0.55, D: Math.min(2.6, Math.max(0.45, S.size * 0.55 * 0.42)) * (0.55 + S.strength * 0.9),
+                    wfx0: WFX.slice(), wfz0: WFZ.slice(), box: null
                 };
             }
         }

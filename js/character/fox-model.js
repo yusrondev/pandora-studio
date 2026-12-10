@@ -5033,7 +5033,8 @@ const PandoraFootGrounding = {
             (isLocal && RS.active && RS.phase !== 'walk' && RS.phase !== 'turn') ||
             (RS.hasClip && RS.hasClip(model) && RS.seatWeight && RS.seatWeight(model) > 0.02)
         ));
-        if ((isLocal && typeof isFoxSwimmingDeep !== 'undefined' && isFoxSwimmingDeep) || isSeatedRock) need = 0;
+        const isSwimAnim = !!(model.currentWeights && ((model.currentWeights.swimming || 0) > 0.05 || (model.currentWeights.treadingWater || 0) > 0.05));
+        if ((isLocal && typeof isFoxSwimmingDeep !== 'undefined' && isFoxSwimmingDeep) || isSwimAnim || isSeatedRock) need = 0;
         const dt = Math.min(0.1, Math.max(0, (now - (model._footLiftT || now)) / 1000));
         model._footLiftT = now;
         const rate = (need > cur || isSeatedRock) ? 30 : 8;

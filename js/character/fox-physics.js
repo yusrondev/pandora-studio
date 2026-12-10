@@ -1675,29 +1675,59 @@ function updateWolfPhysics(dt, elapsed) {
     const waterDepth = inWaterArea ? Math.max(0, waterSurfaceY - effectiveGroundH) : 0;
     const isWaterDeeperThanGround = inWaterArea && (waterDepth > 0.05);
 
-    // Ukur tinggi pundak berdiri stabil (dalam meter dunia nyata); hanya diperbarui saat sedang tidak berenang
-    // agar kemiringan tubuh di swimming.fbx tidak membuat garis pundak naik-turun / sendat-sendat
+    // Ukur tinggi pundak berdiri stabil (dalam meter dunia nyata); hanya diperbarui saat benar-benar berdiri tegak di darat
+    // agar pose berenang, duduk, atau jatuh tidak merusak acuan tinggi pundak
     const charStandH = (typeof characterStandHeight === 'function') ? characterStandHeight(foxRoot, foxScale) : 1.80;
     const hasSwimClip = !!(typeof wolfCharacter !== 'undefined' && wolfCharacter && wolfCharacter.actions && wolfCharacter.actions.swimming);
-    if (hasSwimClip && !window.isFoxShoulderInWater && !isFoxSwimmingDeep && isGrounded &&
-        window.PandoraHitboxSystem && PandoraHitboxSystem.resolveBone) {
+    if (wolfCharacter) {
+        const shKey = (wolfCharacter.speciesKey || '') + ':' + foxScale.toFixed(4);
+        if (wolfCharacter._standShoulderKey !== shKey) {
+            wolfCharacter._standShoulderH = 0;
+            wolfCharacter._standShoulderKey = shKey;
+        }
+    }
+    const isUprightOnLand = hasSwimClip && !window.isFoxShoulderInWater && !isFoxSwimmingDeep && isGrounded &&
+        !(wolfCharacter && wolfCharacter.swimBlendPhase > 0.02) &&
+        !(window.PandoraRockSeat && PandoraRockSeat.active) &&
+        !(wolfCharacter && (wolfCharacter.isJumping || wolfCharacter.isDead || wolfCharacter.castWeight > 0.05));
+    if (isUprightOnLand && window.PandoraHitboxSystem && PandoraHitboxSystem.resolveBone) {
         const rArm = PandoraHitboxSystem.resolveBone(wolfCharacter, 'RightArm');
         const lArm = PandoraHitboxSystem.resolveBone(wolfCharacter, 'LeftArm');
         if (rArm && lArm) {
             const relSh = (rArm.getWorldPosition(new THREE.Vector3()).y + lArm.getWorldPosition(new THREE.Vector3()).y) * 0.5 - foxRoot.position.y;
-            if (relSh > charStandH * 0.52 && relSh < charStandH * 0.92) {
+            if (relSh > charStandH * 0.65 && relSh < charStandH * 0.88) {
                 wolfCharacter._standShoulderH = relSh;
             }
         }
     }
-    const shoulderH = (wolfCharacter && wolfCharacter._standShoulderH) || (charStandH * 0.78);
-    const halfBodySubmergeOffset = hasSwimClip ? Math.max(charStandH * 0.50, shoulderH - 0.06) : (charStandH * 0.52);
-    const halfBodyFloatTargetY = waterSurfaceY - halfBodySubmergeOffset + Math.sin(elapsed * 1.8) * 0.015;
-    // Realtime visual: air menyentuh area pundak (hysteresis bersih agar transisi halus tanpa kedip)
+    const shoulderH = (wolfCharacter && wolfCharacter._standShoulderH) || (charStandH * 0.75);
+    // Ambang kedalaman air untuk mulai mengapung/berenang (dengan hysteresis bersih agar transisi halus tanpa kedip)
     const prevShoulderWater = !!window.isFoxShoulderInWater;
-    const enterShoulder = isWaterDeeperThanGround && (waterDepth >= shoulderH - 0.14);
-    const stayShoulder = isWaterDeeperThanGround && (waterDepth >= shoulderH - 0.26);
+    const swimEnterDepth = hasSwimClip ? Math.max(charStandH * 0.50, shoulderH - 0.16) : (charStandH * 0.52);
+    const swimStayDepth = hasSwimClip ? Math.max(charStandH * 0.44, shoulderH - 0.28) : (charStandH * 0.46);
+    const enterShoulder = isWaterDeeperThanGround && (waterDepth >= swimEnterDepth);
+    const stayShoulder = isWaterDeeperThanGround && (waterDepth >= swimStayDepth);
     window.isFoxShoulderInWater = hasSwimClip && (prevShoulderWater ? stayShoulder : enterShoulder);
+    const wantDeepFloat = isWaterDeeperThanGround && (isFoxSwimmingDeep ? (waterDepth >= swimStayDepth) : (waterDepth >= swimEnterDepth));
+
+    // Offset tenggelam mengikuti pose: treading-water.fbx tegak (permukaan air di pangkal leher/pundak agar kedua tangan tenggelam),
+    // sedangkan swimming.fbx mendatar (kepala tetap di permukaan air).
+    const cw = (wolfCharacter && wolfCharacter.currentWeights) || null;
+    const treadW = (cw && cw.treadingWater) || 0;
+    const swimW = (cw && cw.swimming) || 0;
+    const waterPoseSum = treadW + swimW;
+    const treadFrac = waterPoseSum > 0.02
+        ? (treadW / waterPoseSum)
+        : (Math.abs(currentSpeed) < 0.14 ? 1.0 : 0.0);
+    const swimFrac = 1.0 - treadFrac;
+    const treadSubmergeOffset = shoulderH + charStandH * 0.028;
+    const swimSubmergeOffset = charStandH * 0.47;
+    const activeFloatOffset = hasSwimClip
+        ? (treadSubmergeOffset * treadFrac + swimSubmergeOffset * swimFrac)
+        : (charStandH * 0.52);
+    const halfBodyFloatTargetY = waterSurfaceY - activeFloatOffset + Math.sin(elapsed * 1.8) * 0.015;
+    // Kaki terlipat/mendatar di atas root saat treading/swimming sehingga root bisa turun sedikit lebih rendah tanpa sepatu tembus dasar
+    const bootClearance = hasSwimClip ? (charStandH * (0.06 * treadFrac + 0.18 * swimFrac)) : 0;
 
     if (isWaterDeeperThanGround && foxRoot.position.y <= waterSurfaceY + 0.35) {
         // --- 100% OCEAN.HTML WATER EFFECT & DYNAMIC BUOYANCY PHYSICS ---
@@ -1721,12 +1751,17 @@ function updateWolfPhysics(dt, elapsed) {
             }
         }
 
-        if (waterDepth < halfBodySubmergeOffset) {
+        if (!wantDeepFloat) {
             // === 1. AIR DANGKAL / GALIAN BELUM DALAM (SHALLOW / PARTIAL WADING) ===
             isFoxSwimmingDeep = false;
             // Rubah menapak di dasar tanah, kaki terendam sebanding dengan kedalaman galian
             if (foxRoot.position.y <= effectiveGroundH) {
-                foxRoot.position.y = effectiveGroundH;
+                const liftGap = effectiveGroundH - foxRoot.position.y;
+                if (liftGap > 0.005 && liftGap < 0.25) {
+                    foxRoot.position.y += liftGap * Math.min(1.0, 12.0 * dt);
+                } else {
+                    foxRoot.position.y = effectiveGroundH;
+                }
                 velocityY = 0;
                 isGrounded = true;
             } else {
@@ -1748,15 +1783,15 @@ function updateWolfPhysics(dt, elapsed) {
                 if (typeof foxSoundFX !== 'undefined' && foxSoundFX.playSplash) foxSoundFX.playSplash({ small: true, vol: 0.45 });
             }
         } else {
-            // === 2. AIR DALAM (FLOATING HALUS DI GARIS PUNDAK) ===
+            // === 2. AIR DALAM (FLOATING HALUS MENGIKUTI POSE TREADING / SWIMMING) ===
             isFoxSwimmingDeep = true;
             // Redam sedikit laju gerak horizontal saat berenang
             currentSpeed = THREE.MathUtils.lerp(currentSpeed, currentSpeed * 0.88, Math.min(1.0, 3.0 * dt));
-            // Apung teredam halus (tanpa pantulan/sendat)
-            const targetY = Math.max(effectiveGroundH, halfBodyFloatTargetY);
-            foxRoot.position.y += (targetY - foxRoot.position.y) * Math.min(1.0, 3.8 * dt);
+            // Apung teredam halus (mengikuti transisi treading <-> swimming tanpa kepala naik-turun mendadak)
+            const targetY = Math.max(effectiveGroundH - bootClearance, halfBodyFloatTargetY);
+            foxRoot.position.y += (targetY - foxRoot.position.y) * Math.min(1.0, 6.5 * dt);
             velocityY *= Math.exp(-dt * 8.0);
-            isGrounded = (foxRoot.position.y <= effectiveGroundH + 0.02);
+            isGrounded = (foxRoot.position.y <= effectiveGroundH - bootClearance + 0.02);
         }
 
         // Tilting dinamis mengikuti lereng gelombang

@@ -2131,6 +2131,32 @@ function updateWolfPhysics(dt, elapsed) {
         }
     }
 
+    // Saat hold pancing mau melempar (windup) dan user menekan panah kiri/kanan:
+    // kamera ikut berputar mulus mengikuti arah lemparan pancing (mendukung putar penuh 360°).
+    const fishingWindup = !!(window.PandoraFishing && PandoraFishing.state === 'windup');
+    if (!fishingWindup) {
+        window._fishingWindupCamFollow = false;
+    } else if (foxRoot) {
+        const pf = window.PandoraFishing;
+        const st = typeof pf.steerInput === 'function' ? pf.steerInput() : 0;
+        if (isCameraSwipeActive) {
+            window._fishingWindupCamFollow = false;
+        } else if (Math.abs(st) > 0.05) {
+            window._fishingWindupCamFollow = true;
+        }
+        if (window._fishingWindupCamFollow) {
+            const targetYaw = (window.PandoraRockSeat && PandoraRockSeat.active)
+                ? (foxRoot.rotation.y || 0)
+                : (pf.aimYaw != null ? pf.aimYaw : (foxRoot.rotation.y || 0));
+            const behindYaw = targetYaw + Math.PI;
+            const diffYaw = Math.atan2(Math.sin(behindYaw - camOrbitYaw), Math.cos(behindYaw - camOrbitYaw));
+            camOrbitYaw = Math.atan2(
+                Math.sin(camOrbitYaw + diffYaw * Math.min(1, dt * 8.5)),
+                Math.cos(camOrbitYaw + diffYaw * Math.min(1, dt * 8.5))
+            );
+        }
+    }
+
     window.camOrbitYaw = camOrbitYaw;
     window.camOrbitPitch = camOrbitPitch;
 

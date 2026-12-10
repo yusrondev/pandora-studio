@@ -58,6 +58,28 @@ THREE.ShaderChunk.shadowmap_pars_fragment = THREE.ShaderChunk.shadowmap_pars_fra
         /return shadow;(\s*\}\s*vec2 cubeToUV)/,
         '{ float shF; if (uShFade.w > 0.0) shF = 1.0 - smoothstep(uShFade.z, uShFade.w, length(shadowCoord.xy - uShFade.xy)); else { vec2 shE = min(shadowCoord.xy, 1.0 - shadowCoord.xy); shF = smoothstep(0.0, 0.14, min(shE.x, shE.y)); } shadow = mix(1.0, shadow, shF); }\n\t\treturn shadow;$1');
 
+// Perbaikan bug three.js r128: defaultnormal_vertex lupa mengalikan objectTangent dengan instanceMatrix pada InstancedMesh.
+// Objek 3D impor yang membawa atribut TANGENT + normalMap (mis. jembatan) lalu digabung PandoraImportBatcher menjadi
+// InstancedMesh mengalami vNormal || vTangent -> cross = 0 -> normalize(0) = NaN -> glitch hitam (makin melebar saat lari/motion blur).
+THREE.ShaderChunk.defaultnormal_vertex = THREE.ShaderChunk.defaultnormal_vertex.replace(
+    'vec3 transformedTangent = ( modelViewMatrix * vec4( objectTangent, 0.0 ) ).xyz;',
+    'vec3 transformedTangent = objectTangent;\n\t#ifdef USE_INSTANCING\n\t\ttransformedTangent = m * transformedTangent;\n\t#endif\n\ttransformedTangent = ( modelViewMatrix * vec4( transformedTangent, 0.0 ) ).xyz;'
+);
+const _safeVertTangentSrc = 'vTangent = normalize( transformedTangent );\n\t\tvBitangent = normalize( cross( vNormal, vTangent ) * tangent.w );';
+const _safeVertTangentRep = 'float _tLenSq = dot( transformedTangent, transformedTangent );\n\t\tvTangent = _tLenSq > 1e-10 ? transformedTangent * inversesqrt( _tLenSq ) : vec3( 1.0, 0.0, 0.0 );\n\t\tvec3 _rawBi = cross( vNormal, vTangent ) * tangent.w;\n\t\tfloat _biLenSq = dot( _rawBi, _rawBi );\n\t\tvBitangent = _biLenSq > 1e-10 ? _rawBi * inversesqrt( _biLenSq ) : vec3( 0.0, 1.0, 0.0 );';
+['meshphysical_vert', 'normal_vert'].forEach((k) => {
+    if (THREE.ShaderChunk[k]) THREE.ShaderChunk[k] = THREE.ShaderChunk[k].replace(_safeVertTangentSrc, _safeVertTangentRep);
+});
+['standard', 'physical', 'normal'].forEach((k) => {
+    if (THREE.ShaderLib[k] && THREE.ShaderLib[k].vertexShader) {
+        THREE.ShaderLib[k].vertexShader = THREE.ShaderLib[k].vertexShader.replace(_safeVertTangentSrc, _safeVertTangentRep);
+    }
+});
+THREE.ShaderChunk.normal_fragment_begin = THREE.ShaderChunk.normal_fragment_begin.replace(
+    'vec3 tangent = normalize( vTangent );\n\t\tvec3 bitangent = normalize( vBitangent );',
+    'float _ftSq = dot( vTangent, vTangent );\n\t\tvec3 tangent = _ftSq > 1e-10 ? vTangent * inversesqrt( _ftSq ) : vec3( 1.0, 0.0, 0.0 );\n\t\tfloat _fbSq = dot( vBitangent, vBitangent );\n\t\tvec3 bitangent = _fbSq > 1e-10 ? vBitangent * inversesqrt( _fbSq ) : vec3( 0.0, 1.0, 0.0 );'
+);
+
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 // Peta bayangan diperbarui berkala oleh render loop, bukan setiap render

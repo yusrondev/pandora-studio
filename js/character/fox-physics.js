@@ -202,16 +202,11 @@ function measureSpringArm(origin, dir, maxDist) {
 }
 
 // ========================================================
-// SISTEM VISUAL EAGLE VISION OUTLINE & SILUET (ASSASSIN'S CREED)
 // ========================================================
-let eagleVisionMaterialSkinned = null;
-let eagleVisionMaterialStatic = null;
-const eagleVisionUniforms = {
-    uColor: { value: new THREE.Color(0xff2238) },    // Assassin's Creed crimson-red base
-    uRimColor: { value: new THREE.Color(0xffaa33) }, // Intense orange-amber edge glow
-    uTime: { value: 0.0 },
-    uAlpha: { value: 0.0 }
-};
+// SISTEM VISUAL EAGLE VISION (DINONAKTIFKAN)
+// Efek siluet/scan merah saat karakter tertutup objek 3D dihilangkan.
+// Stub fungsi tetap dipertahankan agar pemanggil lama tidak error.
+// ========================================================
 let eagleVisionMeshList = [];
 let currentEagleVisionAlpha = 0.0;
 let lastEagleVisionRoot = null;
@@ -230,194 +225,24 @@ const _resolvedLocal = new THREE.Vector3();
 const _resolvedWorld = new THREE.Vector3();
 const _rockInvMatrix = new THREE.Matrix4();
 
-function getOrCreateEagleVisionMaterial(isSkinned = false) {
-    if (isSkinned) {
-        if (!eagleVisionMaterialSkinned) {
-            eagleVisionMaterialSkinned = new THREE.ShaderMaterial({
-                uniforms: eagleVisionUniforms,
-                vertexShader: `
-                    #ifdef USE_SKINNING
-                        #include <skinning_pars_vertex>
-                    #endif
-                    varying vec3 vNormal;
-                    varying vec3 vViewPosition;
-                    void main() {
-                        vec3 transformed = vec3( position );
-                        vec3 objectNormal = vec3( normal );
-                        #ifdef USE_SKINNING
-                            #include <skinbase_vertex>
-                            #include <skinnormal_vertex>
-                            #include <skinning_vertex>
-                        #endif
-                        // Ekspansi normal mikro untuk outline siluet luar yang presisi & tajam
-                        vec3 expanded = transformed + objectNormal * 0.012;
-                        vec4 mvPosition = modelViewMatrix * vec4(expanded, 1.0);
-                        vNormal = normalize(normalMatrix * objectNormal);
-                        vViewPosition = -mvPosition.xyz;
-                        gl_Position = projectionMatrix * mvPosition;
-                    }
-                `,
-                fragmentShader: `
-                    uniform vec3 uColor;
-                    uniform vec3 uRimColor;
-                    uniform float uTime;
-                    uniform float uAlpha;
-                    varying vec3 vNormal;
-                    varying vec3 vViewPosition;
-                    void main() {
-                        if (uAlpha <= 0.001) discard;
-                        vec3 normal = normalize(vNormal);
-                        vec3 viewDir = normalize(vViewPosition);
-                        
-                        // Fresnel rim highlight (Eagle Vision edge radiance khas Assassin's Creed)
-                        float NdotV = max(0.0, dot(normal, viewDir));
-                        float rim = 1.0 - NdotV;
-                        float rimFactor = pow(rim, 2.0);
-
-                        // Scanline / Holographic subtle pulse
-                        float pulse = 0.88 + 0.12 * sin(uTime * 4.5);
-                        
-                        vec3 col = mix(uColor, uRimColor, rimFactor * 0.90) * pulse;
-                        // Siluet dalam transparan elegan, tepi luar berpendar terang
-                        float alpha = (0.42 + 0.58 * rimFactor) * uAlpha;
-                        
-                        gl_FragColor = vec4(col, alpha);
-                    }
-                `,
-                transparent: true,
-                depthTest: false,  // Tembus rintangan 3D (X-Ray Eagle Vision)
-                depthWrite: false, // Tidak merusak z-buffer scene
-                side: THREE.FrontSide,
-                skinning: true
-            });
-        }
-        return eagleVisionMaterialSkinned;
-    } else {
-        if (!eagleVisionMaterialStatic) {
-            eagleVisionMaterialStatic = new THREE.ShaderMaterial({
-                uniforms: eagleVisionUniforms,
-                vertexShader: `
-                    varying vec3 vNormal;
-                    varying vec3 vViewPosition;
-                    void main() {
-                        vNormal = normalize(normalMatrix * normal);
-                        // Ekspansi normal mikro untuk outline siluet luar yang presisi & tajam
-                        vec3 expanded = position + normal * 0.012;
-                        vec4 mvPosition = modelViewMatrix * vec4(expanded, 1.0);
-                        vViewPosition = -mvPosition.xyz;
-                        gl_Position = projectionMatrix * mvPosition;
-                    }
-                `,
-                fragmentShader: `
-                    uniform vec3 uColor;
-                    uniform vec3 uRimColor;
-                    uniform float uTime;
-                    uniform float uAlpha;
-                    varying vec3 vNormal;
-                    varying vec3 vViewPosition;
-                    void main() {
-                        if (uAlpha <= 0.001) discard;
-                        vec3 normal = normalize(vNormal);
-                        vec3 viewDir = normalize(vViewPosition);
-                        
-                        float NdotV = max(0.0, dot(normal, viewDir));
-                        float rim = 1.0 - NdotV;
-                        float rimFactor = pow(rim, 2.0);
-
-                        float pulse = 0.88 + 0.12 * sin(uTime * 4.5);
-                        
-                        vec3 col = mix(uColor, uRimColor, rimFactor * 0.90) * pulse;
-                        float alpha = (0.42 + 0.58 * rimFactor) * uAlpha;
-                        
-                        gl_FragColor = vec4(col, alpha);
-                    }
-                `,
-                transparent: true,
-                depthTest: false,
-                depthWrite: false,
-                side: THREE.FrontSide,
-                skinning: false
-            });
-        }
-        return eagleVisionMaterialStatic;
-    }
-}
-
 function ensureFoxEagleVisionSystem(wolfChar) {
-    if (!wolfChar || !wolfChar.root) return;
-    const root = wolfChar.root;
-
-    const meshesToTwin = [];
-    root.traverse((child) => {
-        if (child.isMesh && !child.userData.isEagleVisionTwin && !child.userData.isShadowProxy) {
-            meshesToTwin.push(child);
+    if (eagleVisionMeshList.length > 0) {
+        for (let i = 0; i < eagleVisionMeshList.length; i++) {
+            const oldTwin = eagleVisionMeshList[i];
+            if (oldTwin && oldTwin.parent) {
+                oldTwin.parent.remove(oldTwin);
+            }
         }
-    });
-
-    // Jika mesh model karakter belum siap / masih di-load oleh asset manager, tunggu
-    if (meshesToTwin.length === 0) return;
-
-    // Jika sudah memiliki twin yang valid dan jumlahnya sesuai
-    if (lastEagleVisionRoot === root && root.userData.hasEagleVisionTwins && eagleVisionMeshList.length === meshesToTwin.length) {
-        return;
+        eagleVisionMeshList = [];
     }
-
-    // Bersihkan twin lama jika ada
-    for (let i = 0; i < eagleVisionMeshList.length; i++) {
-        const oldTwin = eagleVisionMeshList[i];
-        if (oldTwin && oldTwin.parent) {
-            oldTwin.parent.remove(oldTwin);
-        }
+    if (wolfChar && wolfChar.root && wolfChar.root.userData) {
+        wolfChar.root.userData.hasEagleVisionTwins = false;
     }
-    eagleVisionMeshList = [];
-
-    const matSkinned = getOrCreateEagleVisionMaterial(true);
-    const matStatic = getOrCreateEagleVisionMaterial(false);
-
-    for (let i = 0; i < meshesToTwin.length; i++) {
-        const origMesh = meshesToTwin[i];
-        let twin;
-        if (origMesh.isSkinnedMesh && origMesh.skeleton) {
-            twin = new THREE.SkinnedMesh(origMesh.geometry, window.PandoraAttachmentSystem && PandoraAttachmentSystem.bodyClipMaterial ? PandoraAttachmentSystem.bodyClipMaterial(origMesh, matSkinned) : matSkinned);
-            twin.bind(origMesh.skeleton, origMesh.bindMatrix);
-            if (origMesh.bindMode) twin.bindMode = origMesh.bindMode;
-            if (origMesh.bindMatrixInverse) twin.bindMatrixInverse.copy(origMesh.bindMatrixInverse);
-        } else {
-            twin = new THREE.Mesh(origMesh.geometry, matStatic);
-        }
-        twin.name = 'eagleVisionTwin_' + i;
-        twin.userData.isEagleVisionTwin = true;
-        twin.renderOrder = 999999;
-        twin.castShadow = false;
-        twin.receiveShadow = false;
-        twin.frustumCulled = false;
-        twin.position.copy(origMesh.position);
-        twin.rotation.copy(origMesh.rotation);
-        twin.scale.copy(origMesh.scale);
-        twin.visible = false;
-        origMesh.parent.add(twin);
-        eagleVisionMeshList.push(twin);
-    }
-
-    root.userData.hasEagleVisionTwins = true;
-    lastEagleVisionRoot = root;
+    lastEagleVisionRoot = null;
 }
 
-function updateFoxEagleVisionVisibility(isOccluded, dt, elapsed) {
-    const targetAlpha = isOccluded ? 1.0 : 0.0;
-    const fadeRate = isOccluded ? 10.0 : 8.0;
-    currentEagleVisionAlpha += (targetAlpha - currentEagleVisionAlpha) * Math.min(1.0, fadeRate * dt);
-
-    eagleVisionUniforms.uAlpha.value = currentEagleVisionAlpha;
-    eagleVisionUniforms.uTime.value = elapsed;
-
-    const shouldShow = (currentEagleVisionAlpha > 0.01);
-    for (let i = 0; i < eagleVisionMeshList.length; i++) {
-        const twin = eagleVisionMeshList[i];
-        if (twin && twin.visible !== shouldShow) {
-            twin.visible = shouldShow;
-        }
-    }
+function updateFoxEagleVisionVisibility() {
+    currentEagleVisionAlpha = 0.0;
 }
 
 // Deteksi saat user menahan / menggeser kamera secara manual (Multi-Touch & Mouse)
@@ -2420,12 +2245,8 @@ function updateWolfPhysics(dt, elapsed) {
     PandoraHitFeedback.applyCameraShake();
 
     // ========================================================
-    // 3B. SISTEM VISUAL EAGLE VISION OUTLINE & SILUET (ASSASSIN'S CREED)
-    // Syarat Kemunculan: HANYA muncul jika Fox 100% tertutup (occluded) oleh objek 3D lain.
-    // Dioptimalkan: Spatial pre-filtering koridor pandang, short-circuiting instan, dan throttling 25Hz
+    // 3B. DETEKSI OKLUSI KAMERA (UNTUK AUTO-ZOOM KAMERA, TANPA SILUET MERAH)
     // ========================================================
-    ensureFoxEagleVisionSystem(wolfCharacter);
-
     _occlusionTimer -= dt;
     if (_occlusionTimer <= 0) {
         _occlusionTimer = 0.09; // Evaluasi ~11Hz (alpha siluet tetap berinterpolasi sangat mulus via lerp)
@@ -2650,7 +2471,6 @@ function updateWolfPhysics(dt, elapsed) {
     }
 
     isCameraOccluded = _cachedFoxOccluded;
-    updateFoxEagleVisionVisibility(_cachedFoxOccluded, dt, elapsed);
 }
 
 // ========================================================

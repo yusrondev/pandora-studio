@@ -2577,7 +2577,8 @@ body.vital-hp-on #vital-hp { display: flex; }
 body.fish-bag-open #vital-hp,
 body.cinematic-playing #vital-hp,
 body.boss-kill-cam #vital-hp,
-body.fishing-catch-cam #vital-hp { display: none; }
+body.fishing-catch-cam #vital-hp,
+body.fishing-fighting #vital-hp { display: none; }
 .vh-ico { display: inline-flex; width: 14px; height: 14px; flex: none; }
 .vh-ico svg { width: 100%; height: 100%; fill: var(--fish-brick); filter: drop-shadow(0 0 3px rgba(196, 71, 44, 0.45)); }
 .vh-track {

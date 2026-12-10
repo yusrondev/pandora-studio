@@ -532,7 +532,7 @@ const PandoraFishing = {
     finishUnequip() {
         this.state = 'none';
         window.PandoraFishingBusy = false;
-        document.body.classList.remove('fishing-rod-equipped', 'fishing-busy');
+        document.body.classList.remove('fishing-rod-equipped', 'fishing-busy', 'fishing-fighting');
         this.endCatchCam(true);
         this.steerTouch = 0;
         this.steerArrowL = false;
@@ -2790,6 +2790,7 @@ const PandoraFishing = {
             hud.bite.classList.toggle('late', bw < 0.35);
         }
         const fighting = this.state === 'fight' && this.fish;
+        document.body.classList.toggle('fishing-fighting', !!fighting);
         for (const el of [hud.boss, hud.gauge, hud.vig]) el.classList.toggle('visible', !!fighting);
         if (!fighting) {
             // kelas nada (danger/slack) ikut dilepas: animasi kedipnya mengubah opacity dan akan menimpa

@@ -101,6 +101,20 @@
         const splash = document.getElementById('game-splash');
         // animasi logo di dalam splash juga memicu animationend (menggelembung): hanya pudar splash itu sendiri yang menghapusnya
         if (splash) splash.addEventListener('animationend', (e) => { if (e.target === splash) splash.remove(); });
+        const startStage0 = project.stages.find(s => s.id === project.startStageId) || project.stages[0];
+        const playable0 = (Array.isArray(project.playableStages) && project.playableStages.length ? project.playableStages : [startStage0.id])
+            .map(id => project.stages.find(s => s.id === id)).filter(Boolean);
+        // aset lobby dimuat selama logo tampil; lobby baru masuk setelah semuanya siap
+        if (splash && window.PandoraSplashPreload) {
+            let stored = '';
+            try { stored = localStorage.getItem('pandora_chosen_char') || ''; } catch (_) {}
+            const chars = [stored];
+            playable0.forEach(st => (Array.isArray(st.characters) && st.characters.length ? st.characters : [st.player]).forEach(id => chars.push(id)));
+            PandoraSplashPreload.start(splash, {
+                chars,
+                images: playable0.map(st => st.preview).concat(project.titleBackground || '')
+            });
+        }
         const cover = document.getElementById('game-cover');
         const startStage = project.stages.find(s => s.id === project.startStageId) || project.stages[0];
         // pilihan map di menu Mulai & lobby online (build lama tanpa daftar ini: hanya stage awal)

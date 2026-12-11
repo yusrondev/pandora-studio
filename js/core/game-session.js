@@ -477,6 +477,17 @@
                 splash.appendChild(sp);
             }
             document.body.appendChild(splash);
+            // aset lobby (karakter, preview map, background) dimuat selama logo tampil; splash ditahan sampai siap
+            if (window.PandoraSplashPreload) {
+                let stored = '';
+                try { stored = localStorage.getItem('pandora_chosen_char') || ''; } catch (_) {}
+                const chars = [stored];
+                playableStages.forEach(st => (st.characters && st.characters.length ? st.characters : [st.player]).forEach(id => chars.push(id)));
+                PandoraSplashPreload.start(splash, {
+                    chars,
+                    images: playableStages.map(st => st.preview).concat(project.titleBackground || '')
+                });
+            }
 
             // 2. Home Screen (dengan tombol ‹ Editor di pojok kiri atas untuk keluar kembali ke Studio)
             const oldTitle = document.getElementById('game-title-screen');

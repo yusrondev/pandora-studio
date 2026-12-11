@@ -80,6 +80,8 @@ function applyMapDataToScene(mapData) {
             if (selectSky) selectSky.value = env.skyPreset;
             applySkyPreset(env.skyPreset);
         }
+        // Kabut map (map lama tanpa data = ikut preset langit); diterapkan sesudah preset langit
+        if (window.PandoraMapFog) PandoraMapFog.load(env.fog);
 
         if (typeof setRockTheme === 'function') {
             // 'slate' dulu tersimpan otomatis sebagai bawaan lama, bukan pilihan pengguna

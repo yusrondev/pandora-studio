@@ -310,6 +310,25 @@
             </select>
         </div>
 
+        <div class="toolbar-group" id="toolbar-group-mapfog" data-overflow-item="mapfog" title="Kabut map: tebal di dekat tanah & lembah, menipis ke atas. Ringan (tanpa partikel). Disimpan per map.">
+            <label>
+                <span class="svg-icon" style="color:#b8c7d4;">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round">
+                        <path d="M3 8h13"></path>
+                        <path d="M6 12h15"></path>
+                        <path d="M3 16h12"></path>
+                        <path d="M8 20h9"></path>
+                    </svg>
+                </span>
+                <span>Kabut</span>
+            </label>
+            <select id="select-map-fog" class="cinematic-mini-select" style="max-width:110px; height:22px;">
+                <option value="auto" selected>Ikut Langit</option>
+                <option value="on">Nyala</option>
+                <option value="off">Mati</option>
+            </select>
+        </div>
+
         <div class="toolbar-group" id="toolbar-group-tone" data-overflow-item="tone" title="Mode tone sinematik: color grading layar penuh (gaya Wukong). Disimpan per map.">
             <label>
                 <span class="svg-icon" style="color:#e0b062;">
@@ -4016,6 +4035,7 @@
     <script src="js/core/random.js"></script>
     <script src="js/core/game-settings.js"></script>
     <script src="js/core/scene.js"></script>
+    <script src="js/environment/map-fog.js"></script>
     <script src="js/core/baked-shadow.js"></script>
     <script src="js/core/ktx2-support.js"></script>
     <script src="js/core/cinematic-shared.js"></script>
@@ -4108,6 +4128,7 @@
     <script src="js/multiplayer/char-stage.js"></script>
     <script src="js/multiplayer/map-picker.js"></script>
     <script src="js/multiplayer/lobby.js"></script>
+    <script src="js/runtime/splash-preload.js"></script>
     <script src="js/runtime/title-screen.js"></script>
     <script src="js/editor/map-storage.js"></script>
     <script src="js/editor/project-panel.js"></script>

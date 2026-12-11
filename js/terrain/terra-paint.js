@@ -3080,7 +3080,7 @@ vec3 impN(vec4 n, float a, float th){ vec3 d = n.rgb / max(a, 1e-3) * 2. - 1.; r
         // Saat bake aktif peta realtime hanya berisi karakter: celah daun dibaca dari tekstur panggang
         const bk = window.PandoraBakedShadow, bOn = !!(bk && bk.isActive() && bk.texture);
         u.uBOn.value = bOn ? 1 : 0; u.tB.value = bOn ? bk.texture : sl.shadow.map.texture; if (bOn) u.uBM.value.copy(bk.matrix); camera.updateMatrixWorld(); u.uPI.value.copy(camera.projectionMatrixInverse); u.uCW.value.copy(camera.matrixWorld); camera.getWorldPosition(u.uCam.value);
-        const fog = scene.fog, fd = !fog ? 0.002 : fog.isFogExp2 ? fog.density : 2 / Math.max(1, fog.far); // kabut linear Pandora: kerapatan setara
+        const fog = scene.fog, fd = !fog ? 0.002 : typeof fog.density === 'number' ? fog.density : 2 / Math.max(1, fog.far); // kabut linear Pandora: kerapatan setara
         u.uDen.value = Math.max(0.004, fd * 2.2); u.uJ.value = (RAYS.f = (RAYS.f + 1) % 64) * 0.618;
         rayCMat.uniforms.uCol.value.copy(sl.color).multiplyScalar(Math.min(1.5, sl.intensity * Math.PI / 3)); // lampu three r128 (legacy) = intensitas fisik / PI
         RAYS.uK.value = raysSunUp();

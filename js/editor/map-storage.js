@@ -314,7 +314,8 @@ rockTheme: typeof rockParams !== 'undefined' ? rockParams.currentTheme : undefin
         leafFall: sliderLeaf ? parseFloat(sliderLeaf.value) : 1.0,
         weather: window.PandoraWeather ? PandoraWeather.serialize() : { type: 'clear', intensity: 0.7 },
         clouds: window.PandoraClouds ? PandoraClouds.serialize() : { shape: 'cumulus', coverage: 0 },
-        tone: window.PandoraTone ? PandoraTone.serialize() : null
+        tone: window.PandoraTone ? PandoraTone.serialize() : null,
+        fog: window.PandoraMapFog ? PandoraMapFog.serialize() : { mode: 'auto' }
     };
 
     return {

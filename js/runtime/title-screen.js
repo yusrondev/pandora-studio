@@ -10,6 +10,13 @@
 (function () {
     // Layar utama mulai muncul saat splash mulai memudar (crossfade, tanpa jeda gelap)
     function revealAfterSplash(screen) {
+        // aset lobby masih dimuat di balik logo: jangan masuk lobby dulu
+        const pre = window.PandoraSplashPreload;
+        if (pre && pre.pending()) {
+            screen.classList.add('title-wait');
+            pre.ready.then(() => { if (screen.isConnected) { screen.classList.remove('title-wait'); revealAfterSplash(screen); } });
+            return;
+        }
         const splash = document.getElementById('game-splash');
         const fading = () => {
             try {

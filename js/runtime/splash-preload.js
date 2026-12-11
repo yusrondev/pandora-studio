@@ -1,0 +1,172 @@
+/* =========================================================
+   PRELOAD SAAT SPLASH (Play Demo & build)
+   Selama logo studio / Hookland tampil, aset yang dibutuhkan lobby dimuat lebih dulu:
+   model idle karakter (+ teksturnya), gambar preview map, background layar judul, font.
+   - Bar loading sederhana di bawah logo game.
+   - Bila belum selesai saat splash seharusnya memudar, logo game ditahan di layar sampai selesai,
+     jadi lobby tidak pernah tampil dengan karakter yang masih "berputar" (spinner).
+   ========================================================= */
+(function () {
+    const SAFETY_MS = 90000;      // jaring pengaman: request macet tidak boleh menahan splash selamanya
+    const W_CHAR = 5, W_IMG = 1, W_MISC = 1;
+
+    let state = null;             // { splash, items, done, readyResolve, ... }
+
+    const wait = (ms) => new Promise(r => setTimeout(r, ms));
+
+    function imageReady(img) {
+        if (!img) return Promise.resolve();
+        if (typeof img.decode === 'function' && img.src) return img.decode().catch(() => {});
+        if (img.complete !== false) return Promise.resolve();
+        return new Promise(res => {
+            img.addEventListener('load', res, { once: true });
+            img.addEventListener('error', res, { once: true });
+        });
+    }
+
+    function preloadImage(src) {
+        if (!src) return Promise.resolve();
+        const img = new Image();
+        img.decoding = 'async';
+        img.src = src;
+        return imageReady(img);
+    }
+
+    // tekstur FBX dimuat terpisah setelah model terurai: tunggu juga supaya karakter tidak muncul polos
+    function texturesOf(obj) {
+        const list = [];
+        if (!obj || !obj.traverse) return list;
+        obj.traverse((c) => {
+            if (!c.isMesh || !c.material) return;
+            (Array.isArray(c.material) ? c.material : [c.material]).forEach((m) => {
+                ['map', 'normalMap', 'emissiveMap'].forEach((k) => {
+                    const t = m && m[k];
+                    if (t && t.image && typeof HTMLImageElement !== 'undefined' && t.image instanceof HTMLImageElement) list.push(t.image);
+                });
+            });
+        });
+        return list;
+    }
+
+    async function preloadChar(id) {
+        // tunggu skrip panggung karakter (dimuat di urutan skrip yang sama, jadi biasanya sudah ada)
+        for (let i = 0; i < 50 && !window.PandoraCharStage; i++) await wait(100);
+        if (!window.PandoraCharStage || !PandoraCharStage.preload) return;
+        const asset = await PandoraCharStage.preload(id);
+        if (asset && asset.base) await Promise.race([Promise.all(texturesOf(asset.base).map(imageReady)), wait(15000)]);
+    }
+
+    function buildUI(splash) {
+        const bar = document.createElement('div');
+        bar.className = 'sp-load';
+        bar.innerHTML = '<div class="sp-track"><i class="sp-fill"></i></div><b class="sp-pct">0%</b>';
+        splash.appendChild(bar);
+        return { root: bar, fill: bar.querySelector('.sp-fill'), pct: bar.querySelector('.sp-pct') };
+    }
+
+    // waktu (ms) di linimasa splash saat splash mulai memudar, dan posisi linimasa sekarang
+    function splashTimeline(splash) {
+        try {
+            const anim = splash.getAnimations && splash.getAnimations()[0];
+            if (anim && anim.effect && anim.effect.getTiming) {
+                const delay = anim.effect.getTiming().delay || 0;
+                const now = typeof anim.currentTime === 'number' ? anim.currentTime : 0;
+                return { fadeAt: delay, now };
+            }
+        } catch (_) {}
+        return null;
+    }
+
+    function tick() {
+        const s = state;
+        if (!s || s.closed) return;
+        const t = performance.now();
+        let pendW = 0;
+        s.items.forEach(it => { if (!it.done) pendW += it.w * 0.85 * (1 - Math.exp(-(t - it.t0) / 2500)); });
+        const goal = s.finished ? 1 : Math.min(0.97, (s.doneW + pendW) / s.totalW);
+        s.shown += (goal - s.shown) * (s.finished ? 0.25 : 0.09);
+        if (s.finished && goal - s.shown < 0.004) s.shown = 1;
+        s.ui.fill.style.transform = 'scaleX(' + s.shown.toFixed(4) + ')';
+        s.ui.pct.textContent = Math.round(s.shown * 100) + '%';
+        if (s.finished && s.shown >= 1) { s.closed = true; s.onBarFull(); return; }
+        requestAnimationFrame(tick);
+    }
+
+    function release() {
+        const s = state;
+        if (!s || s.released) return;
+        s.released = true;
+        s.ui.root.classList.add('sp-done');
+        const sp = s.splash;
+        if (sp && sp.isConnected && sp.classList.contains('sp-hold')) {
+            sp.classList.remove('sp-hold');
+            sp.classList.add('sp-release');   // logo game & splash memudar seperti biasa, lalu lobby masuk
+        }
+        s.readyResolve();
+    }
+
+    const PandoraSplashPreload = {
+        ready: Promise.resolve(),
+
+        pending() { return !!(state && !state.released); },
+
+        // opts: { chars: [id], images: [src] }
+        start(splash, opts) {
+            if (!splash) return this.ready;
+            if (state && !state.released) release();
+            const o = opts || {};
+            const chars = [...new Set((o.chars || []).filter(Boolean))];
+            const images = [...new Set((o.images || []).filter(Boolean))];
+            const t0 = performance.now();
+            const items = [];
+            const add = (w, fn) => items.push({ w, t0, done: false, fn });
+            chars.forEach(id => add(W_CHAR, () => preloadChar(id)));
+            images.forEach(src => add(W_IMG, () => preloadImage(src)));
+            add(W_MISC, () => (document.fonts && document.fonts.ready ? Promise.race([document.fonts.ready, wait(4000)]) : null));
+            if (window.PandoraHeroRegistry && PandoraHeroRegistry.sync) add(W_MISC, () => PandoraHeroRegistry.sync());
+
+            let readyResolve;
+            this.ready = new Promise(r => { readyResolve = r; });
+            const s = state = {
+                splash, items, readyResolve, shown: 0, doneW: 0, finished: false, released: false, closed: false,
+                totalW: items.reduce((a, it) => a + it.w, 0),
+                ui: buildUI(splash),
+                onBarFull: () => release()
+            };
+            splash.classList.add('sp-loading');
+
+            // tahan splash tepat sebelum ia mulai memudar bila aset belum selesai
+            const tl = splashTimeline(splash);
+            const holdIn = tl ? Math.max(0, tl.fadeAt - tl.now - 120) : 4200;
+            setTimeout(() => {
+                if (s !== state || s.released || !splash.isConnected) return;
+                splash.classList.add('sp-hold');
+            }, holdIn);
+
+            // muat 2 sekaligus: file karakter besar, jangan saling berebut bandwidth semua bersamaan
+            const queue = items.slice();
+            const worker = async () => {
+                while (queue.length) {
+                    const it = queue.shift();
+                    it.t0 = performance.now();
+                    try { await it.fn(); } catch (err) { console.warn('[SplashPreload]', err); }
+                    it.done = true;
+                    s.doneW += it.w;
+                }
+            };
+            Promise.race([Promise.all([worker(), worker()]), wait(SAFETY_MS)]).then(() => {
+                if (s !== state) return;
+                if (s.items.some(it => !it.done)) console.warn('[SplashPreload] Sebagian aset lambat, lobby dibuka.');
+                s.finished = true;
+            });
+            requestAnimationFrame(tick);
+            return this.ready;
+        },
+
+        cancel() {
+            if (state) { state.closed = true; release(); }
+        }
+    };
+
+    window.PandoraSplashPreload = PandoraSplashPreload;
+})();

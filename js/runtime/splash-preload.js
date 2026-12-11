@@ -64,7 +64,16 @@
         return { root: bar, fill: bar.querySelector('.sp-fill'), pct: bar.querySelector('.sp-pct') };
     }
 
-    // waktu (ms) di linimasa splash saat splash mulai memudar, dan posisi linimasa sekarang
+    // waktu (ms) yang sudah berjalan sejak splash muncul di layar (bahkan sebelum JS selesai dimuat)
+    function splashElapsed(splash) {
+        try {
+            const target = splash.querySelector('img.splash-studio') || splash.querySelector('img.splash-game') || splash;
+            const anim = target && target.getAnimations && target.getAnimations()[0];
+            if (anim && typeof anim.currentTime === 'number') return anim.currentTime;
+        } catch (_) {}
+        return 0;
+    }
+
     function splashTimeline(splash) {
         try {
             const anim = splash.getAnimations && splash.getAnimations()[0];
@@ -97,23 +106,38 @@
         if (!s || s.released) return;
         s.released = true;
         if (s.showTimer) { clearTimeout(s.showTimer); s.showTimer = null; }
+        if (s.holdTimer) { clearTimeout(s.holdTimer); s.holdTimer = null; }
         if (s.barShown && s.ui && s.ui.root) {
-            setTimeout(() => { if (s.ui && s.ui.root) s.ui.root.classList.remove('sp-show'); }, 150);
+            setTimeout(() => { if (s.ui && s.ui.root) s.ui.root.classList.remove('sp-show'); }, 120);
         } else if (s.ui && s.ui.root) {
             s.ui.root.classList.remove('sp-show');
         }
         const sp = s.splash;
-        if (sp && sp.isConnected && sp.classList.contains('sp-hold')) {
-            sp.classList.remove('sp-hold');
-            sp.classList.add('sp-release');   // logo game & splash memudar seperti biasa, lalu lobby masuk
+        const finishSplash = () => {
+            if (s.fullyReleased) return;
+            s.fullyReleased = true;
+            if (sp && sp.isConnected) {
+                const needRelease = sp.classList.contains('sp-hold') || sp.classList.contains('has-game-logo');
+                if (needRelease) {
+                    sp.classList.remove('sp-hold');
+                    sp.classList.add('sp-release');   // logo game & splash memudar mulus satu kali, lalu lobby masuk
+                }
+            }
+            s.readyResolve();
+        };
+        if (sp && sp.isConnected && sp.classList.contains('has-game-logo')) {
+            const rem = Math.max(0, 4150 - splashElapsed(sp));
+            if (rem > 20) s.releaseTimer = setTimeout(finishSplash, rem);
+            else finishSplash();
+        } else {
+            finishSplash();
         }
-        s.readyResolve();
     }
 
     const PandoraSplashPreload = {
         ready: Promise.resolve(),
 
-        pending() { return !!(state && !state.released); },
+        pending() { return !!(state && !state.fullyReleased); },
 
         // opts: { chars: [id], images: [src] }
         start(splash, opts) {
@@ -133,8 +157,8 @@
             let readyResolve;
             this.ready = new Promise(r => { readyResolve = r; });
             const s = state = {
-                splash, items, readyResolve, shown: 0, doneW: 0, finished: false, released: false, closed: false,
-                barShown: false, showTimer: null,
+                splash, items, readyResolve, shown: 0, doneW: 0, finished: false, released: false, fullyReleased: false, closed: false,
+                barShown: false, showTimer: null, holdTimer: null, releaseTimer: null,
                 totalW: items.reduce((a, it) => a + it.w, 0),
                 ui: buildUI(splash),
                 onBarFull: () => release()
@@ -142,24 +166,28 @@
             splash.classList.add('sp-loading');
 
             // Tampilkan bar loader HANYA saat fase logo game (mis. Hookland), jangan pernah muncul saat logo Pandora Studio
-            const tl = splashTimeline(splash);
+            const elapsed = splashElapsed(splash);
             const hasGameLogo = splash.classList.contains('has-game-logo');
             const showAt = hasGameLogo ? 2450 : 400;
-            const showIn = Math.max(0, showAt - (tl ? tl.now : 0));
+            const showIn = Math.max(0, showAt - elapsed);
             s.showTimer = setTimeout(() => {
                 if (s !== state || s.released || !splash.isConnected) return;
                 s.barShown = true;
                 s.ui.root.classList.add('sp-show');
             }, showIn);
 
-            // tahan splash tepat sebelum ia mulai memudar bila aset belum selesai
-            const holdIn = tl ? Math.max(0, tl.fadeAt - tl.now - 120) : 4200;
-            setTimeout(() => {
-                if (s !== state || s.released || !splash.isConnected) return;
-                s.barShown = true;
-                s.ui.root.classList.add('sp-show');
-                splash.classList.add('sp-hold');
-            }, holdIn);
+            // Untuk splash satu logo (tanpa has-game-logo), tahan splash sebelum memudar bila aset belum selesai.
+            // Untuk dua logo (has-game-logo), logo game sudah tertahan alami di CSS sampai sp-release dipanggil.
+            if (!hasGameLogo) {
+                const tl = splashTimeline(splash);
+                const holdIn = tl ? Math.max(0, tl.fadeAt - tl.now - 120) : 2100;
+                s.holdTimer = setTimeout(() => {
+                    if (s !== state || s.released || !splash.isConnected) return;
+                    s.barShown = true;
+                    s.ui.root.classList.add('sp-show');
+                    splash.classList.add('sp-hold');
+                }, holdIn);
+            }
 
             // muat 2 sekaligus: file karakter besar, jangan saling berebut bandwidth semua bersamaan
             const queue = items.slice();
@@ -182,7 +210,11 @@
         },
 
         cancel() {
-            if (state) { state.closed = true; release(); }
+            if (state) {
+                state.closed = true;
+                if (state.releaseTimer) { clearTimeout(state.releaseTimer); state.releaseTimer = null; }
+                release();
+            }
         }
     };
 

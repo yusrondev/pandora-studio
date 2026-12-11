@@ -72,20 +72,18 @@
     74% { opacity: 1; transform: scale(1.012); filter: blur(0); }
     100% { opacity: 0; transform: scale(1.03); filter: blur(3px); }
 }
-/* dua logo: studio (0.1–2.3 dtk) lalu logo game (2.2–4.9 dtk); splash memudar bersilang dengan layar utama */
-#game-splash.has-logo.has-game-logo { animation: game-splash-out 0.8s 4.35s ease-in-out forwards; }
+/* dua logo: studio (0.1–2.3 dtk) lalu logo game (2.15 dtk masuk & tetap tampil sampai aset + preload siap dilepas) */
+#game-splash.has-logo.has-game-logo { animation: none; opacity: 1; }
 #game-splash.has-logo img.splash-studio { animation: studio-logo 2.2s 0.1s ease-in-out forwards; }
 #game-splash.has-logo img.splash-game {
     max-width: min(58vw, 520px);
     max-height: 34vh;
     filter: drop-shadow(0 14px 28px rgba(0, 0, 0, 0.6));
-    animation: game-logo 2.75s 2.15s cubic-bezier(0.3, 0.7, 0.3, 1) forwards;
+    animation: game-logo-in 0.75s 2.15s cubic-bezier(0.3, 0.7, 0.3, 1) forwards;
 }
-@keyframes game-logo {
+@keyframes game-logo-in {
     0% { opacity: 0; transform: translateY(10px) scale(0.92); }
-    24% { opacity: 1; transform: translateY(0) scale(1); }
-    78% { opacity: 1; transform: translateY(-2px) scale(1.02); }
-    100% { opacity: 0; transform: translateY(-6px) scale(1.06); }
+    100% { opacity: 1; transform: translateY(-2px) scale(1.02); }
 }
 @media (orientation: portrait) {
     #game-splash.has-logo img { max-width: 62vw; max-height: 16vh; }
@@ -144,9 +142,9 @@
 #game-splash.sp-hold { animation: none !important; opacity: 1; }
 #game-splash.sp-hold img { animation: none !important; opacity: 1; transform: translateY(-2px) scale(1.02); }
 #game-splash.sp-hold.has-game-logo img.splash-studio { opacity: 0; }
-/* selesai: logo & splash memudar seperti biasa, lobby masuk bersilang */
-#game-splash.sp-release { animation: game-splash-out 0.8s 0.45s ease-in-out forwards !important; }
-#game-splash.sp-release img { animation: sp-logo-out 0.9s 0.2s ease-in forwards !important; opacity: 1; transform: translateY(-2px) scale(1.02); }
+/* selesai: logo & splash memudar mulus satu kali, lobby masuk bersilang */
+#game-splash.sp-release { animation: game-splash-out 0.75s 0.15s ease-in-out forwards !important; }
+#game-splash.sp-release img { animation: sp-logo-out 0.65s 0s ease-in forwards !important; opacity: 1; transform: translateY(-2px) scale(1.02); }
 #game-splash.sp-release.has-game-logo img.splash-studio { animation: none !important; opacity: 0; }
 @keyframes sp-logo-out { to { opacity: 0; transform: translateY(-6px) scale(1.06); } }
 

@@ -51,8 +51,16 @@ function buildMapSummary($data, $id, $file) {
             ? array_values(array_unique(array_filter(array_map('strval', $data['playableCharacters']))))
             : null,
         'portalCount' => isset($data['portals']) ? count($data['portals']) : 0,
+        'mapSize' => (float) ($data['environment']['canvasSize'] ?? 80),
         'fileSize' => filesize($file)
     ];
+}
+
+// Screenshot preview map (diambil dari Studio, lihat api/map-preview.php): assets/map-previews/<id>.jpg
+function mapPreviewUrl($id) {
+    $rel = 'assets/map-previews/' . $id . '.jpg';
+    $path = __DIR__ . '/../' . $rel;
+    return is_file($path) ? $rel . '?v=' . filemtime($path) : '';
 }
 
 function writeMapSummary($mapsDir, $id, $summary, $file) {
@@ -66,7 +74,8 @@ function readMapSummary($mapsDir, $id, $file) {
     $cache = $mapsDir . '/.index/' . $id . '.json';
     if (is_file($cache)) {
         $entry = json_decode((string) @file_get_contents($cache), true);
-        if (is_array($entry) && ($entry['mtime'] ?? 0) === filemtime($file) && ($entry['size'] ?? -1) === filesize($file)) {
+        if (is_array($entry) && ($entry['mtime'] ?? 0) === filemtime($file) && ($entry['size'] ?? -1) === filesize($file)
+            && isset($entry['summary']['mapSize'])) {
             return $entry['summary'];
         }
     }
@@ -137,7 +146,9 @@ if ($method === 'GET') {
     $files = glob($mapsDir . '/*.json');
     if ($files) {
         foreach ($files as $file) {
-            $maps[] = readMapSummary($mapsDir, basename($file, '.json'), $file);
+            $summary = readMapSummary($mapsDir, basename($file, '.json'), $file);
+            $summary['previewImage'] = mapPreviewUrl(basename($file, '.json'));
+            $maps[] = $summary;
         }
 
         // Urutkan berdasarkan updatedAt terbaru

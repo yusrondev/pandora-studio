@@ -440,3 +440,11 @@
 .map-mgr-all { display: flex; align-items: center; gap: 6px; cursor: pointer; white-space: nowrap; }
 .map-mgr-all input { accent-color: #4772b3; }
 .map-mgr-hint { flex: 1; color: #777; font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Screenshot preview map (layar Pilih Map) */
+.map-mgr-row .map-mgr-shot { background: #2f4a47; color: #cdeee9; white-space: nowrap; }
+.map-mgr-row .map-mgr-shot:hover:not(:disabled) { background: #3d625e; }
+.map-mgr-row .map-mgr-shot:disabled { opacity: 0.35; cursor: default; }
+.map-mgr-row .map-mgr-unshot { background: transparent; color: #c9b8a0; padding: 0 6px; }
+.map-mgr-row .map-mgr-unshot:hover { color: #fff; }
+.map-mgr-thumb.is-shot { background-size: cover; background-position: center; }

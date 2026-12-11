@@ -2586,7 +2586,7 @@ const PandoraFishing = {
         const root = document.createElement('div');
         root.id = 'fishing-hud';
         root.innerHTML = `
-            <div class="fh-hint"><span class="fh-key"><i class="fh-o"></i><em>Q</em></span><span class="fh-hint-text"></span></div>
+            <div class="fh-hint"><span class="fh-key"><i class="fh-o"></i><kbd class="pk">Q</kbd></span><span class="fh-hint-text"></span></div>
             <div class="fh-power" aria-hidden="true">
                 <svg class="fh-power-svg" viewBox="0 0 44 164" preserveAspectRatio="xMidYMid meet">
                     <defs>
@@ -2973,13 +2973,13 @@ const PandoraFishing = {
         hud.toastTitle.textContent = title;
         const sub = hud.toastText;
         sub.textContent = '';
-        const touch = window.matchMedia && matchMedia('(pointer: coarse)').matches;
+        const touch = document.body.classList.contains('touch-ui');   // tombol aksi mobile sedang tampil
         // [O] = tombol aksi (Q / lingkaran), [I] = tas ikan (I / ikon tas di layar sentuh)
         String(text || '').split(/(\[O\]|\[I\])/).forEach((part) => {
             if (part === '[O]' || part === '[I]') {
                 const k = document.createElement('kbd');
-                if (part === '[O]') { k.className = touch ? 'ft-o' : ''; k.textContent = touch ? '' : 'Q'; }
-                else k.textContent = touch ? 'Tas di roda' : 'I';
+                if (part === '[O]') { k.className = touch ? 'ft-o' : 'pk'; k.textContent = touch ? '' : 'Q'; }
+                else { k.className = touch ? '' : 'pk'; k.textContent = touch ? 'Tas di roda' : 'I'; }
                 sub.appendChild(k);
             } else if (part) sub.appendChild(document.createTextNode(part));
         });
@@ -2993,6 +2993,7 @@ const PandoraFishing = {
     // lencana tas di pojok kanan atas: jumlah isi tas, terlihat selama memegang joran atau tas berisi
     updateCreelBadge() {
         const hud = this.hud;
+        if (!hud) return;      // HUD belum dibuat: lencana disegarkan saat HUD dibangun
         const nBag = (this.creel.items || []).length;
         hud.creel.classList.toggle('visible', this.equipped || nBag > 0);
         if (hud.creelN !== nBag) {
@@ -3176,7 +3177,7 @@ const PandoraFishing = {
     sellItem(it) {
         const items = this.creel.items || [];
         const idx = items.indexOf(it);
-        if (idx < 0) return 0;
+        if (idx < 0 || it.ck != null) return 0;     // ikan bakar tidak bisa dijual
         const price = this.fishPrice(it);
         items.splice(idx, 1);
         if (this.creel.show === it.id) this.creel.show = null;
@@ -3244,7 +3245,7 @@ const PandoraFishing = {
     },
 
     setShown(id) {
-        this.creel.show = id && (this.creel.items || []).some(it => it.id === id) ? id : null;
+        this.creel.show = id && (this.creel.items || []).some(it => it.id === id && it.ck == null) ? id : null;
         this.saveCreel();
     },
 

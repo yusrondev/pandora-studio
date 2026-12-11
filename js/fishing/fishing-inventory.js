@@ -915,6 +915,24 @@ const PandoraFishBag = {
         return true;
     },
 
+    // Ikan bakar dari rak masak: memakai 1 slot tas, bisa dimakan / dibuang, tidak bisa dijual atau dipamerkan
+    addCooked(species, cm, kg, ck) {
+        const items = this.items();
+        if (items.length >= FISH_BAG_CAPACITY) return false;
+        items.push({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), sp: species, cm: Math.round(+cm || 30), kg: +kg || 0.2, ck: +(+ck || 0).toFixed(2), t: Date.now() });
+        this.newIds = (this.newIds || 0) + 1;
+        if (this.isOpen) this.render();
+        return true;
+    },
+    isCooked(it) { return !!(it && it.ck != null); },
+    cookInfo(it) {
+        const C = window.PandoraFishCook;
+        return {
+            st: C ? C.cookedState(it) : { key: 'done', label: 'Matang' },
+            hp: C ? C.cookedHp(it) : 0
+        };
+    },
+
     // ---------- Bangun DOM ----------
     build() {
         if (this.el) return;
@@ -1224,7 +1242,7 @@ const PandoraFishBag = {
     },
 
     trophySortedItems() {
-        const list = this.items().slice();
+        const list = this.items().filter(it => !this.isCooked(it));
         const rank = (it) => FISH_RARITY_ORDER.indexOf((FISH_SPECIES_INFO[it.sp] || {}).rarity);
         const shownId = this.creel.show;
         list.sort((a, b) => {
@@ -1573,7 +1591,7 @@ const PandoraFishBag = {
 
         if (this.tab === 'bag') {
             const totalKg = items.reduce((s, it) => s + it.kg, 0);
-            const sellable = items.filter(it => it.id !== this.creel.show);
+            const sellable = items.filter(it => it.id !== this.creel.show && !this.isCooked(it));
             const sellAllVal = F ? sellable.reduce((s, it) => s + F.fishPrice(it), 0) : 0;
             const sorts = [['new', 'Terbaru'], ['heavy', 'Terberat'], ['rare', 'Terlangka']];
             ui.toolbar.innerHTML = `
@@ -1628,7 +1646,15 @@ const PandoraFishBag = {
             }
             const info = FISH_SPECIES_INFO[e.sp];
             const r = info.rarity.toLowerCase();
-            if (e.kind === 'item') {
+            if (e.kind === 'item' && this.isCooked(e.it)) {
+                const ci = this.cookInfo(e.it);
+                html += `<div class="inv-slot cooked ck-${ci.st.key}" data-i="${i}">
+                    <span class="inv-badge-ck">${ci.st.key === 'burnt' ? 'Gosong' : ci.st.key === 'half' ? '½ Matang' : ci.st.key === 'over' ? 'Kering' : 'Matang'}</span>
+                    <img src="${PandoraFishThumbs.get(e.sp)}" alt="">
+                    <span class="inv-sn">${this.fishShort(e.sp)}</span>
+                    <span class="inv-sw inv-hp">+${ci.hp} HP</span>
+                </div>`;
+            } else if (e.kind === 'item') {
                 const isShown = e.it.id === shownId;
                 const best = this.creel.best[e.sp] || 0;
                 const isRec = best > 0 && Math.abs(e.it.kg - best) < 1e-6;
@@ -1686,7 +1712,21 @@ const PandoraFishBag = {
         ui.dRar.textContent = this.rarLabel(info.rarity);
         ui.dDesc.textContent = '';
         let rows = [];
-        if (e.kind === 'item') {
+        if (e.kind === 'item' && this.isCooked(e.it)) {
+            const ci = this.cookInfo(e.it);
+            ui.detail.className = 'inv-detail cooked ck-' + ci.st.key;
+            ui.dRar.textContent = 'Ikan Bakar · ' + ci.st.label;
+            ui.dName.textContent = info.name + ' Bakar';
+            ui.dDesc.textContent = ci.st.key === 'burnt' ? 'Gosong, HP yang didapat jauh berkurang.'
+                : ci.st.key === 'half' ? 'Belum matang sempurna, HP yang didapat berkurang.'
+                : ci.st.key === 'over' ? 'Agak kering, HP sedikit berkurang.' : 'Matang sempurna, siap disantap.';
+            rows = [['Kematangan', `<span class="inv-ck st-${ci.st.key}">${ci.st.label}</span>`], ['Tambah HP', `<span class="inv-hpv">+${ci.hp} HP</span>`], ['Berat', fishBagKg(e.it.kg)], ['Dimasak', fishBagAgo(e.it.t)]];
+            this.setActs([
+                { act: 'cook', key: 'M', label: 'Makan · +' + ci.hp + ' HP', cls: 'primary span2' },
+                { act: 'sell', label: 'Tidak bisa dijual', cls: 'subtle', off: true },
+                { act: 'release', key: 'X', label: 'Buang', cls: '' }
+            ]);
+        } else if (e.kind === 'item') {
             ui.dName.textContent = info.name;
             const rec = best > 0 && Math.abs(e.it.kg - best) < 1e-6;
             const F = window.PandoraFishing;
@@ -1871,6 +1911,42 @@ const PandoraFishBag = {
         }
         if (e.kind !== 'item') return;
         const info = FISH_SPECIES_INFO[e.sp];
+        if (this.isCooked(e.it)) {
+            const it = e.it;
+            const nm = (info ? info.name : e.sp) + ' bakar';
+            if (act === 'cook') {
+                // makan langsung dari tas: tas ditutup, animasi makan diputar di karakter
+                const C = window.PandoraFishCook;
+                if (C && C.eat) { if (F) F.sound('thud', 0.6); return; }
+                this.close();
+                if (!C || !C.eatFromBag(it)) {
+                    if (F && F.toast) F.toast('Tidak bisa makan sekarang', 'Coba lagi saat karakter diam', 'warn');
+                }
+                return;
+            }
+            if (act === 'sell') {
+                if (F) { F.sound('thud', 0.6); if (F.toast) F.toast('Tidak bisa dijual', 'Ikan bakar hanya bisa dimakan atau dibuang', 'warn'); }
+                return;
+            }
+            if (act === 'release') {
+                this.armed = '';
+                this.askConfirm({
+                    title: 'Buang Ikan Bakar',
+                    body: `Buang <b>${nm}</b> di posisi sekarang? Ikan bakar di daratan bisa diambil kembali.`,
+                    okLabel: 'Ya, Buang',
+                    okCls: 'danger',
+                    onConfirm: () => {
+                        const items = this.items();
+                        const idx = items.indexOf(it);
+                        if (idx >= 0) items.splice(idx, 1);
+                        if (window.PandoraFishDrop) PandoraFishDrop.dropLocal(it);
+                        if (F) { F.saveCreel(); if (F.updateCreelBadge) F.updateCreelBadge(); }
+                        this.render();
+                    }
+                });
+            }
+            return;
+        }
         if (act === 'show') {
             if (F) F.setShown(this.creel.show === e.it.id ? null : e.it.id);
             this.armed = '';
@@ -1953,7 +2029,7 @@ const PandoraFishBag = {
 
     sellAll() {
         const F = window.PandoraFishing;
-        const sellable = this.items().filter(it => it.id !== this.creel.show);
+        const sellable = this.items().filter(it => it.id !== this.creel.show && !this.isCooked(it));
         if (!sellable.length) return;
         this.armed = '';
         let est = 0;

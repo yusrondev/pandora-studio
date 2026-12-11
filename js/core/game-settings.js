@@ -352,6 +352,60 @@ const SettingsPanel = {
         const autoInfoText = () => 'Otomatis mengikuti kemampuan perangkat, saat ini: ' + AUTO_QUALITY_LEVELS[PandoraAutoQuality.level].label + (PandoraAutoQuality.capped ? ', 30 FPS.' : '.');
         if (values.graphics === 'auto') autoInfo.textContent = autoInfoText();
 
+        // ---------- Layar & pemain ----------
+        const root = document.documentElement;
+        const canFull = !!(root.requestFullscreen || root.webkitRequestFullscreen);
+        const netReady = !!window.PandoraNet;
+        if (canFull || netReady) body.appendChild(this.section('Umum'));
+        if (canFull) {
+            const isFull = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
+            const row = this.toggle('Layar penuh', isFull(), (on) => {
+                // dipanggil langsung dari klik: browser hanya mengizinkan fullscreen di dalam gestur pemain
+                const done = on
+                    ? (root.requestFullscreen ? root.requestFullscreen({ navigationUI: 'hide' }) : root.webkitRequestFullscreen())
+                    : (document.exitFullscreen ? document.exitFullscreen() : document.webkitExitFullscreen());
+                Promise.resolve(done).then(() => {
+                    // layar penuh: kunci ke landscape (Android Chrome); keluar: lepas kunci. iPhone tidak mendukung keduanya.
+                    const o = window.screen && screen.orientation;
+                    if (!o) return;
+                    if (on && isFull() && o.lock) return o.lock('landscape').catch(() => {});
+                    if (!on && o.unlock) { try { o.unlock(); } catch (_) {} }
+                }).catch(() => {}).then(() => setTimeout(sync, 200));
+                setTimeout(sync, 1500);   // browser yang menolak diam-diam: kembalikan tanda centang ke keadaan asli
+            });
+            const box = row.querySelector('.pset-check');
+            const sync = () => { if (box.isConnected) box.classList.toggle('on', isFull()); };
+            document.addEventListener('fullscreenchange', sync);
+            document.addEventListener('webkitfullscreenchange', sync);
+            body.appendChild(row);
+        }
+        if (netReady) {
+            const row = document.createElement('label');
+            row.className = 'pset-row';
+            const label = document.createElement('div');
+            label.className = 'pset-label';
+            label.textContent = 'Nama pemain';
+            const input = document.createElement('input');
+            input.className = 'pset-input';
+            input.maxLength = 18;
+            input.spellcheck = false;
+            input.autocomplete = 'off';
+            input.value = PandoraNet.playerName || '';
+            input.placeholder = 'Nama yang tampil di lobby';
+            const commit = () => {
+                const v = input.value.trim();
+                if (!v || v === PandoraNet.playerName) { input.value = PandoraNet.playerName || ''; return; }
+                PandoraNet.playerName = v;
+                window.dispatchEvent(new CustomEvent('pandora:player-name', { detail: v }));
+            };
+            input.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') input.blur(); });
+            input.addEventListener('keyup', (e) => e.stopPropagation());
+            input.addEventListener('change', commit);
+            input.addEventListener('blur', commit);
+            row.append(label, input);
+            body.appendChild(row);
+        }
+
         body.appendChild(this.section('Grafis'));
         body.appendChild(this.segment('Kualitas',
             Object.keys(GRAPHICS_PRESETS).map(k => ({ label: GRAPHICS_PRESETS[k].label, value: k })),

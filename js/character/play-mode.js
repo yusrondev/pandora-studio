@@ -14,6 +14,11 @@ function triggerWolfKick() {
     const now = (typeof performance !== 'undefined') ? performance.now() : Date.now();
     if (now - lastKickTriggerTime < 40) return;
     lastKickTriggerTime = now;
+    // Mobile: dekat rak ikan bakar yang bisa dimakan, segitiga = simpan ikan ke tas (di PC pakai G)
+    if (document.body.classList.contains('touch-ui') && window.PandoraFishCook && PandoraFishCook.nearestEdible && PandoraFishCook.nearestEdible()) {
+        PandoraFishCook.tryStore();
+        return;
+    }
     // Dekat batu daratan: segitiga = duduk / berdiri (hero dengan stand-to-sitting.fbx)
     if (window.PandoraRockSeat && PandoraRockSeat.request()) return;
     // Saat membawa joran: jangan menendang jika tidak sedang di dekat batu
@@ -384,7 +389,7 @@ function startPlayMode() {
     const selPlayerHero = document.getElementById('select-player-hero-folder');
     // Online: karakter pilihan di lobby menimpa karakter bawaan stage; Solo build: karakter pilihan sebelum main juga diprioritaskan
     const onlineCharacter = window.PandoraMultiplayer ? PandoraMultiplayer.characterOverride() : null;
-    const soloCharacter = window.PANDORA_RUNTIME ? (window.PandoraChosenCharacter || null) : null;
+    const soloCharacter = window.PandoraChosenCharacter || null;
     const targetSpecies = onlineCharacter || soloCharacter || window._pendingStageCharacter || (selPlayerHero && selPlayerHero.value) || window.currentFoxSpeciesKey || currentFoxSpeciesKey || 'red';
     window._pendingStageCharacter = null;
 
@@ -723,7 +728,7 @@ function stopPlayMode() {
     if (btnPlay) {
         btnPlay.classList.remove('playing');
         const txt = document.getElementById('txt-play-mode');
-        if (txt) txt.innerText = 'Play Demo';
+        if (txt) txt.innerText = 'Demo Map';
     }
 
     // Kembalikan batasan OrbitControls editor studio agar kamera bisa up-down bebas seperti semula
@@ -895,6 +900,21 @@ function togglePlayMode() {
     } else {
         startPlayMode();
     }
+}
+
+const btnPlayFullDemo = document.getElementById('btn-play-full-demo');
+if (btnPlayFullDemo) {
+    btnPlayFullDemo.addEventListener('click', () => {
+        if (isPlayMode) {
+            if (window.PandoraGameSession) PandoraGameSession.exitDemo();
+            else stopPlayMode();
+            return;
+        }
+        if (typeof enterMobileGameView === 'function') enterMobileGameView();
+        if (window.PandoraGameSession && PandoraGameSession.startFullDemo) PandoraGameSession.startFullDemo();
+        else if (window.PandoraGameSession) PandoraGameSession.startDemo();
+        else startPlayMode();
+    });
 }
 
 const btnPlayMode = document.getElementById('btn-play-mode');

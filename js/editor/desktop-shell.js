@@ -347,7 +347,7 @@
                     SEP,
                     cmd('Fullscreen', 'btn-toggle-fullscreen', 'F')
                 ],
-                Play: [cmd('Play Demo', 'btn-play-mode', 'P'), cmd('AI Battle', 'btn-toggle-battle-mode'), cmd('Atur Spawn Area', 'btn-player-spawn-tool')]
+                Play: [cmd('Play Demo (Full)', 'btn-play-full-demo'), cmd('Demo Map Aktif', 'btn-play-mode', 'P'), cmd('AI Battle', 'btn-toggle-battle-mode'), cmd('Atur Spawn Area', 'btn-player-spawn-tool')]
             },
             workspaces: [
                 { label: 'Map Editor', active: true },

@@ -324,3 +324,17 @@
 .game-menu-hints span { display: inline-flex; align-items: center; gap: 8px; }
 .game-menu-hints kbd { min-width: 24px; padding: 3px 6px 2px; border: 1px solid rgba(239, 233, 220, 0.25); border-bottom-width: 2px; border-radius: 3px; font: 700 10px 'Inter', sans-serif; letter-spacing: 0.04em; color: #cfc8ba; text-align: center; }
 @media (pointer: coarse) { .game-menu-hints { display: none; } }
+
+/* input teks (nama pemain) */
+.pset-input {
+    height: 28px;
+    min-width: 0;
+    padding: 0 9px;
+    border: 1px solid rgba(216, 170, 114, 0.3);
+    border-radius: 2px;
+    background: rgba(0, 0, 0, 0.35);
+    color: #f4ecdc;
+    font: 600 13px 'Inter', sans-serif;
+    outline: none;
+}
+.pset-input:focus { border-color: #58b5ac; }

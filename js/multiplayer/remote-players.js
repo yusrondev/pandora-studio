@@ -1078,7 +1078,7 @@
             else if (msg.ev === 'bdive' && window.PandoraBirds && PandoraBirds.onNetDive) PandoraBirds.onNetDive(msg); // burung menukik ke sungai (dari host)
             else if (msg.ev === 'pthrow' && window.PandoraPebbleThrow && PandoraPebbleThrow.onNetThrow) PandoraPebbleThrow.onNetThrow(msg);
             else if (msg.ev === 'fnote' && window.PandoraFishing && PandoraFishing.onNetCatch) PandoraFishing.onNetCatch(msg);
-            else if ((msg.ev === 'fcook' || msg.ev === 'fcrm' || msg.ev === 'fceat' || msg.ev === 'fceatreq' || msg.ev === 'fceatno' || msg.ev === 'fceatx' || msg.ev === 'fcck' || msg.ev === 'fcreq' || msg.ev === 'fcsync') && window.PandoraFishCook && PandoraFishCook.onNetEvent) PandoraFishCook.onNetEvent(msg);
+            else if ((msg.ev === 'fcook' || msg.ev === 'fcrm' || msg.ev === 'fceat' || msg.ev === 'fceatreq' || msg.ev === 'fceatno' || msg.ev === 'fceatx' || msg.ev === 'fcck' || msg.ev === 'fcreq' || msg.ev === 'fcsync' || msg.ev === 'fcbag') && window.PandoraFishCook && PandoraFishCook.onNetEvent) PandoraFishCook.onNetEvent(msg);
         },
 
         remove(id) {

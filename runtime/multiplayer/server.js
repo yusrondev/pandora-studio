@@ -77,6 +77,9 @@ class Client {
         this.name = 'Petarung';
         this.char = 'red';
         this.ready = false;
+        this.game = '';          // game yang sedang dibuka (dari 'hello'): daftar pemain online per game
+        this.present = false;    // true setelah 'hello': tampil di daftar Pemain Online
+        this.lastInviteAt = 0;
         this.msgWindowStart = Date.now();
         this.msgCount = 0;
     }
@@ -99,6 +102,7 @@ class Client {
         if (this.closed) return;
         this.closed = true;
         leaveRoom(this, 'disconnect');
+        if (this.present) presenceChanged(this.game);
     }
 
     onData(chunk) {
@@ -226,11 +230,14 @@ function leaveRoom(client, reason) {
             c.ready = false;
             c.send({ t: 'closed', reason: reason === 'kicked' ? 'kicked' : 'host-left' });
         });
+        const gone = room.members.concat([client]);
         room.members = [];
+        gone.forEach(c => { if (c.present) presenceChanged(c.game); });
         return;
     }
     broadcast(room, { t: 'left', id: client.id, name: client.name });
     syncRoom(room);
+    roomPresenceChanged(room);
 }
 
 function joinRoom(client, room) {
@@ -239,6 +246,7 @@ function joinRoom(client, room) {
     room.members.push(client);
     broadcast(room, { t: 'joined', id: client.id, name: client.name }, client);
     syncRoom(room);
+    roomPresenceChanged(room);
 }
 
 function listRooms(game) {
@@ -249,6 +257,44 @@ function listRooms(game) {
         list.push({ code: room.code, name: room.name, host: room.host.name, stageName: room.stageName || room.stage, players: room.members.length, max: MAX_PLAYERS });
     });
     return list.slice(0, 50);
+}
+
+// ---------- Pemain online (lobby utama) ----------
+// Klien yang mengirim 'hello' tampil di daftar Pemain Online milik game yang sama. Perubahan
+// (masuk, keluar, ganti room) dikirim ulang ke semua klien game itu, digabung tiap 400 ms.
+const presenceTimers = new Map();   // game -> timeout
+
+function presenceStatus(c) {
+    if (!c.room) return 'lobby';
+    return c.room.started ? 'playing' : 'room';
+}
+
+function onlineList(game) {
+    const list = [];
+    clients.forEach(c => {
+        if (c.closed || !c.present || c.game !== game) return;
+        list.push({
+            id: c.id, name: c.name, char: c.char, status: presenceStatus(c),
+            room: c.room ? c.room.code : null,
+            roomPlayers: c.room ? c.room.members.length : 0
+        });
+    });
+    return list.slice(0, 200);
+}
+
+function presenceChanged(game) {
+    if (presenceTimers.has(game)) return;
+    presenceTimers.set(game, setTimeout(() => {
+        presenceTimers.delete(game);
+        const text = JSON.stringify({ t: 'online', players: onlineList(game) });
+        clients.forEach(c => { if (!c.closed && c.present && c.game === game) c.send(text); });
+    }, 400));
+}
+
+function roomPresenceChanged(room) {
+    const games = new Set();
+    room.members.forEach(c => { if (c.present) games.add(c.game); });
+    games.forEach(presenceChanged);
 }
 
 // ---------- Pesan ----------
@@ -262,6 +308,47 @@ function handleMessage(client, msg, raw) {
         case 'list':
             client.send({ t: 'rooms', rooms: listRooms(cleanId(msg.game, '')) });
             return;
+
+        // Masuk daftar Pemain Online (nama, karakter, game); dikirim ulang saat nama/karakter berubah
+        case 'hello': {
+            const oldGame = client.game;
+            client.game = cleanId(msg.game, '');
+            client.name = cleanName(msg.name, client.name || 'Pemain');
+            if (msg.char != null && !(room && room.started)) client.char = cleanId(msg.char, client.char);
+            client.present = true;
+            if (oldGame !== client.game) presenceChanged(oldGame);
+            presenceChanged(client.game);
+            if (room) syncRoom(room);
+            return;
+        }
+
+        case 'who':
+            client.send({ t: 'online', players: onlineList(client.game) });
+            return;
+
+        // Undang pemain online lain ke room pengirim
+        case 'invite': {
+            if (!room) return client.send({ t: 'error', code: 'no-room', message: 'Buat room terlebih dahulu.' });
+            if (room.started) return;
+            const now = Date.now();
+            if (now - client.lastInviteAt < 800) return;
+            client.lastInviteAt = now;
+            let target = null;
+            clients.forEach(c => { if (c.id === msg.to && !c.closed && c.present) target = c; });
+            if (!target || target === client) return client.send({ t: 'error', code: 'no-player', message: 'Pemain sudah tidak online.' });
+            if (target.room === room) return;
+            if (room.members.length >= MAX_PLAYERS) return client.send({ t: 'error', code: 'room-full', message: 'Room sudah penuh.' });
+            target.send({ t: 'invite', fromId: client.id, from: client.name, code: room.code, roomName: room.name, stageName: room.stageName || null, players: room.members.length, max: MAX_PLAYERS });
+            client.send({ t: 'invited', to: target.id, name: target.name });
+            return;
+        }
+
+        case 'decline': {
+            let target = null;
+            clients.forEach(c => { if (c.id === msg.to && !c.closed) target = c; });
+            if (target) target.send({ t: 'declined', id: client.id, name: client.name });
+            return;
+        }
 
         case 'create': {
             if (room) leaveRoom(client, 'leave');
@@ -323,6 +410,7 @@ function handleMessage(client, msg, raw) {
                 if (msg.roomName != null) room.name = cleanName(msg.roomName, room.name);
             }
             syncRoom(room);
+            if (client.present && (msg.char != null || msg.name != null)) presenceChanged(client.game);
             return;
         }
 
@@ -341,6 +429,7 @@ function handleMessage(client, msg, raw) {
             if (msg.stage !== undefined) room.stage = msg.stage == null ? null : cleanId(msg.stage, null);
             broadcast(room, Object.assign({ t: 'start', stage: room.stage, seed: crypto.randomBytes(4).readUInt32BE(0) }, { players: room.members.map(publicPlayer), hostId: room.host.id }));
             syncRoom(room);
+            roomPresenceChanged(room);
             return;
         }
 
@@ -351,6 +440,7 @@ function handleMessage(client, msg, raw) {
             room.members.forEach(c => { c.ready = false; });
             broadcast(room, { t: 'end' });
             syncRoom(room);
+            roomPresenceChanged(room);
             return;
         }
 

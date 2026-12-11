@@ -947,6 +947,8 @@ const MapManagerDialog = {
                             <div class="map-mgr-name">${this.escape(m.name || m.id)} ${badges}</div>
                             <div class="map-mgr-meta">${this.escape(m.id)}.json${facts ? ' · ' + this.escape(facts) : ''}</div>
                         </div>
+                        <button type="button" class="map-mgr-shot" ${m.id === activeId ? '' : 'disabled'} title="${m.id === activeId ? 'Jadikan sudut kamera editor saat ini sebagai gambar preview map (layar Pilih Map)' : 'Buka map ini dulu untuk mengambil screenshot preview'}">${m.previewImage ? 'Ganti Preview' : 'Ambil Preview'}</button>
+                        ${m.previewImage ? '<button type="button" class="map-mgr-unshot" title="Hapus screenshot, kembali ke peta otomatis">✕</button>' : ''}
                         <button type="button" class="map-mgr-open" ${m.id === activeId ? 'disabled' : ''}>Buka</button>
                         <button type="button" class="map-mgr-del" title="Hapus map ini">Hapus</button>
                     </div>`;
@@ -960,7 +962,12 @@ const MapManagerDialog = {
                 });
                 row.querySelector('.map-mgr-open').onclick = () => this.openMap(id);
                 row.querySelector('.map-mgr-del').onclick = () => this.confirmDelete([id]);
+                row.querySelector('.map-mgr-shot').onclick = () => this.capturePreview(id);
+                const unshot = row.querySelector('.map-mgr-unshot');
+                if (unshot) unshot.onclick = () => this.removePreview(id);
                 const thumb = row.querySelector('.map-mgr-thumb');
+                const own = (this.maps.find(x => x.id === id) || {}).previewImage;
+                if (own) { thumb.style.backgroundImage = `url("${own}")`; thumb.classList.add('is-shot'); return; }
                 const ready = window.PandoraMapPreview && PandoraMapPreview.peek(id);
                 if (ready) this.fillThumb(thumb, ready);
                 else if (window.PandoraMapPreview) this.observer.observe(thumb);
@@ -998,6 +1005,50 @@ const MapManagerDialog = {
             }
             this.previewRunning = false;
         })();
+    },
+
+    // Screenshot sudut kamera editor saat ini -> preview map di layar Pilih Map (16:9, 1280px, JPEG)
+    async capturePreview(id) {
+        if (typeof renderer === 'undefined' || typeof scene === 'undefined' || typeof camera === 'undefined') return;
+        let url = '';
+        try {
+            if (typeof window.renderSceneTo === 'function') window.renderSceneTo(null);
+            else renderer.render(scene, camera);
+            const src = renderer.domElement;
+            const sw = src.width, sh = src.height;
+            const ratio = 16 / 9;
+            let cw = sw, ch = Math.round(sw / ratio);
+            if (ch > sh) { ch = sh; cw = Math.round(sh * ratio); }
+            const out = document.createElement('canvas');
+            out.width = Math.min(1280, cw);
+            out.height = Math.round(out.width / ratio);
+            out.getContext('2d').drawImage(src, (sw - cw) / 2, (sh - ch) / 2, cw, ch, 0, 0, out.width, out.height);
+            url = out.toDataURL('image/jpeg', 0.86);
+        } catch (err) {
+            PandoraToast.show('Gagal mengambil screenshot: ' + err.message, 'danger');
+            return;
+        }
+        try {
+            const res = await fetch('api/map-preview.php', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, image: url }) });
+            const json = await res.json();
+            if (!json.success) throw new Error(json.error || 'Gagal menyimpan');
+            const m = this.maps.find(x => x.id === id);
+            if (m) m.previewImage = json.previewImage;
+            PandoraToast.show('Preview map disimpan. Tampil di layar Pilih Map.', 'success');
+            this.renderList();
+        } catch (err) {
+            PandoraToast.show('Gagal menyimpan preview: ' + err.message, 'danger');
+        }
+    },
+
+    async removePreview(id) {
+        try {
+            await fetch('api/map-preview.php?id=' + encodeURIComponent(id), { method: 'DELETE' });
+            const m = this.maps.find(x => x.id === id);
+            if (m) m.previewImage = '';
+            PandoraToast.show('Preview map dihapus, kembali ke peta otomatis.', 'info');
+            this.renderList();
+        } catch (_) {}
     },
 
     async openMap(id) {

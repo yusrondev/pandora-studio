@@ -247,7 +247,7 @@ function buildLocks($master, $secret, $hosts) {
 }
 
 /** Halaman game: hanya HUD gameplay dari index.html, tanpa toolbar, panel, dan timeline editor. */
-function buildGameHtml($html, $gameName, $vaultFile, $vendorScripts, $scripts, $styles, $studioLogo = '') {
+function buildGameHtml($html, $gameName, $vaultFile, $vendorScripts, $scripts, $styles, $studioLogo = '', $gameLogo = '') {
     $html = cutBlock($html, '<!-- TOP COMPACT TOOLBAR -->', '<!-- CRASH NITRO KART');
     $html = cutBlock($html, '<!-- MOBILE SIDEBAR OVERLAY BACKDROP -->', '<!-- MOBILE TOUCH CONTROLS');
     $html = cutBlock($html, '<!-- BOTTOM CINEMATIC', '</body>');
@@ -278,13 +278,15 @@ function buildGameHtml($html, $gameName, $vaultFile, $vendorScripts, $scripts, $
         . '<meta http-equiv="Content-Security-Policy" content="' . $policy . '">' . "\n"
         . '<script src="' . $vaultFile . '"></script>' . "\n"
         . implode("\n", $links) . "\n</head>\n<body class=\"pandora-game-runtime\">\n"
-        . engineStateInputs() . gameBootOverlays($studioLogo) . $body . "\n" . implode("\n", $tags) . "\n</body>\n</html>\n";
+        . engineStateInputs() . gameBootOverlays($studioLogo, $gameLogo) . $body . "\n" . implode("\n", $tags) . "\n</body>\n</html>\n";
 }
 
 /** Sudah ada sejak baris pertama HTML agar canvas kosong tidak pernah sempat terlihat. */
-function gameBootOverlays($studioLogo = '') {
+function gameBootOverlays($studioLogo = '', $gameLogo = '') {
+    // Splash: logo studio lalu logo game, kemudian memudar bersilang ke layar utama
+    $game = $gameLogo !== '' ? '<img class="splash-game" src="' . htmlspecialchars($gameLogo, ENT_QUOTES) . '" alt="" draggable="false">' : '';
     $splash = $studioLogo !== ''
-        ? '<div id="game-splash" class="has-logo"><img src="' . htmlspecialchars($studioLogo, ENT_QUOTES) . '" alt="Pandora Studio" draggable="false"></div>'
+        ? '<div id="game-splash" class="has-logo' . ($game !== '' ? ' has-game-logo' : '') . '"><img class="splash-studio" src="' . htmlspecialchars($studioLogo, ENT_QUOTES) . '" alt="Pandora Studio" draggable="false">' . $game . '</div>'
         : '<div id="game-splash"><span>PANDORA STUDIO</span></div>';
     return '<div id="game-cover"></div>' . "\n" . $splash . "\n";
 }
@@ -364,7 +366,8 @@ foreach (glob($root . '/maps/*.json') as $file) {
     $data = loadStageData($file);
     if (is_array($data)) {
         $id = $data['id'] ?? basename($file, '.json');
-        $stages[$id] = ['id' => $id, 'name' => $data['name'] ?? $id, 'file' => $file, 'data' => stagePlanningData($data)];
+        $stages[$id] = ['id' => $id, 'name' => $data['name'] ?? $id, 'file' => $file, 'data' => stagePlanningData($data),
+            'size' => (float) ($data['environment']['canvasSize'] ?? 80)];
     }
     unset($data);
 }
@@ -538,7 +541,7 @@ $gameScripts = [
     'js/items/plasma-weapon.js', 'js/items/item-box-manager.js', 'js/items/item-system.js', 'js/character/fox-ai.js',
     'js/character/combat-hud.js', 'js/character/hit-feedback.js', 'js/character/soul-absorb.js', 'js/character/mobile-controls.js', 'js/character/player-spawn.js',
     'js/character/play-mode.js', 'js/character/backflip.js', 'js/character/dodge.js', 'js/character/pad-moves.js', 'js/character/rock-seat.js', 'js/character/barrier.js', 'js/character/ultimate-system.js', 'js/fishing/fishing-gear.js', 'js/fishing/fishing-rig.js', 'js/fishing/fishing-thrash.js', 'js/fishing/fishing-system.js', 'js/fishing/fishing-wheel.js', 'js/fishing/fishing-inventory.js', 'js/fishing/fishing-showoff.js', 'js/audio/sfx-bank.js', 'js/core/shader-warmup.js', 'js/core/render-loop.js', 'js/environment/portal-manager.js', 'js/environment/trigger-manager.js',
-    'js/core/stage-loader.js', 'js/core/game-session.js', 'js/multiplayer/net-client.js', 'js/multiplayer/remote-players.js', 'js/multiplayer/map-preview.js', 'js/multiplayer/lobby.js', 'js/runtime/title-screen.js', 'js/runtime/game-runtime.js'
+    'js/core/stage-loader.js', 'js/core/game-session.js', 'js/multiplayer/net-client.js', 'js/multiplayer/remote-players.js', 'js/multiplayer/map-preview.js', 'js/multiplayer/char-stage.js', 'js/multiplayer/map-picker.js', 'js/multiplayer/lobby.js', 'js/runtime/title-screen.js', 'js/runtime/game-runtime.js'
 ];
 $gameStyles = ['css/base.css', 'css/icons.css', 'css/play-hud.css', 'css/items.css', 'css/cinematic-fx.css', 'css/settings-panel.css', 'css/mobile-controls.css', 'css/fishing.css', 'css/game-session.css', 'css/multiplayer.css', 'css/game-runtime.css', 'css/title-screen.css', 'css/theme-wood.css'];
 $vendorScripts = ['three.min.js', 'OrbitControls.js', 'fflate.min.js', 'FBXLoader.js', 'SkeletonUtils.js', 'gsap.min.js'];
@@ -631,7 +634,7 @@ file_put_contents($dest . '/data/project.json', json_encode([
     'fisherDonor' => in_array('fisher', $bundled, true) ? 'fisher' : null,
     'animationDonor' => in_array('red', $bundled, true) ? 'red' : null,
     'characterNames' => $charNames,
-    'stages' => array_map(function ($id) use ($stages) {
+    'stages' => array_map(function ($id) use ($stages, $root) {
         $data = $stages[$id]['data'];
         $defChar = $data['character'] ?? 'red';
         $stageChars = [$defChar];
@@ -657,7 +660,12 @@ file_put_contents($dest . '/data/project.json', json_encode([
             'name' => $stages[$id]['name'],
             'player' => $defChar,
             'characters' => $stageChars,
-            'others' => array_values(array_unique($enemies))
+            'others' => array_values(array_unique($enemies)),
+            // layar Pilih Map: ukuran map (m) + screenshot preview dari Studio (data URL) bila ada
+            'size' => $stages[$id]['size'],
+            'preview' => is_file($root . '/assets/map-previews/' . $id . '.jpg')
+                ? 'data:image/jpeg;base64,' . base64_encode((string) file_get_contents($root . '/assets/map-previews/' . $id . '.jpg'))
+                : ''
         ];
     }, $order)
 ], JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
@@ -861,7 +869,7 @@ if ($toolStatus !== 0) {
 removeTree($workDir);
 
 $html = (string) file_get_contents($root . '/index.html');
-file_put_contents($dest . '/index.html', buildGameHtml($html, $gameName, $vaultFile, $vendorScripts, [$engineFile], $gameStyles, $studioLogo));
+file_put_contents($dest . '/index.html', buildGameHtml($html, $gameName, $vaultFile, $vendorScripts, [$engineFile], $gameStyles, $studioLogo, $titleLogo));
 
 $siteConf = (string) file_get_contents($dest . '/deploy/nginx-site.conf');
 file_put_contents($dest . '/deploy/nginx-site.conf', str_replace('__LINK_SECRET__', $linkSecret, $siteConf));

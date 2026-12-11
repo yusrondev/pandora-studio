@@ -432,6 +432,7 @@
                 st: window.currentStageId || null,
                 mode: 'air'
             };
+            if (item.ck != null && isFinite(+item.ck)) data.ck = +item.ck;   // ikan bakar: tetap matang, tidak menggelepar
             this.spawn(data);
             if (isOnline()) PandoraNet.sendEvent('fdrop', data);
             if (window.PandoraFishing) PandoraFishing.sound('whoosh', 0.45);
@@ -444,7 +445,11 @@
             const F = window.PandoraFishing;
             if (!F || !F.buildCatchMesh) return;
             const k = speciesIndex(data.sp);
-            const mesh = F.buildCatchMesh(k >= 0 ? k : null, data.sp);
+            const ck = data.ck != null && isFinite(+data.ck) ? +data.ck : null;
+            const mesh = ck != null && window.PandoraFishCook
+                ? PandoraFishCook.makeCookedMesh(data.sp, data.cm, ck)
+                : F.buildCatchMesh(k >= 0 ? k : null, data.sp);
+            if (!mesh) return;
             mesh.name = 'DroppedFish_' + data.did;
             mesh.frustumCulled = false;
             const cm = Math.max(5, Math.min(200, +data.cm || 30));
@@ -474,11 +479,12 @@
 
             // Label mengambang nama + berat ikan (terlihat oleh semua pemain)
             const kg = Math.max(0.01, +data.kg || 0.2);
-            const tag = this.makeTag(info, kg);
+            const tag = this.makeTag(info, kg, ck);
 
             const d = {
                 id: data.did,
                 sp: data.sp,
+                ck,
                 k,
                 cm,
                 kg,
@@ -496,7 +502,7 @@
                 st: data.st || null,
                 mode: data.mode || 'air', // 'air' | 'land' | 'swim'
                 age: 0,
-                flopIn: 0.55,
+                flopIn: ck != null ? 1e9 : 0.55,
                 hopT: 0,
                 ph: 0,
                 bend: 0,
@@ -511,7 +517,7 @@
             this.applyTransform(d, 0);
         },
 
-        makeTag(info, kg) {
+        makeTag(info, kg, ck) {
             if (!this.tagLayer) {
                 const layer = document.createElement('div');
                 layer.id = 'fish-drop-tags';
@@ -521,7 +527,11 @@
             const el = document.createElement('div');
             el.className = 'fd-tag r-' + String(info.rarity || 'umum').toLowerCase();
             const kgTxt = typeof fishBagKg === 'function' ? fishBagKg(kg) : (kg.toFixed(2) + ' kg');
-            el.innerHTML = `<i class="fd-dot"></i><b>${info.name}</b><span>${kgTxt}</span>`;
+            if (ck != null && window.PandoraFishCook) {
+                const st = PandoraFishCook.doneState(ck);
+                el.classList.add('cooked');
+                el.innerHTML = `<i class="fd-dot"></i><b>${info.name} Bakar</b><span class="st-${st.key}">${st.label}</span>`;
+            } else el.innerHTML = `<i class="fd-dot"></i><b>${info.name}</b><span>${kgTxt}</span>`;
             this.tagLayer.appendChild(el);
             return el;
         },
@@ -557,6 +567,8 @@
             if (TP && TP.waterRing) TP.waterRing(d.x, d.z, 0.48);
             const me = window.wolfCharacter && wolfCharacter.root ? wolfCharacter.root.position : null;
             if (F && (!me || Math.hypot(me.x - d.x, me.z - d.z) < 18)) F.sound('plop', 0.8);
+            // ikan bakar tidak hidup lagi: tenggelam & hilang
+            if (d.ck != null) { this.remove(d.id); return; }
 
             const heading = Math.hypot(d.vx, d.vz) > 0.1 ? Math.atan2(d.vz, d.vx) : d.yaw;
             const swimY = Math.max(gY + 0.14, wLevel - 0.18);
@@ -639,7 +651,7 @@
                         d.y = g + d.thick;
                         d.vx = 0; d.vy = 0; d.vz = 0;
                         d.mode = 'land';
-                        d.flopIn = 0.45 + nextRand(d) * 0.9;
+                        d.flopIn = d.ck != null ? 1e9 : 0.45 + nextRand(d) * 0.9;
                     }
                 } else if (d.mode === 'land') {
                     if (d.hopT > 0 || d.y > g + d.thick + 0.002) {
@@ -729,7 +741,7 @@
             if (ph) {
                 const active = d.mode !== 'land' || d.hopT > 0;
                 ph.array[0] = d.ph;
-                ph.array[1] = d.mode === 'swim' ? 0.85 : (active ? 0.65 : 0.08);
+                ph.array[1] = d.ck != null ? 0 : d.mode === 'swim' ? 0.85 : (active ? 0.65 : 0.08);
                 ph.array[2] = 0;
                 const wantBend = d.mode === 'land' && d.hopT > 0 ? Math.sin(d.ph * 0.5) * 0.42 : 0;
                 d.bend += (wantBend - d.bend) * Math.min(1, (dt || 0.016) * 14);
@@ -788,6 +800,19 @@
             const B = window.PandoraFishBag;
             const info = FISH_SPECIES_INFO[d.sp];
             if (!B || !info) return;
+            if (d.ck != null) {
+                // ikan bakar: kembali ke tas sebagai ikan bakar (tidak menambah hitungan tangkapan / rekor)
+                if (!B.addCooked(d.sp, d.cm, d.kg, d.ck)) { if (F && F.warnBagFull) F.warnBagFull(); return; }
+                if (F) {
+                    F.saveCreel();
+                    if (F.updateCreelBadge) F.updateCreelBadge();
+                    F.sound('catch', 0.6);
+                    const C = window.PandoraFishCook;
+                    if (C) F.toast('Mengambil ' + info.name + ' bakar', C.cookedState(d).label + ' · +' + C.cookedHp(d) + ' HP', 'good');
+                }
+                if (navigator.vibrate) navigator.vibrate(14);
+                return;
+            }
             if (!B.add(d.sp, d.cm, d.kg)) {
                 if (F && F.warnBagFull) F.warnBagFull();
                 return;
@@ -830,7 +855,7 @@
                         did: d.id, sp: d.sp, cm: d.cm, kg: d.kg,
                         x: +d.x.toFixed(3), y: +d.y.toFixed(3), z: +d.z.toFixed(3),
                         vx: 0, vy: 0, vz: 0, yaw: +d.yaw.toFixed(3),
-                        seed: d.rng, st: d.st, mode: 'land'
+                        seed: d.rng, st: d.st, mode: 'land', ck: d.ck != null ? d.ck : undefined
                     });
                 }
                 if (list.length) PandoraNet.sendEvent('fdrops', { list }, msg.id);
@@ -890,9 +915,11 @@
                 }
                 const info = FISH_SPECIES_INFO[near.sp];
                 const kgTxt = typeof fishBagKg === 'function' ? fishBagKg(near.kg) : (near.kg.toFixed(2) + ' kg');
-                const coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
-                const key = coarse ? '<span class="fh-key"><span class="fh-o"></span></span>' : '<span class="fh-key"><span class="fh-o"></span>Q</span>';
-                this.promptEl.innerHTML = `${key}<span>Ambil ${info ? info.name : near.sp} · ${kgTxt}</span>`;
+                // simbol lingkaran hanya saat tombol aksi mobile tampil (body.touch-ui), selain itu keycap Q
+                const key = '<span class="fh-key"><i class="fh-o"></i><kbd class="pk">Q</kbd></span>';
+                this.promptEl.innerHTML = near.ck != null
+                    ? `${key}<span>Ambil ${info ? info.name : near.sp} bakar</span>`
+                    : `${key}<span>Ambil ${info ? info.name : near.sp} · ${kgTxt}</span>`;
                 this.promptEl.classList.add('visible');
                 if (oLab) oLab.textContent = 'Ambil';
             } else {
@@ -1889,7 +1916,12 @@
             const q = Math.round(d * 60);
             if (!force && q === fi.lastShade) return;
             fi.lastShade = q;
-            const c = m.color;
+            this.tintColor(m.color, d);
+            if (m.roughness !== undefined) m.roughness = Math.min(1, 0.45 + Math.min(1, d) * 0.4);
+        },
+
+        // warna daging menurut tingkat kematangan d (dipakai rak, ikan bakar di tas & ikan bakar yang dibuang)
+        tintColor(c, d) {
             if (d <= COOK_DONE) {
                 const k = Math.min(1, d / COOK_DONE);
                 c.setRGB(1 - k * 0.1, 1 - k * 0.36, 1 - k * 0.6);           // putih -> keemasan (0.9, 0.64, 0.4)
@@ -1900,7 +1932,110 @@
                 const k = Math.min(1, (d - COOK_PERFECT_END) / (COOK_BURNT - COOK_PERFECT_END));
                 c.setRGB(0.7 - k * 0.58, 0.44 - k * 0.36, 0.24 - k * 0.18); // cokelat -> hitam gosong
             }
-            if (m.roughness !== undefined) m.roughness = Math.min(1, 0.45 + Math.min(1, d) * 0.4);
+        },
+
+        // ---------- Ikan bakar di tas: { sp, cm, kg, ck } (ck = tingkat kematangan saat diambil dari rak) ----------
+        cookedState(it) { return this.doneState(+(it && it.ck) || 0); },
+        cookedHp(it) { return this.eatValue({ done: +(it && it.ck) || 0, kg: +(it && it.kg) || 0.2 }); },
+
+        // mesh ikan bakar baru (material sendiri, warna sesuai kematangan)
+        makeCookedMesh(sp, cm, ck) {
+            const F = window.PandoraFishing;
+            if (!F || !F.buildCatchMesh) return null;
+            const k = speciesIndex(sp);
+            const mesh = F.buildCatchMesh(k >= 0 ? k : null, sp);
+            mesh.castShadow = true;
+            mesh.raycast = () => {};
+            if (mesh.material && mesh.material.clone) {
+                mesh.material = mesh.material.clone();
+                if (mesh.material.emissive) mesh.material.emissive.setHex(0x1a0800);
+                if (mesh.material.color) this.tintColor(mesh.material.color, +ck || 0);
+                if (mesh.material.roughness !== undefined) mesh.material.roughness = Math.min(1, 0.45 + Math.min(1, +ck || 0) * 0.4);
+            }
+            return mesh;
+        },
+
+        // Tombol G (PC) / ketuk "Simpan" (mobile): ambil ikan matang dari rak ke tas tanpa dimakan
+        tryStore() {
+            if (typeof isPlayMode === 'undefined' || !isPlayMode) return false;
+            if (this.eat || this.storeReq) return true;
+            const c = this.nearestEdible();
+            if (!c) return false;
+            const F = window.PandoraFishing, B = window.PandoraFishBag;
+            if (!B) return false;
+            if (B.items().length >= FISH_BAG_CAPACITY) {
+                if (F && F.warnBagFull) F.warnBagFull();
+                return true;
+            }
+            c.fish.taken = true;
+            this.updateEatPrompt(null);
+            const ck = +c.fish.done.toFixed(2);
+            if (isOnline()) {
+                // wasit yang sama dengan makan: satu ikan tidak bisa diambil / dimakan dua pemain sekaligus
+                const me = PandoraNet.myId, auth = this.eatAuthority(c);
+                if (auth !== me) {
+                    this.storeReq = { camp: c, at: performance.now(), ck };
+                    PandoraNet.sendEvent('fceatreq', { cid: c.id, ck, store: 1, st: window.currentStageId || null }, auth);
+                    return true;
+                }
+                c.claimedBy = me;
+                PandoraNet.sendEvent('fceat', { cid: c.id, eid: me, ck, store: 1, st: window.currentStageId || null });
+            }
+            this.doStore(c, ck);
+            return true;
+        },
+
+        doStore(c, ck) {
+            this.storeReq = null;
+            const fi = c && c.fish;
+            const B = window.PandoraFishBag, F = window.PandoraFishing;
+            if (!fi || !B) return;
+            const cm = Math.round(+fi.cm || fi.L * 100 || 30);
+            if (!B.addCooked(fi.sp, cm, fi.kg, ck)) {
+                fi.taken = false;
+                if (F && F.warnBagFull) F.warnBagFull();
+                return;
+            }
+            fi.mesh.visible = false;
+            if (fi.rope) fi.rope.visible = false;
+            this.startDissolve(c, 0.25);
+            if (F) {
+                F.saveCreel();
+                if (F.updateCreelBadge) F.updateCreelBadge();
+                F.sound('catch', 0.6);
+                const info = FISH_SPECIES_INFO[fi.sp];
+                const it = { ck, kg: fi.kg };
+                if (F.toast) F.toast('Disimpan ke tas', (info ? info.name : fi.sp) + ' bakar · ' + this.cookedState(it).label + ' · +' + this.cookedHp(it) + ' HP', 'good');
+            }
+            if (navigator.vibrate) navigator.vibrate(12);
+        },
+
+        // Makan ikan bakar dari tas: ikan langsung muncul di tangan kanan, lalu animasi gigit yang sama dengan di rak
+        eatFromBag(item) {
+            const w = window.wolfCharacter, F = window.PandoraFishing, B = window.PandoraFishBag;
+            if (!item || item.ck == null || !w || !w.root || w.isDead || !B) return false;
+            if (typeof isPlayMode === 'undefined' || !isPlayMode) return false;
+            if (this.eat || (typeof PlayerHealthState !== 'undefined' && PlayerHealthState.isDead)) return false;
+            if (F && F.busy) {
+                if (F.toast) F.toast('Kail sedang di air', 'Gulung kail dulu sebelum makan', 'warn');
+                return false;
+            }
+            if (F && F.state && F.state !== 'none' && F.unequip) F.unequip(true);
+            const rig = window.PandoraFishingRig;
+            if (!rig || !rig.bind(w)) return false;
+            const e = this.newBagEat(w, rig, item, true);
+            if (!e) return false;
+            e.bagItem = item;
+            this.eat = e;
+            const items = B.items();
+            const idx = items.indexOf(item);
+            if (idx >= 0) items.splice(idx, 1);
+            if (F) { F.saveCreel(); if (F.updateCreelBadge) F.updateCreelBadge(); }
+            this.fxSound(e, 0.3);
+            if (isOnline()) {
+                PandoraNet.sendEvent('fcbag', { sp: item.sp, cm: Math.round(+item.cm || 30), kg: +(+item.kg || 0.2).toFixed(3), ck: +item.ck || 0, st: window.currentStageId || null });
+            }
+            return true;
         },
 
         eatValue(fi) {
@@ -2014,9 +2149,12 @@
                 const key2 = c.id + ':' + st.key;
                 if (this.promptKey !== key2) {
                     this.promptKey = key2;
-                    const coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
-                    const key = coarse ? '<span class="fh-key"><span class="fh-o"></span></span>' : '<span class="fh-key"><span class="fh-o"></span>Q</span>';
-                    this.promptEl.innerHTML = `${key}<span>Makan ${info ? info.name : c.fish.sp}</span><em class="st-${st.key}">${st.label}</em>`;
+                    // simbol lingkaran hanya saat tombol aksi mobile tampil (body.touch-ui), selain itu keycap Q
+                    const key = '<span class="fh-key"><i class="fh-o"></i><kbd class="pk">Q</kbd></span>';
+                    // simpan ke tas: G di PC, tombol segitiga di mobile (body.touch-ui)
+                    const tri = '<svg class="fh-tri" viewBox="0 0 12 11" width="12" height="11" aria-hidden="true"><path d="M6 1.3 11 9.9H1Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>';
+                    this.promptEl.innerHTML = `${key}<span>Makan ${info ? info.name : c.fish.sp}</span><em class="st-${st.key}">${st.label}</em>` +
+                        `<span class="fe-store"><span class="fh-key">${tri}<kbd class="pk">G</kbd></span><span>Simpan</span></span>`;
                 }
                 this.promptEl.classList.add('visible');
                 if (oLab) oLab.textContent = 'Makan';
@@ -2107,13 +2245,8 @@
         },
 
         // Pemain lain mulai makan: animasi yang sama diputar di karakter mereka (rig IK sendiri per karakter)
-        startRemoteEat(c, eaterId) {
-            const RP = window.PandoraRemotePlayers;
-            const rp = RP && RP.players && RP.players.get ? RP.players.get(eaterId) : null;
-            const inst = rp && rp.instance;
-            const near = inst && inst.root && inst.isLoaded && inst.root.visible &&
-                Math.hypot(inst.root.position.x - c.x, inst.root.position.z - c.z) < EAT_DIST + 2.5;
-            if (!near || !window.PandoraFishingRig) return false;
+        remoteRigFor(eaterId, inst) {
+            if (!window.PandoraFishingRig) return null;
             if (!this.remoteRigs) this.remoteRigs = new Map();
             let rig = this.remoteRigs.get(eaterId);
             if (!rig) {
@@ -2123,7 +2256,61 @@
                 });
                 this.remoteRigs.set(eaterId, rig);
             }
-            if (!rig.bind(inst)) return false;
+            return rig.bind(inst) ? rig : null;
+        },
+
+        // Ikan bakar di genggaman tangan kanan karakter inst, siap diputar animasi makan (lokal / pemain lain)
+        newBagEat(inst, rig, m, local) {
+            const mesh = this.makeCookedMesh(m.sp, m.cm, m.ck);
+            if (!mesh) return null;
+            mesh.name = 'BagCookedFish';
+            const L = THREE.MathUtils.clamp((+m.cm || 35) / 100, 0.16, 0.62);
+            mesh.scale.setScalar(L);
+            const fi = { mesh, rope: null, sp: m.sp, cm: m.cm, kg: +m.kg || 0.2, L, done: +m.ck || 0, lastShade: -1 };
+            const p = new THREE.Vector3(), q = new THREE.Quaternion();
+            const hand = rig.bones && rig.bones.rHand;
+            if (hand) { hand.updateMatrixWorld(true); hand.getWorldPosition(p); hand.getWorldQuaternion(q); }
+            else p.copy(inst.root.position).y += 1;
+            mesh.position.copy(p);
+            mesh.quaternion.copy(q);
+            scene.add(mesh);
+            const rp = inst.root.position;
+            const e = this.newEat({ id: 'bag', fish: fi, bag: true, x: rp.x, z: rp.z }, inst, rig, local);
+            e.grabbed = true;             // ikan sudah di genggaman; fase awal = tangan diam di tempat lalu naik ke mulut
+            e.grabPos = p.clone();
+            e.from = { p: p.clone(), q: q.clone() };
+            return e;
+        },
+
+        // Pemain lain makan ikan bakar dari tasnya: animasi yang sama diputar di karakternya
+        startRemoteBagEat(eaterId, m) {
+            if (!m || !FISH_SPECIES_INFO[m.sp]) return;
+            const RP = window.PandoraRemotePlayers;
+            const rp = RP && RP.players && RP.players.get ? RP.players.get(eaterId) : null;
+            const inst = rp && rp.instance;
+            if (!inst || !inst.root || !inst.isLoaded || !inst.root.visible) return;
+            const me = window.wolfCharacter && wolfCharacter.root ? wolfCharacter.root.position : null;
+            if (me && Math.hypot(me.x - inst.root.position.x, me.z - inst.root.position.z) > 60) return;   // terlalu jauh untuk terlihat
+            const rig = this.remoteRigFor(eaterId, inst);
+            if (!rig) return;
+            const prev = this.remoteEats.get(eaterId);
+            if (prev) this.endEat(prev, true);
+            const e = this.newBagEat(inst, rig, m, false);
+            if (!e) return;
+            e.eaterId = eaterId;
+            this.remoteEats.set(eaterId, e);
+            this.fxSound(e, 0.3);
+        },
+
+        startRemoteEat(c, eaterId) {
+            const RP = window.PandoraRemotePlayers;
+            const rp = RP && RP.players && RP.players.get ? RP.players.get(eaterId) : null;
+            const inst = rp && rp.instance;
+            const near = inst && inst.root && inst.isLoaded && inst.root.visible &&
+                Math.hypot(inst.root.position.x - c.x, inst.root.position.z - c.z) < EAT_DIST + 2.5;
+            if (!near) return false;
+            const rig = this.remoteRigFor(eaterId, inst);
+            if (!rig) return false;
             const prev = this.remoteEats.get(eaterId);
             if (prev) this.endEat(prev, true);
             const re = this.newEat(c, inst, rig, false);
@@ -2134,6 +2321,22 @@
 
         endEat(e, aborted) {
             if (e.rig && e.rig.bones) e.rig.release();
+            if (e.camp && e.camp.bag) {
+                const m = e.fish && e.fish.mesh;
+                if (m) {
+                    if (m.parent) m.parent.remove(m);
+                    if (m.geometry) m.geometry.dispose();
+                    if (m.material && m.material.dispose) m.material.dispose();
+                }
+                if (e.local) this.eat = null;
+                else for (const [k, v] of this.remoteEats) if (v === e) this.remoteEats.delete(k);
+                const B = window.PandoraFishBag, F = window.PandoraFishing;
+                if (e.local && !e.healed && e.bagItem && B) {
+                    B.items().push(e.bagItem);
+                    if (F) { F.saveCreel(); if (F.updateCreelBadge) F.updateCreelBadge(); }
+                }
+                return;
+            }
             const fi = e.fish;
             if (fi && fi.mesh && e.grabbed && fi.mesh.parent) fi.mesh.parent.remove(fi.mesh);
             if (e.local) this.eat = null;
@@ -2205,6 +2408,7 @@
                 }
                 root.updateMatrixWorld(true);
             }
+            if (c.bag) fishTop.copy(e.grabPos);
             const yaw = root.rotation.y;
             const fwd = this._v3.set(Math.sin(yaw), 0, Math.cos(yaw));
             const right = this._v4.set(-fwd.z, 0, fwd.x);
@@ -2716,6 +2920,7 @@
                 return;
             }
             if ((msg.st || null) !== myStage) return;
+            if (ev === 'fcbag') { this.startRemoteBagEat(msg.id, msg); return; }
             if (ev === 'fcsync' && Array.isArray(msg.list)) {
                 msg.list.forEach((item) => {
                     const cid = item && (item.cid || item.id);
@@ -2738,7 +2943,7 @@
             if (ev === 'fceatreq') {
                 // Saya wasit: pemain msg.id minta memakan ikan di rak ini
                 const ex = this.camps.find(c => c.id === cid);
-                const mine = this.eat && this.eat.camp === ex;
+                const mine = (this.eat && this.eat.camp === ex) || (this.storeReq && this.storeReq.camp === ex);
                 const free = ex && ex.fish && !ex.dissolving && !ex.claimedBy && !mine && !this.eatOf(ex);
                 if (!free) {
                     PandoraNet.sendEvent('fceatno', { cid, by: (ex && ex.claimedBy) || (mine ? PandoraNet.myId : '') }, msg.id);
@@ -2746,8 +2951,17 @@
                 }
                 ex.claimedBy = msg.id;
                 const ck = msg.ck != null && isFinite(+msg.ck) ? +msg.ck : +ex.fish.done.toFixed(2);
-                PandoraNet.sendEvent('fceat', { cid, eid: msg.id, ck, st: myStage });
-                this.applyRemoteEat(ex, msg.id, ck);      // siaran sendiri tidak kembali ke pengirim
+                PandoraNet.sendEvent('fceat', { cid, eid: msg.id, ck, store: msg.store ? 1 : 0, st: myStage });
+                this.applyRemoteEat(ex, msg.id, ck, !!msg.store);      // siaran sendiri tidak kembali ke pengirim
+                return;
+            }
+            if (ev === 'fceatno' && this.storeReq && this.storeReq.camp.id === cid) {
+                // kalah cepat menyimpan: ikan kembali seperti semula di rak
+                const ex = this.storeReq.camp;
+                this.storeReq = null;
+                if (ex.fish && !ex.dissolving) ex.fish.taken = false;
+                const F = window.PandoraFishing;
+                if (F && F.toast) F.toast('Ikan sudah diambil', 'Ikan ini sedang diambil ' + this.playerName(msg.by), 'warn');
                 return;
             }
             if (ev === 'fceatno') {
@@ -2783,11 +2997,17 @@
                 if (!ex) return;
                 if (window.PandoraNet && eid === PandoraNet.myId) {
                     // persetujuan untuk saya
+                    if (this.storeReq && this.storeReq.camp === ex) { ex.claimedBy = eid; this.doStore(ex, this.storeReq.ck); return; }
                     if (this.eat && this.eat.camp === ex) this.eat.pending = false;
                     ex.claimedBy = eid;
                     return;
                 }
                 // saya ikut meminta ikan yang sama tapi kalah cepat
+                if (this.storeReq && this.storeReq.camp === ex) {
+                    this.storeReq = null;
+                    const F = window.PandoraFishing;
+                    if (F && F.toast) F.toast('Ikan sudah diambil', 'Ikan ini diambil ' + this.playerName(eid), 'warn');
+                }
                 const e = this.eat;
                 if (e && e.camp === ex) {
                     if (e.grabbed) return;      // (tidak terjadi dengan wasit; jaga-jaga)
@@ -2796,7 +3016,7 @@
                     const F = window.PandoraFishing;
                     if (F && F.toast) F.toast('Ikan sudah diambil', 'Ikan ini dimakan ' + this.playerName(eid), 'warn');
                 }
-                this.applyRemoteEat(ex, eid, msg.ck);
+                this.applyRemoteEat(ex, eid, msg.ck, !!msg.store);
                 return;
             }
             if (ev === 'fcck' && Array.isArray(msg.list)) {
@@ -2821,13 +3041,14 @@
         },
 
         // Rak ini dimakan pemain lain (eid): putar animasinya di karakter itu, lalu rak memudar
-        applyRemoteEat(ex, eid, ck) {
+        applyRemoteEat(ex, eid, ck, store) {
             ex.claimedBy = eid;
             if (this.eatOf(ex) || ex.dissolving) return;
             if (ex.fish) {
                 if (ck != null && isFinite(+ck)) ex.fish.done = +ck;
                 ex.fish.taken = true;
-                if (this.startRemoteEat(ex, eid)) return;
+                // disimpan ke tas pemain itu: ikan langsung hilang dari rak (tanpa animasi makan)
+                if (!store && this.startRemoteEat(ex, eid)) return;
                 // karakter pemain itu tidak terlihat / jauh: ikan hilang saja
                 ex.fish.mesh.visible = false;
                 if (ex.fish.rope) ex.fish.rope.visible = false;
@@ -2936,6 +3157,15 @@
             } else {
                 this.syncedRoom = '';
             }
+            const sr = this.storeReq;
+            if (sr) {
+                if (this.camps.indexOf(sr.camp) < 0 || sr.camp.dissolving || !sr.camp.fish) this.storeReq = null;
+                else if (performance.now() - sr.at > 1600) {
+                    sr.camp.claimedBy = isOnline() ? PandoraNet.myId : null;
+                    if (isOnline()) PandoraNet.sendEvent('fceat', { cid: sr.camp.id, eid: PandoraNet.myId, ck: sr.ck, store: 1, st: window.currentStageId || null });
+                    this.doStore(sr.camp, sr.ck);
+                }
+            }
             const dt = Math.min(Math.max(delta || 0.016, 1e-4), 0.05);
 
             // Antrian rak dari jaringan: maksimal satu rak dibangun per frame setelah GLB siap (sekali muat untuk semua)
@@ -3024,6 +3254,15 @@
     PandoraFishCook._m1 = new THREE.Matrix4();
 
     window.PandoraFishCook = PandoraFishCook;
+
+    // G = simpan ikan bakar di rak terdekat ke tas
+    window.addEventListener('keydown', (e) => {
+        if (e.code !== 'KeyG' || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+        const tag = e.target && e.target.tagName;
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || (e.target && e.target.isContentEditable)) return;
+        if (window.PandoraFishBag && PandoraFishBag.isOpen) return;
+        if (PandoraFishCook.tryStore()) e.preventDefault();
+    });
 
     /* =========================================================
        HP PEMAIN (bar tengah bawah, senada HUD memancing)
@@ -3244,6 +3483,10 @@
             this.el.classList.remove('heal');
             void this.el.offsetWidth;  // ulang animasi
             this.el.classList.add('heal');
+            // Lepas kelas setelah animasi selesai. Bila dibiarkan, bar HP yang disembunyikan lalu tampil lagi
+            // (buka-tutup tas, cinematic) memutar ulang teks "+HP" padahal makannya sudah lama.
+            clearTimeout(this._healT);
+            this._healT = setTimeout(() => { if (this.el) this.el.classList.remove('heal'); }, 1400);
         },
 
         // Remah kecil saat menggigit: 18 titik bersama, CPU hanya berjalan ~0.6 detik setelah gigitan

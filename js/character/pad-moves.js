@@ -697,8 +697,8 @@ window.PandoraPadMoves = PandoraPadMoves;
                 document.body.appendChild(el);
                 this.promptEl = el;
             }
-            const coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
-            const key = coarse ? '<span class="fh-key"><span class="fh-o"></span></span>' : '<span class="fh-key"><span class="fh-o"></span>Q</span>';
+            // simbol lingkaran hanya saat tombol aksi mobile tampil (body.touch-ui), selain itu keycap Q
+            const key = '<span class="fh-key"><i class="fh-o"></i><kbd class="pk">Q</kbd></span>';
             let txt = 'Ambil kerikil';
             if (this.state === 'aim') txt = this.aimReady ? 'Lempar kerikil' : 'Mengambil kerikil…';
             else if (this.hasPebble) txt = 'Lempar kerikil';

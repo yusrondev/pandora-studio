@@ -384,10 +384,49 @@ function showMobileControls() {
     if (controlsContainer && isTouchDevice()) {
         controlsContainer.style.display = 'block';
     }
+    syncTouchUi();
 }
+
+// body.touch-ui = tombol aksi layar sentuh (lingkaran / segitiga / kotak) sedang tampil.
+// Prompt & notifikasi memakai simbol tombol itu hanya saat kelas ini ada; selain itu keycap keyboard (Q, klik kanan).
+function syncTouchUi() {
+    const c = document.getElementById('mobile-play-controls');
+    const on = !!(c && c.style.display !== 'none' && getComputedStyle(c).display !== 'none');
+    document.body.classList.toggle('touch-ui', on);
+}
+window.syncTouchUi = syncTouchUi;
+
+// Tooltip bawaan browser (atribut title) di dalam game bisa tertahan di layar, terutama di layar sentuh
+// (mis. "Tahan untuk lari, ketuk untuk lompat"). Selama di game (build, Play Demo, play mode, title hub),
+// title dipindah ke data-tip tepat sebelum tooltip sempat muncul. Tooltip editor Studio tetap utuh.
+(function () {
+    function inGame() {
+        if (window.PANDORA_RUNTIME) return true;
+        if (document.body && document.body.classList.contains('play-mode-active')) return true;
+        if (window.PandoraGameSession && PandoraGameSession.isDemo) return true;
+        return !!(window.PandoraTitleScreen && PandoraTitleScreen.isHubActive && PandoraTitleScreen.isHubActive());
+    }
+    function strip(e) {
+        if (!inGame()) return;
+        let el = e.target;
+        while (el && el.nodeType === 1) {
+            const t = el.getAttribute('title');
+            if (t != null) {
+                if (t) el.setAttribute('data-tip', t);
+                el.removeAttribute('title');
+            }
+            el = el.parentElement;
+        }
+    }
+    ['pointerover', 'pointerdown', 'touchstart', 'mouseover', 'focusin'].forEach((type) => {
+        document.addEventListener(type, strip, { capture: true, passive: true });
+    });
+})();
+window.pandoraTouchUi = () => document.body.classList.contains('touch-ui');
 
 function hideMobileControls() {
     const controlsContainer = document.getElementById('mobile-play-controls');
+    document.body.classList.remove('touch-ui');
     if (controlsContainer) {
         controlsContainer.style.display = 'none';
     }

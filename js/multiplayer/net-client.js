@@ -24,6 +24,8 @@
         inGame: false,          // true selama permainan multiplayer berjalan
         startInfo: null,        // pesan 'start' terakhir (stage, daftar pemain)
         rtt: 0,
+        online: [],             // daftar Pemain Online game ini (dari 'hello' / 'who'), tanpa diri sendiri
+        present: false,         // true setelah hello terkirim pada koneksi ini
         prefs: loadPrefs(),
         _listeners: {},
         _pingTimer: null,
@@ -131,6 +133,8 @@
                     const hadRoom = !!this.room;
                     this.room = null;
                     this.myId = null;
+                    this.present = false;
+                    this.online = [];
                     this._setStatus('offline');
                     if (hadRoom) this.emit('closed', { reason: 'disconnect' });
                 };
@@ -145,6 +149,8 @@
             this.room = null;
             this.myId = null;
             this.inGame = false;
+            this.present = false;
+            this.online = [];
             if (ws) { try { ws.close(); } catch (e) {} }
             this._setStatus('offline');
         },
@@ -183,6 +189,15 @@
                     return;
                 case 'rooms':
                     this.emit('rooms', msg.rooms || []);
+                    return;
+                case 'online':
+                    this.online = (msg.players || []).filter(p => p && p.id !== this.myId);
+                    this.emit('online', this.online);
+                    return;
+                case 'invite':
+                case 'invited':
+                case 'declined':
+                    this.emit(msg.t, msg);
                     return;
                 case 'joined':
                 case 'left':
@@ -239,6 +254,15 @@
             this.room = null;
         },
         updateLobby(patch) { this.send(Object.assign({ t: 'lobby' }, patch)); },
+        // Daftar Pemain Online: umumkan diri (nama + karakter) lalu minta daftar terbaru
+        async hello(info = {}) {
+            await this.connect();
+            this.present = true;
+            this.send({ t: 'hello', game: this.gameKey(), name: info.name || this.playerName || 'Pemain', char: info.char || this.preferredChar || null });
+        },
+        who() { this.send({ t: 'who' }); },
+        invite(id) { this.send({ t: 'invite', to: id }); },
+        decline(id) { this.send({ t: 'decline', to: id }); },
         startGame(stage) { this.send({ t: 'start', stage }); },
         endGame() { this.send({ t: 'end' }); },
         kick(id) { this.send({ t: 'kick', id }); },

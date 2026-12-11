@@ -311,6 +311,7 @@
 
         async startDemo() {
             if (window.PANDORA_RUNTIME || this.isStarting || (typeof isPlayMode !== 'undefined' && isPlayMode)) return;
+            window.PandoraChosenCharacter = null; // Demo Map memakai karakter pilihan toolbar Studio
             this.isStarting = true;
             this.applyGameTheme(true);
             const token = ++this.token;
@@ -372,6 +373,193 @@
             this.bindPauseButton();
         },
 
+        // Studio: jalankan demo penuh dari awal (Splash Studio → Home Screen → Pilih Karakter/Map/Lobby → Gameplay) layaknya hasil build
+        async startFullDemo() {
+            if (window.PANDORA_RUNTIME || this.isStarting || (typeof isPlayMode !== 'undefined' && isPlayMode)) return;
+            if (!window.PandoraTitleScreen || typeof PandoraTitleScreen.show !== 'function') {
+                return this.startDemo();
+            }
+            this.isStarting = true;
+            const token = ++this.token;
+
+            let project = (window.ProjectPanel && ProjectPanel.project) ? Object.assign({}, ProjectPanel.project) : null;
+            if (!project) {
+                try {
+                    const res = await fetch('api/project.php');
+                    if (res.ok) {
+                        const json = await res.json();
+                        project = json && (json.project || json);
+                    }
+                } catch (_) {}
+            }
+            if (!project) {
+                try {
+                    const res = await fetch('config/project.json');
+                    if (res.ok) project = await res.json();
+                } catch (_) {}
+            }
+            project = Object.assign({ name: 'Pandora Game', titleTheme: 'wood' }, project || {});
+
+            // Kumpulkan daftar map yang tersedia & daftar karakter per map seperti hasil Generate Game
+            let maps = [];
+            try {
+                if (typeof MapStorageAPI !== 'undefined' && MapStorageAPI.fetchMapsList) {
+                    maps = (await MapStorageAPI.fetchMapsList()) || [];
+                }
+            } catch (_) {}
+            if (window.PandoraHeroRegistry && PandoraHeroRegistry.sync) {
+                await PandoraHeroRegistry.sync().catch(() => {});
+            }
+
+            const startId = project.startStageId || (typeof currentActiveMapId !== 'undefined' && currentActiveMapId) || (maps[0] && maps[0].id) || null;
+            const rawPlayable = (Array.isArray(project.playableStages) && project.playableStages.length)
+                ? project.playableStages.slice()
+                : (startId ? [startId] : []);
+            if (startId && !rawPlayable.includes(startId)) rawPlayable.unshift(startId);
+
+            const stageObjOf = (id) => {
+                const m = maps.find(item => item && item.id === id);
+                if (m) {
+                    const defChar = m.character || 'fisher';
+                    const chars = (Array.isArray(m.playableCharacters) && m.playableCharacters.length) ? m.playableCharacters.slice() : [defChar];
+                    if (defChar && !chars.includes(defChar)) chars.unshift(defChar);
+                    return { id: m.id, name: m.name || m.id, player: defChar, characters: chars, size: m.mapSize || 0, preview: m.previewImage || '' };
+                }
+                if (typeof currentActiveMapId !== 'undefined' && id === currentActiveMapId) {
+                    const defChar = this.demoCharacterId();
+                    const chars = (Array.isArray(window.currentStagePlayableCharacters) && window.currentStagePlayableCharacters.length)
+                        ? window.currentStagePlayableCharacters.slice() : [defChar];
+                    return { id, name: (typeof currentActiveMapName !== 'undefined' && currentActiveMapName) || id, player: defChar, characters: chars };
+                }
+                return null;
+            };
+            let playableStages = rawPlayable.map(stageObjOf).filter(Boolean);
+            if (!playableStages.length) {
+                const curId = (typeof currentActiveMapId !== 'undefined' && currentActiveMapId) || '__current__';
+                const defChar = this.demoCharacterId();
+                const chars = (Array.isArray(window.currentStagePlayableCharacters) && window.currentStagePlayableCharacters.length)
+                    ? window.currentStagePlayableCharacters.slice() : [defChar];
+                playableStages = [{ id: curId, name: (typeof currentActiveMapName !== 'undefined' && currentActiveMapName) || 'Map Aktif', player: defChar, characters: chars }];
+            }
+
+            if (token !== this.token) { this.isStarting = false; return; }
+
+            // Terapkan tema build & jeda render editor selama Splash / Home Screen tampil
+            document.body.classList.toggle('theme-wood', project.titleTheme === 'wood');
+            window.PandoraGamePaused = true;
+            window.PandoraRenderHold = true;
+            this.isStarting = false;
+
+            // 1. Splash Logo Studio (sama persis dengan build)
+            const oldSplash = document.getElementById('game-splash');
+            if (oldSplash) oldSplash.remove();
+            const splash = document.createElement('div');
+            splash.id = 'game-splash';
+            // logo studio lalu logo game (mis. Hookland) — logo game tidak lagi tampil di layar utama
+            const addLogo = (src, cls, alt) => {
+                const img = document.createElement('img');
+                img.src = src;
+                img.alt = alt;
+                img.className = cls;
+                img.draggable = false;
+                splash.appendChild(img);
+            };
+            if (project.studioLogo) {
+                splash.classList.add('has-logo');
+                addLogo(project.studioLogo, 'splash-studio', 'Pandora Studio');
+                if (project.titleLogo) {
+                    splash.classList.add('has-game-logo');
+                    addLogo(project.titleLogo, 'splash-game', project.name || '');
+                }
+            } else {
+                const sp = document.createElement('span');
+                sp.textContent = (project.name || 'PANDORA').toUpperCase();
+                splash.appendChild(sp);
+            }
+            document.body.appendChild(splash);
+
+            // 2. Home Screen (dengan tombol ‹ Editor di pojok kiri atas untuk keluar kembali ke Studio)
+            const oldTitle = document.getElementById('game-title-screen');
+            if (oldTitle) oldTitle.remove();
+
+            PandoraTitleScreen.show(project, playableStages, async (stageId, chosenCharId) => {
+                if (token !== this.token) return;
+                this.isStarting = true;
+                const cover = document.createElement('div');
+                cover.id = 'game-cover';
+                cover.className = 'demo-cover';
+                document.body.appendChild(cover);
+                const loading = this.showLoadingView(cover);
+                window.PandoraGamePaused = true;
+                window.PandoraRenderHold = true;
+
+                let ok = false;
+                try {
+                    const targetStage = playableStages.find(s => s.id === stageId) || playableStages[0];
+                    const targetChar = chosenCharId || (targetStage && targetStage.player) || this.demoCharacterId();
+                    window.PandoraChosenCharacter = targetChar;
+
+                    loading.phase(LOAD_TEXT.character, 38);
+                    await this.loadCharacterAssets(targetChar);
+                    if (token !== this.token) return;
+                    loading.reach(40);
+
+                    loading.phase(LOAD_TEXT.world, 58);
+                    if (window.itemBoxManagerInstance && itemBoxManagerInstance.collectedKeys) itemBoxManagerInstance.collectedKeys.clear();
+                    if (window.PandoraFishing && PandoraFishing.resetProgress) PandoraFishing.resetProgress();
+
+                    const curOpenId = (typeof currentActiveMapId !== 'undefined') ? currentActiveMapId : null;
+                    const needLoadStage = stageId && stageId !== '__current__' && stageId !== curOpenId;
+                    if (needLoadStage && window.PandoraStageFlow && PandoraStageFlow.enterStage) {
+                        PandoraStageFlow.rememberStudioStage();
+                        ok = await PandoraStageFlow.enterStage(stageId);
+                    } else {
+                        startPlayMode();
+                        ok = true;
+                    }
+                    if (!ok || token !== this.token) return;
+                    this.isDemo = true;
+                    loading.reach(60);
+
+                    loading.phase(LOAD_TEXT.spawn, 98);
+                    await PandoraStageFlow.prepareStage(progress => loading.reach(60 + progress * 38));
+                    if (token !== this.token) return;
+                    if (window.CinematicWorld && CinematicWorld.hidden) CinematicWorld.restore();
+                    if (typeof wolfCharacter !== 'undefined' && wolfCharacter && wolfCharacter.root) {
+                        if (wolfCharacter.root.parent !== scene) scene.add(wolfCharacter.root);
+                        wolfCharacter.root.visible = true;
+                        if (wolfCharacter.modelMesh) wolfCharacter.modelMesh.visible = true;
+                    }
+                } catch (err) {
+                    console.error('[FullDemo] Gagal memulai Play Demo penuh:', err);
+                    ok = false;
+                } finally {
+                    window.PandoraGamePaused = false;
+                    window.PandoraRenderHold = false;
+                    this.isStarting = false;
+                }
+
+                if (!ok) {
+                    loading.dispose();
+                    cover.remove();
+                    this.onDemoEnded();
+                    return;
+                }
+                loading.finish();
+                await wait(200);
+                this.revealCover(cover);
+                if (token !== this.token) return;
+                this.startDeathWatch();
+                this.bindPauseButton();
+            }, {
+                onExit: () => {
+                    const sp = document.getElementById('game-splash');
+                    if (sp) sp.remove();
+                    this.onDemoEnded();
+                }
+            });
+        },
+
         exitDemo() {
             if (typeof SettingsPanel !== 'undefined' && SettingsPanel.isOpen) {
                 SettingsPanel.onClose = null;
@@ -394,7 +582,12 @@
             window.PandoraGamePaused = false;
             window.PandoraRenderHold = false;
             window.PandoraTimeScale = 1;
+            window.PandoraChosenCharacter = null;
             if (this._quoteEl) { this._quoteEl.remove(); this._quoteEl = null; }
+            const splash = document.getElementById('game-splash');
+            if (splash) splash.remove();
+            const title = document.getElementById('game-title-screen');
+            if (title) title.remove();
             const cover = document.querySelector('#game-cover.demo-cover');
             if (cover) cover.remove();
             const flow = window.PandoraStageFlow;

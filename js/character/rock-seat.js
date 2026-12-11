@@ -1170,9 +1170,10 @@
                 document.body.appendChild(el);
                 this.promptEl = el;
             }
-            const coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
             const tri = '<svg class="fh-tri" viewBox="0 0 12 11" width="12" height="11" aria-hidden="true"><path d="M6 1.3 11 9.9H1Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>';
-            const key = coarse ? `<span class="fh-key">${tri}</span>` : `<span class="fh-key">${tri}Klik kanan</span>`;
+            // segitiga hanya saat tombol aksi mobile tampil (body.touch-ui); di PC keycap mouse klik kanan
+            const mouse = '<kbd class="pk pk-mouse" title="Klik kanan"><svg viewBox="0 0 10 14" width="9" height="12" aria-hidden="true"><rect x="0.8" y="0.8" width="8.4" height="12.4" rx="4.2" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M5 0.8v5.2h4.2V5A4.2 4.2 0 0 0 5 0.8Z" fill="currentColor"/></svg>Klik kanan</kbd>';
+            const key = `<span class="fh-key">${tri}${mouse}</span>`;
             const txt = this.active ? 'Berdiri (atau bergerak)' : (this.nearLabel || 'Duduk di batu');
             const html = `${key}<span>${txt}</span>`;
             if (this.promptEl.innerHTML !== html) this.promptEl.innerHTML = html;

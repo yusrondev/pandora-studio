@@ -25,6 +25,7 @@
     <link rel="stylesheet" href="css/settings-panel.css">
     <link rel="stylesheet" href="css/game-session.css">
     <link rel="stylesheet" href="css/multiplayer.css">
+    <link rel="stylesheet" href="css/title-screen.css">
     <link rel="stylesheet" href="css/theme-wood.css">
     <link rel="stylesheet" href="css/mobile-controls.css">
     <link rel="stylesheet" href="css/fishing.css">
@@ -151,14 +152,24 @@
             <span>AI Battle</span>
         </button>
 
-        <button id="btn-play-mode" class="btn-compact btn-play-mode"
-            title="Mainkan Demo Jelajah Map dengan Karakter Rubah (P)">
-            <span class="svg-icon" id="play-mode-icon">
+        <button id="btn-play-full-demo" class="btn-compact btn-play-mode"
+            title="Jalankan Demo Penuh dari Awal (Splash → Home Screen → Lobby → Game, layaknya hasil build)">
+            <span class="svg-icon">
                 <svg viewBox="0 0 24 24" fill="currentColor">
-                    <polygon points="6 3 20 12 6 21 6 3"></polygon>
+                    <polygon points="5 3 19 12 5 21 5 3"></polygon>
                 </svg>
             </span>
-            <span id="txt-play-mode">Play Demo</span>
+            <span>Play Demo</span>
+        </button>
+
+        <button id="btn-play-mode" class="btn-compact"
+            title="Demo Cepat langsung di area map yang sedang dibuka (P)">
+            <span class="svg-icon" id="play-mode-icon">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <polygon points="6 4 20 12 6 20 6 4"></polygon>
+                </svg>
+            </span>
+            <span id="txt-play-mode">Demo Map</span>
         </button>
 
         <button id="btn-open-multiplayer" class="btn-compact" title="Main online bersama teman: buat room (host) atau gabung lewat kode">
@@ -604,16 +615,16 @@
         <div class="mobile-action-buttons">
 
             <!-- Shield Button (Tangkisan / Pertahanan Karakter) -->
-            <button type="button" id="btn-mobile-shield" class="mobile-action-btn mobile-shield-btn" title="Dodge / Guling (Q)"><svg class="pad-symbol" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"><circle cx="12" cy="12" r="8"/></svg></button>
+            <button type="button" id="btn-mobile-shield" class="mobile-action-btn mobile-shield-btn" aria-label="Dodge / Guling (Q)"><svg class="pad-symbol" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"><circle cx="12" cy="12" r="8"/></svg></button>
 
             <!-- Kick Button (Tendangan Melee) -->
-            <button type="button" id="btn-mobile-kick" class="mobile-action-btn mobile-kick-btn" title="Kick (Tendangan)"><svg class="pad-symbol" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"><polygon points="12 4 21 20 3 20"/></svg></button>
+            <button type="button" id="btn-mobile-kick" class="mobile-action-btn mobile-kick-btn" aria-label="Kick (Tendangan)"><svg class="pad-symbol" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"><polygon points="12 4 21 20 3 20"/></svg></button>
 
             <!-- Jump Button (Lompat) -->
-            <button type="button" id="btn-mobile-jump" class="mobile-action-btn mobile-jump-btn" title="Tahan untuk lari, ketuk untuk lompat"><svg class="pad-symbol" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"><line x1="5" y1="5" x2="19" y2="19"/><line x1="19" y1="5" x2="5" y2="19"/></svg></button>
+            <button type="button" id="btn-mobile-jump" class="mobile-action-btn mobile-jump-btn" aria-label="Tahan untuk lari, ketuk untuk lompat"><svg class="pad-symbol" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"><line x1="5" y1="5" x2="19" y2="19"/><line x1="19" y1="5" x2="5" y2="19"/></svg></button>
 
             <!-- Main Punch Button (Pukulan Combo Utama - Ukuran Paling Menonjol) -->
-            <button type="button" id="btn-mobile-punch" class="mobile-action-btn mobile-punch-btn" title="Punch Attack (Pukulan Combo)"><svg class="pad-symbol" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"><rect x="4.5" y="4.5" width="15" height="15"/></svg></button>
+            <button type="button" id="btn-mobile-punch" class="mobile-action-btn mobile-punch-btn" aria-label="Punch Attack (Pukulan Combo)"><svg class="pad-symbol" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"><rect x="4.5" y="4.5" width="15" height="15"/></svg></button>
         </div>
     </div>
 
@@ -4094,7 +4105,10 @@
     <script src="js/multiplayer/net-client.js"></script>
     <script src="js/multiplayer/remote-players.js"></script>
     <script src="js/multiplayer/map-preview.js"></script>
+    <script src="js/multiplayer/char-stage.js"></script>
+    <script src="js/multiplayer/map-picker.js"></script>
     <script src="js/multiplayer/lobby.js"></script>
+    <script src="js/runtime/title-screen.js"></script>
     <script src="js/editor/map-storage.js"></script>
     <script src="js/editor/project-panel.js"></script>
     <script src="js/editor/cinematic.js"></script>

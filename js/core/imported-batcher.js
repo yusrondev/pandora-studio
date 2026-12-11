@@ -77,6 +77,7 @@ const PandoraImportBatcher = {
         if (!item || !item.root || !item.model || !item.file || (selected && selected.has(item))) return false;
         if (!item.root.visible || !item.root.parent) return false;
         if (item.mixer || (item.gltfAnimations && item.gltfAnimations.length > 0)) return false;
+        if (item.isDraggable) return false;
         const meshes = this.meshesOf(item);
         return !!(meshes && meshes.length > 0);
     },

@@ -5,7 +5,7 @@
    - File ini tetap menyediakan utilitas bersama:
      * PandoraRodThumbs: render thumbnail 3D joran dari model PandoraFishingGear
      * gearWheelRodIcon / GEAR_WHEEL_ICONS: ikon vektor cadangan
-     * PandoraGearWheel: jembatan API (tombol E, tombol perkakas HUD, tahan layar mobile, pelambatan waktu)
+     * PandoraGearWheel: jembatan API (tombol E, tombol perkakas HUD, pelambatan waktu)
    ========================================================= */
 const GEAR_WHEEL_TIMESCALE = 0.06;
 const GEAR_WHEEL_RECOVER = 0.25;
@@ -170,64 +170,6 @@ const PandoraGearWheel = {
         }
     }
 };
-
-// ---------- Mobile: tahan tengah layar membuka layar Perlengkapan ----------
-const GEAR_HOLD_MS = 420;
-const GEAR_HOLD_SLOP = 14;
-const PandoraGearHold = {
-    pending: null,
-
-    inCenter(x, y) {
-        const w = window.innerWidth, h = window.innerHeight;
-        return x > w * 0.28 && x < w * 0.72 && y > h * 0.22 && y < h * 0.78;
-    },
-
-    cancelPending() {
-        if (this.pending) clearTimeout(this.pending.timer);
-        this.pending = null;
-    },
-
-    onStart(e) {
-        if (typeof isPlayMode === 'undefined' || !isPlayMode) return;
-        if (window.PandoraFishBag && PandoraFishBag.isOpen) return;
-        if (this.pending || e.touches.length > 1) { this.cancelPending(); return; }
-        const t = e.changedTouches[0];
-        if (!t || !this.inCenter(t.clientX, t.clientY)) return;
-        if (!e.target || e.target.tagName !== 'CANVAS') return;
-        if (window.activeJoystickTouchId === t.identifier) return;
-        const p = { id: t.identifier, x: t.clientX, y: t.clientY };
-        p.timer = setTimeout(() => this.fire(p), GEAR_HOLD_MS);
-        this.pending = p;
-    },
-
-    fire(p) {
-        if (this.pending !== p) return;
-        this.pending = null;
-        try { activeCameraTouches.delete(p.id); if (activeCameraTouches.size === 0) isInteractingWithCamera = false; } catch (_) {}
-        PandoraGearWheel.open();
-    },
-
-    find(e, id) {
-        for (let i = 0; i < e.changedTouches.length; i++) if (e.changedTouches[i].identifier === id) return e.changedTouches[i];
-        return null;
-    },
-
-    onMove(e) {
-        if (!this.pending) return;
-        const t = this.find(e, this.pending.id);
-        if (t && Math.hypot(t.clientX - this.pending.x, t.clientY - this.pending.y) > GEAR_HOLD_SLOP) this.cancelPending();
-    },
-
-    onEnd(e) {
-        if (this.pending && this.find(e, this.pending.id)) this.cancelPending();
-    }
-};
-
-window.addEventListener('touchstart', (e) => PandoraGearHold.onStart(e), { capture: true, passive: true });
-window.addEventListener('touchmove', (e) => PandoraGearHold.onMove(e), { capture: true, passive: true });
-window.addEventListener('touchend', (e) => PandoraGearHold.onEnd(e), { capture: true, passive: true });
-window.addEventListener('touchcancel', (e) => PandoraGearHold.onEnd(e), { capture: true, passive: true });
-window.PandoraGearHold = PandoraGearHold;
 
 window.PandoraGearWheel = PandoraGearWheel;
 window.addEventListener('keydown', (e) => PandoraGearWheel.onKeyDown(e), true);

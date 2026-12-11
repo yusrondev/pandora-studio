@@ -619,6 +619,7 @@ function startPlayMode() {
     }
     if (window.PandoraUltimate) PandoraUltimate.resetForPlay();
     if (window.PandoraGearWheel) PandoraGearWheel.close(false);
+    if (window.PandoraDraggableProps) PandoraDraggableProps.restoreStudioPositions();
     if (window.PandoraFishing) PandoraFishing.reset();
     if (window.PandoraFishCook) PandoraFishCook.preload();
     if (window.PandoraDodge) {
@@ -700,6 +701,7 @@ function stopPlayMode() {
     }
     if (window.PandoraUltimate) PandoraUltimate.resetForPlay();
     if (window.PandoraGearWheel) PandoraGearWheel.close(false);
+    if (window.PandoraDraggableProps) PandoraDraggableProps.restoreStudioPositions();
     if (window.PandoraFishing) PandoraFishing.reset();
     if (window.PandoraFishCook) PandoraFishCook.clear();
     if (typeof ItemSystem !== 'undefined') {

@@ -1226,6 +1226,7 @@ function updateWolfPhysics(dt, elapsed) {
     let glbGroundSupportY = -999;
     const preGlbX = foxRoot.position.x, preGlbZ = foxRoot.position.z;
     let glbHitWallFlag = false;
+    let glbHitDraggableOnly = false;
     if (window.PandoraGLBCollision && Array.isArray(window.importedObjectsList) && window.importedObjectsList.length > 0) {
         const maxGlbStepUp = (huntBlend > 0.4) ? 0.90 : 0.65;
         const glbRes = window.PandoraGLBCollision.resolveCharacterCollision(
@@ -1235,10 +1236,17 @@ function updateWolfPhysics(dt, elapsed) {
             velocityY,
             (typeof camera !== 'undefined' && camera) ? camera.position : null,
             Math.abs(currentSpeed) > 0.05,
-            dt
+            dt,
+            Math.abs(currentSpeed)
         );
         if (glbRes && glbRes.supportY > glbGroundSupportY) {
             glbGroundSupportY = glbRes.supportY;
+        }
+        if (glbRes && glbRes.hitDraggable && !glbRes.hitWall) {
+            glbHitDraggableOnly = true;
+            if (currentSpeed > 0.1) {
+                currentSpeed = Math.max(currentSpeed * 0.84, Math.min(targetSpeed, 2.8));
+            }
         }
         if (glbRes && glbRes.hitWall) {
             glbHitWallFlag = true;
@@ -1246,6 +1254,7 @@ function updateWolfPhysics(dt, elapsed) {
                 currentSpeed = Math.max(currentSpeed * 0.65, targetSpeed * WALL_SLIDE_KEEP);
             }
         }
+        if (window.PandoraDraggableProps) PandoraDraggableProps.update(dt);
     } else if (Array.isArray(window.importedObjectsList) && window.importedObjectsList.length > 0) {
         const foxPosX = foxRoot.position.x;
         const foxPosZ = foxRoot.position.z;
@@ -1365,7 +1374,7 @@ function updateWolfPhysics(dt, elapsed) {
     {
         const gdx = foxRoot.position.x - preGlbX, gdz = foxRoot.position.z - preGlbZ;
         const gLen = Math.hypot(gdx, gdz);
-        if (glbHitWallFlag || gLen > 0.008) {
+        if (!glbHitDraggableOnly && (glbHitWallFlag || gLen > 0.008)) {
             crashPushX += gdx;
             crashPushZ += gdz;
             // Ukur tinggi objek 3D di arah tabrakan untuk tahu apakah objek rendah (bisa tersandung jatuh ke depan) atau tinggi
@@ -3006,10 +3015,10 @@ window.updateLegArticulation = updateLegArticulation;
             return best;
         },
 
-        resolveCharacterCollision(rootPos, charScale = 1.85, maxStepUp = 0.70, velocityY = 0, camPos = null, isMoving = false, dt = 0.016) {
+        resolveCharacterCollision(rootPos, charScale = 1.85, maxStepUp = 0.70, velocityY = 0, camPos = null, isMoving = false, dt = 0.016, moveSpeed = 2.0) {
             const list = window.importedObjectsList;
             if (!Array.isArray(list) || list.length === 0 || !rootPos) {
-                return { supportY: -999, hitWall: false };
+                return { supportY: -999, hitWall: false, hitDraggable: false };
             }
 
             const scaleFactor = (charScale || 1.85) / 1.85;
@@ -3025,6 +3034,7 @@ window.updateLegArticulation = updateLegArticulation;
 
             let bestSupportY = -999;
             let hitWall = false;
+            let hitDraggable = false;
 
             // 1. Pijakan: tinggi permukaan TEPAT di bawah telapak kaki (sinar vertikal ke segitiga), bukan titik
             //    tertinggi di sekitar kaki. Cara lama membuat kaki melayang di atas tonjolan/ukiran lantai dan
@@ -3148,7 +3158,14 @@ window.updateLegArticulation = updateLegArticulation;
                                     camPos.x += pushX;
                                     camPos.z += pushZ;
                                 }
-                                hitWall = true;
+                                if (item.isDraggable) {
+                                    hitDraggable = true;
+                                    if (isMoving && window.PandoraDraggableProps) {
+                                        PandoraDraggableProps.applyPush(item, -ux, -uz, Math.max(1.2, moveSpeed * 0.55));
+                                    }
+                                } else {
+                                    hitWall = true;
+                                }
                             }
                         }
                     }
@@ -3159,7 +3176,7 @@ window.updateLegArticulation = updateLegArticulation;
                 rootPos.y = THREE.MathUtils.lerp(rootPos.y, bestSupportY, Math.min(1.0, 14.0 * dt));
             }
 
-            return { supportY: bestSupportY, hitWall };
+            return { supportY: bestSupportY, hitWall, hitDraggable };
         },
 
         checkSphereHit(point, radius = 0.35, candidates = null) {

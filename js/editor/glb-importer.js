@@ -432,6 +432,7 @@ class GLBImporterManager {
             rotY: 0,
             hasCollision: !flags.noCollision,
             isSittable: false,
+            isDraggable: false,
             seatYawOffset: 0,
             collisionRadius: Math.max(0.35, colRadius),
             collisionHeight: Math.max(0.6, colHeight),
@@ -581,6 +582,7 @@ class GLBImporterManager {
             rotY: source.rotY,
             hasCollision: source.hasCollision,
             isSittable: !!source.isSittable,
+            isDraggable: !!source.isDraggable,
             seatYawOffset: source.seatYawOffset || 0,
             collisionRadius: source.collisionRadius,
             collisionHeight: source.collisionHeight,
@@ -944,7 +946,7 @@ class GLBImporterManager {
                         posX: src.root.position.x + 1.5, posY: src.root.position.y, posZ: src.root.position.z + 1.5,
                         rotX: src.root.rotation.x, rotY: src.rotY || 0, rotZ: src.root.rotation.z,
                         scale: src.scale || 1, hasCollision: src.hasCollision,
-                        isSittable: !!src.isSittable, seatYawOffset: src.seatYawOffset || 0
+                        isSittable: !!src.isSittable, isDraggable: !!src.isDraggable, seatYawOffset: src.seatYawOffset || 0
                     });
                     rec.root.quaternion.copy(src.root.quaternion);
                     this.containerGroup.add(rec.root);
@@ -986,7 +988,7 @@ class GLBImporterManager {
         return this.importedObjectsList.map(r => ({
             r, p: r.root.position.clone(), q: r.root.quaternion.clone(), s: r.root.scale.x,
             rotY: r.rotY, scale: r.scale, hasCollision: r.hasCollision,
-            isSittable: !!r.isSittable, seatYawOffset: r.seatYawOffset || 0
+            isSittable: !!r.isSittable, isDraggable: !!r.isDraggable, seatYawOffset: r.seatYawOffset || 0
         }));
     }
 
@@ -1002,7 +1004,7 @@ class GLBImporterManager {
             r.root.quaternion.copy(e.q);
             r.root.scale.setScalar(e.s);
             r.rotY = e.rotY; r.scale = e.scale; r.hasCollision = e.hasCollision;
-            r.isSittable = !!e.isSittable; r.seatYawOffset = e.seatYawOffset || 0;
+            r.isSittable = !!e.isSittable; r.isDraggable = !!e.isDraggable; r.seatYawOffset = e.seatYawOffset || 0;
             r._meshCollider = null;
             r._seatInfo = null;
             this.importedObjectsList.push(r);
@@ -1065,6 +1067,18 @@ class GLBImporterManager {
         item.isSittable = !!enabled;
         item._seatInfo = null;
         this.updateSeatHelper();
+        this.renderUI();
+    }
+
+    setDraggable(idx, enabled) {
+        const item = this.importedObjectsList[idx];
+        if (!item) return;
+        if (typeof saveState === 'function') saveState();
+        item.isDraggable = !!enabled;
+        if (item.isDraggable && !item.hasCollision) item.hasCollision = true;
+        item._dragVelX = 0;
+        item._dragVelZ = 0;
+        item._dragBaseYOff = null;
         this.renderUI();
     }
 
@@ -1177,6 +1191,7 @@ class GLBImporterManager {
             mesh: '<path d="M12 4l8 15H4z"/>',
             solid: '<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/>',
             seat: '<path d="M7 4v9h10M7 13v7M17 13v7M5 9h3M16 9h3"/>',
+            drag: '<path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/>',
             magnet: '<path d="M6 4v8a6 6 0 0 0 12 0V4"/><path d="M6 8h4M14 8h4M10 4v8a2 2 0 0 0 4 0V4"/>',
             free: '<path d="M5 12h14M12 5v14"/><circle cx="12" cy="12" r="2.5"/>'
         };
@@ -1223,6 +1238,7 @@ class GLBImporterManager {
                     <div class="gi-row${idx === sel ? ' selected' : this.selection.has(item) ? ' selected multi' : ''}" onclick="window.glbImporterInstance.onRowClick(event, ${idx})">
                         <span class="gi-row-icon">${ico('mesh')}</span>
                         <span class="gi-row-name">${esc(item.name)}</span>
+                        <button type="button" class="gi-row-toggle${item.isDraggable ? ' on' : ''}" onclick="event.stopPropagation(); window.glbImporterInstance.setDraggable(${idx}, ${!item.isDraggable})" title="${item.isDraggable ? 'Draggable aktif: objek bisa didorong & digeser player (sync online)' : 'Jadikan bisa didorong/digeser player (Draggable)'}">${ico('drag')}</button>
                         <button type="button" class="gi-row-toggle${item.isSittable ? ' on' : ''}" onclick="event.stopPropagation(); window.glbImporterInstance.setSittable(${idx}, ${!item.isSittable})" title="${item.isSittable ? 'Sittable aktif: karakter bisa duduk di objek ini' : 'Jadikan bisa diduduki (Sittable)'}">${ico('seat')}</button>
                         <button type="button" class="gi-row-toggle${item.hasCollision ? ' on' : ''}" onclick="event.stopPropagation(); window.glbImporterInstance.setCollision(${idx}, ${!item.hasCollision})" title="${item.hasCollision ? 'Collision aktif: karakter tertahan objek ini' : 'Collision mati: bisa ditembus'}">${ico('solid')}</button>
                     </div>`;
@@ -1259,6 +1275,10 @@ class GLBImporterManager {
                     <label class="gi-check">
                         <input type="checkbox" ${item.hasCollision ? 'checked' : ''} onchange="window.glbImporterInstance.setCollision(${sel}, this.checked)">
                         <span>Rigid Collision Body</span>
+                    </label>
+                    <label class="gi-check">
+                        <input type="checkbox" ${item.isDraggable ? 'checked' : ''} onchange="window.glbImporterInstance.setDraggable(${sel}, this.checked)">
+                        <span>Draggable (Bisa Digeser Dorongan Player)</span>
                     </label>
                     <label class="gi-check">
                         <input type="checkbox" ${item.isSittable ? 'checked' : ''} onchange="window.glbImporterInstance.setSittable(${sel}, this.checked)">

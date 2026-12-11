@@ -223,7 +223,8 @@ function serializeImportedObjects() {
         scale: o.scale || 1.0,
         hasCollision: !!o.hasCollision,
         ...(o.isSittable ? { isSittable: true } : {}),
-        ...(o.isSittable && o.seatYawOffset ? { seatYawOffset: o.seatYawOffset } : {})
+        ...(o.isSittable && o.seatYawOffset ? { seatYawOffset: o.seatYawOffset } : {}),
+        ...(o.isDraggable ? { isDraggable: true } : {})
     }));
     return objects.concat(window.PandoraImportedObjects ? PandoraImportedObjects.missing : []);
 }

@@ -254,12 +254,12 @@
     }
     function movingPartsOf(item) {
         const anims = item.gltfAnimations || [];
-        const key = (item.model ? item.model.uuid : '') + ':' + anims.length + ':' + !!item.mixer;
+        const key = (item.model ? item.model.uuid : '') + ':' + anims.length + ':' + !!item.mixer + ':' + !!item.isDraggable;
         if (item._shadowParts && item._shadowParts.key === key) return item._shadowParts;
         let skinned = false;
         item.root.traverse((o) => { if (o.isSkinnedMesh) skinned = true; });
         let parts = [], blink = [];
-        if (skinned) parts = [item.root];
+        if (skinned || item.isDraggable) parts = [item.root];
         else if (item.mixer && item.model) {
             const moving = new Set(), blinking = new Set();
             anims.forEach(clip => clip.tracks.forEach((track) => {

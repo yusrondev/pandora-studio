@@ -489,14 +489,13 @@
             side.replaceChildren();
             const r = room();
 
-            // kartu party
-            const party = el('section', 'hub-party');
-            const ph = el('div', 'hub-party-head');
-            ph.append(el('small', null, r ? (isHost() ? 'Party kamu · Host' : 'Party') : 'Mode Solo'));
-            const pc = el('b', null, r ? r.players.length + ' / ' + (r.max || 8) : '1 pemain');
-            ph.appendChild(pc);
-            party.appendChild(ph);
+            // kartu party: hanya tampil saat sudah masuk room/party (tidak tampil saat solo)
             if (r) {
+                const party = el('section', 'hub-party');
+                const ph = el('div', 'hub-party-head');
+                ph.append(el('small', null, isHost() ? 'Party kamu · Host' : 'Party'));
+                ph.appendChild(el('b', null, r.players.length + ' / ' + (r.max || 8)));
+                party.appendChild(ph);
                 const stName = r.stage ? ((stageById(r.stage) || {}).name || r.stageName || r.stage) : 'Belum dipilih';
                 const line = el('div', 'hub-party-map');
                 line.append(el('span', null, 'Map'), el('b', null, stName));
@@ -508,10 +507,8 @@
                     vis.addEventListener('click', () => Net.updateLobby({ isPublic: !r.isPublic }));
                     line.appendChild(vis);
                 }
-            } else {
-                party.appendChild(el('p', 'hub-party-hint', 'Undang pemain online atau ketik kode room untuk main bersama.'));
+                side.appendChild(party);
             }
-            side.appendChild(party);
 
             // tab
             const tabs = el('div', 'hub-side-tabs');

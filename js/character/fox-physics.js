@@ -131,8 +131,8 @@ const PLAY_CAMERA_MIN_PITCH = -12.0; // Bisa melihat ke atas, ke tajuk pohon dan
 const PLAY_CAMERA_MAX_PITCH = 55.0;
 const CAMERA_MOUSE_YAW = 0.0045;
 const CAMERA_MOUSE_PITCH = 0.0035;
-const CAMERA_STRAFE_ASSIST = 0.38;   // Radian/detik: kamera ikut sedikit saat berjalan ke samping
-const CAMERA_ASSIST_DELAY = 1.2;     // Detik setelah kamera digeser sebelum bantuan aktif lagi
+const CAMERA_STRAFE_ASSIST = 0.38;   // Radian/detik (cadangan)
+const CAMERA_ASSIST_DELAY = 0.65;    // Detik setelah kamera digeser sebelum bantuan aktif lagi
 const CAMERA_BOSS_ASSIST = 1.6;      // Kecepatan menoleh pelan ke bos
 const CAMERA_BOSS_ASSIST_ANGLE = 0.45; // Bos dalam sudut ini sudah terlihat, kamera tidak perlu menoleh
 const CAMERA_BOSS_AIM_SMOOTH = 3.0;   // Arah ke bos dihaluskan, agar langkah kecil bos tidak menggoyang kamera
@@ -349,7 +349,6 @@ window.addEventListener('touchmove', (e) => {
 }, { passive: true });
 
 function removeCameraTouches(e) {
-    if (typeof isPlayMode === 'undefined' || !isPlayMode) return;
     for (let i = 0; i < e.changedTouches.length; i++) {
         activeCameraTouches.delete(e.changedTouches[i].identifier);
     }
@@ -363,6 +362,15 @@ function removeCameraTouches(e) {
 
 window.addEventListener('touchend', removeCameraTouches, { passive: true });
 window.addEventListener('touchcancel', removeCameraTouches, { passive: true });
+window.addEventListener('blur', () => {
+    activeCameraTouches.clear();
+    lastPinchDistance = null;
+    _camMouseDownButton = -1;
+    isUserMouseDown = false;
+    isInteractingWithCamera = false;
+    pendingCameraYawDelta = 0.0;
+    pendingCameraPitchDelta = 0.0;
+});
 
 // Mouse fallback untuk desktop (hanya dianggap menggeser kamera bila di-drag > 6px, agar klik serang Punch/Kick tidak mengunci kamera)
 let _camMouseDownButton = -1;
@@ -2007,6 +2015,13 @@ function updateWolfPhysics(dt, elapsed) {
     // Reset kamera langsung ke belakang player saat masuk Play Mode
     if (window._forceCameraBehindPlayer) {
         window._forceCameraBehindPlayer = false;
+        activeCameraTouches.clear();
+        lastPinchDistance = null;
+        _camMouseDownButton = -1;
+        isUserMouseDown = false;
+        isInteractingWithCamera = false;
+        pendingCameraYawDelta = 0.0;
+        pendingCameraPitchDelta = 0.0;
         camOrbitYaw = Math.atan2(-Math.sin(foxRoot.rotation.y), -Math.cos(foxRoot.rotation.y));
         camOrbitPitch = THREE.MathUtils.degToRad(PLAY_CAMERA_START_PITCH);
         currentCamDist = PLAY_CAMERA_START_DIST;
@@ -2050,8 +2065,10 @@ function updateWolfPhysics(dt, elapsed) {
 
     // ========================================================
     // BANTUAN KAMERA, HANYA SAAT PEMAIN TIDAK SEDANG MENGGESER KAMERA
-    // Karakter berbelok tidak memutar kamera, jadi arah analog selalu sama dengan arah di layar.
+    // Saat karakter berjalan/berbelok, kamera ikut memutar halus kembali ke belakang punggung player.
     // ========================================================
+    const camMoveK = THREE.MathUtils.clamp((Math.abs(currentSpeed) - 0.15) / 0.6, 0, 1);
+    const fishingWindupNow = !!(window.PandoraFishing && PandoraFishing.state === 'windup');
     // Selama dodge kamera tetap di sudut terakhirnya: tidak ada bantuan menoleh
     if (!isUserHoldingCamera && !PandoraDodge.active) {
         if (activeBoss) {
@@ -2061,15 +2078,22 @@ function updateWolfPhysics(dt, elapsed) {
             turnCameraToward(_bossAimPos, foxRoot.position, CAMERA_BOSS_ASSIST * bossWeight * nearFade, dt, CAMERA_BOSS_ASSIST_ANGLE);
         } else if (isPlayerAttacking && activeCombatTarget && activeCombatTarget.root) {
             turnCameraToward(activeCombatTarget.root.position, foxRoot.position, CAMERA_ATTACK_ASSIST, dt, CAMERA_ATTACK_ASSIST_ANGLE);
-        } else if (Math.abs(inputX) > 0.2) {
-            // Berjalan ke samping membuat kamera ikut menoleh sedikit, seperti game open world pada umumnya
-            camOrbitYaw -= inputX * CAMERA_STRAFE_ASSIST * dt * Math.min(1, Math.abs(currentSpeed));
+        } else if (camMoveK > 0.05 && inputY > -0.45 && !aimingPebble && !fishingWindupNow) {
+            // Ikuti punggung karakter secara halus saat berjalan/berlari/berbelok
+            const behindYaw = Math.atan2(-Math.sin(foxRoot.rotation.y), -Math.cos(foxRoot.rotation.y));
+            let diffYaw = (behindYaw - camOrbitYaw) % (Math.PI * 2);
+            if (diffYaw < -Math.PI) diffYaw += Math.PI * 2;
+            if (diffYaw > Math.PI) diffYaw -= Math.PI * 2;
+            if (Math.abs(diffYaw) < Math.PI * 0.82) {
+                const speedFrac = THREE.MathUtils.clamp((Math.abs(currentSpeed) - walkSpeed * 0.5) / Math.max(0.5, huntRunSpeed - walkSpeed * 0.5), 0, 1);
+                const followRate = THREE.MathUtils.lerp(1.85, 2.85, speedFrac) * camMoveK;
+                camOrbitYaw += diffYaw * (1 - Math.exp(-followRate * dt));
+            }
         }
     }
 
     // Eksplorasi: sudut naik-turun kamera pelan kembali setinggi bahu, tetapi HANYA saat karakter berjalan.
     // Saat diam, sudut yang diatur pemain dibiarkan apa adanya (tidak turun sendiri).
-    const camMoveK = THREE.MathUtils.clamp((Math.abs(currentSpeed) - 0.15) / 0.6, 0, 1);
     if (!isUserHoldingCamera && !PandoraDodge.active && exploreWeight > 0.001 && camMoveK > 0) {
         const goal = THREE.MathUtils.degToRad(EXPLORE_CAM_PITCH);
         camOrbitPitch += (goal - camOrbitPitch) * Math.min(1, EXPLORE_CAM_PITCH_RETURN * dt) * exploreWeight * camMoveK;

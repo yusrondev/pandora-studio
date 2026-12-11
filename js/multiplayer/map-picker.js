@@ -47,7 +47,8 @@
         back.type = 'button';
         back.append(el('span', 'mpk-back-arr', '‹'), el('span', null, 'Kembali'));
         const heading = el('div', 'mpk-heading');
-        heading.append(el('small', null, opts.kicker || 'Ekspedisi'), el('h1', null, opts.title || 'Pilih Map'));
+        if (opts.kicker) heading.append(el('small', null, opts.kicker));
+        heading.append(el('h1', null, opts.title || 'Pilih Map'));
         const counter = el('div', 'mpk-counter');
         top.append(back, heading, counter);
 

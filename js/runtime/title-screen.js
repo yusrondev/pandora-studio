@@ -712,7 +712,7 @@
             picker = PandoraMapPicker.open({
                 maps,
                 selected,
-                kicker: host ? 'Host · ' + r.players.length + ' pemain' : 'Main Solo',
+                kicker: host ? 'Host · ' + r.players.length + ' pemain' : '',
                 title: 'Pilih Map',
                 confirmLabel: host ? 'Mulai Bersama' : 'Mulai',
                 onPick: (id) => {

@@ -1009,26 +1009,122 @@ const MapManagerDialog = {
         })();
     },
 
-    // Screenshot sudut kamera editor saat ini -> preview map di layar Pilih Map (16:9, 1280px, JPEG)
+    // Screenshot HD (1920x1080, 16:9) sudut kamera editor saat ini -> preview map di layar Pilih Map.
+    // Semua collision, player spawn, grid, kursor kuas & gizmo editor disembunyikan sementara agar hasil bersih.
     async capturePreview(id) {
         if (typeof renderer === 'undefined' || typeof scene === 'undefined' || typeof camera === 'undefined') return;
         let url = '';
+        const hidden = [];
+        const hideObj = (obj) => {
+            if (!obj || !obj.visible) return;
+            hidden.push([obj, obj.visible]);
+            obj.visible = false;
+        };
+        const prevSize = renderer.getSize(new THREE.Vector2());
+        const prevPixelRatio = renderer.getPixelRatio();
+        const prevAspect = camera.aspect;
+        const mbU = (window.PandoraMotionBlur && PandoraMotionBlur.uniforms && PandoraMotionBlur.uniforms.uMbStrength) || null;
+        const prevMb = mbU ? mbU.value : null;
+        const renderFrame = () => {
+            if (typeof renderWaterDepthPass === 'function') renderWaterDepthPass(renderer, scene, camera);
+            if (typeof PandoraPostFX !== 'undefined' && PandoraPostFX.enabled && PandoraPostFX.enabled()) {
+                PandoraPostFX.render();
+            } else if (window.PandoraTone && PandoraTone.active && PandoraTone.active()) {
+                PandoraTone.render();
+            } else if (typeof window.renderSceneTo === 'function') {
+                window.renderSceneTo(null);
+            } else {
+                renderer.render(scene, camera);
+            }
+        };
         try {
-            if (typeof window.renderSceneTo === 'function') window.renderSceneTo(null);
-            else renderer.render(scene, camera);
-            const src = renderer.domElement;
-            const sw = src.width, sh = src.height;
-            const ratio = 16 / 9;
-            let cw = sw, ch = Math.round(sw / ratio);
-            if (ch > sh) { ch = sh; cw = Math.round(sh * ratio); }
+            // 1. Sembunyikan Karakter, Player Spawn, semua Collision, dan seluruh gizmo/helper editor
+            if (window.TerraPaint && typeof TerraPaint.setPreviewClean === 'function') TerraPaint.setPreviewClean(true);
+            if (typeof wolfCharacter !== 'undefined' && wolfCharacter && wolfCharacter.root) hideObj(wolfCharacter.root);
+            const foxes = (typeof spawnedFoxesList !== 'undefined' && Array.isArray(spawnedFoxesList))
+                ? spawnedFoxesList
+                : (Array.isArray(window.spawnedFoxesList) ? window.spawnedFoxesList : null);
+            if (foxes) foxes.forEach(f => { if (f && f.root) hideObj(f.root); if (f && f.ai && f.ai.ringGroup) hideObj(f.ai.ringGroup); });
+            if (typeof FoxAIManager !== 'undefined' && Array.isArray(FoxAIManager.agents)) {
+                FoxAIManager.agents.forEach(a => {
+                    if (a && a.model && a.model.root) hideObj(a.model.root);
+                    if (a && a.ringGroup) hideObj(a.ringGroup);
+                });
+            }
+            if (window.PandoraUltimate && Array.isArray(PandoraUltimate.bunshins)) {
+                PandoraUltimate.bunshins.forEach(b => { if (b && (b.root || (b.model && b.model.root))) hideObj(b.root || b.model.root); });
+            }
+            if (window.PandoraRemotePlayers && PandoraRemotePlayers.players) {
+                const rpList = PandoraRemotePlayers.players instanceof Map
+                    ? Array.from(PandoraRemotePlayers.players.values())
+                    : Object.values(PandoraRemotePlayers.players);
+                rpList.forEach(p => { if (p && p.model && p.model.root) hideObj(p.model.root); });
+            }
+            if (typeof PlayerSpawnManager !== 'undefined' && PlayerSpawnManager.markerGroup) hideObj(PlayerSpawnManager.markerGroup);
+            if (typeof studioGrid !== 'undefined' && studioGrid) hideObj(studioGrid);
+            if (typeof brushReticleGroup !== 'undefined' && brushReticleGroup) hideObj(brushReticleGroup);
+            if (typeof SelectionOutlineManager !== 'undefined' && SelectionOutlineManager.group) hideObj(SelectionOutlineManager.group);
+            if (typeof TriggerManager !== 'undefined' && TriggerManager.group) hideObj(TriggerManager.group);
+            if (typeof CinematicManager !== 'undefined' && CinematicManager.pathGroup) hideObj(CinematicManager.pathGroup);
+            if (window.TerrainShapeTool && TerrainShapeTool.preview) hideObj(TerrainShapeTool.preview);
+            if (window.glbImporterInstance) {
+                const gi = window.glbImporterInstance;
+                if (gi.boxHelpers) gi.boxHelpers.forEach(h => hideObj(h));
+                if (gi.seatHelper) hideObj(gi.seatHelper);
+                if (gi.transformControl) hideObj(gi.transformControl);
+            }
+            const helperTypeRe = /^(BoxHelper|Box3Helper|GridHelper|AxesHelper|ArrowHelper|CameraHelper|DirectionalLightHelper|PointLightHelper|SpotLightHelper|HemisphereLightHelper|SkeletonHelper|PlaneHelper)$/;
+            const editorNameRe = /^(PlayerSpawnMarker|TerraCollisionLines|SelectionOutlineGizmo|SeatPreviewHelper|CinematicTriggerGroup|CinematicPathGroup|BoneDotsGroup|HitboxVisualGroup|HurtboxVisualGroup|BoneHighlightMarker|HeroCharacterRoot)$/;
+            scene.traverse(obj => {
+                if (!obj.visible) return;
+                const ud = obj.userData || {};
+                if (obj.isTransformControls ||
+                    ud.isHeroCharacter || ud.isEnemyCharacter || ud.isClothCape ||
+                    ud.isPlayerSpawnMarker || ud.editorOnly || ud.isCollisionHelper || ud.isCollisionVisual ||
+                    (obj.type && helperTypeRe.test(obj.type)) ||
+                    (obj.name && (editorNameRe.test(obj.name) || /^EnemyCharacterRoot_/.test(obj.name)))) {
+                    hideObj(obj);
+                }
+            });
+
+            // 2. Render HD 1920x1080 (16:9) penuh lewat pipeline visual utama (PostFX + Tone Grading)
+            const gl = renderer.getContext();
+            const maxTex = (gl && gl.getParameter) ? (gl.getParameter(gl.MAX_TEXTURE_SIZE) || 4096) : 4096;
+            const outW = Math.min(1920, maxTex);
+            const outH = Math.round(outW * 9 / 16);
+            if (mbU) mbU.value = 0;
+            if (window.PandoraMotionBlur && PandoraMotionBlur.reset) PandoraMotionBlur.reset();
+            renderer.setPixelRatio(1);
+            renderer.setSize(outW, outH, false);
+            camera.aspect = outW / outH;
+            camera.updateProjectionMatrix();
+            camera.updateMatrixWorld();
+            if (window.TerraPaint && typeof TerraPaint.refreshFrustum === 'function') TerraPaint.refreshFrustum();
+            if (renderer.shadowMap && renderer.shadowMap.enabled) renderer.shadowMap.needsUpdate = true;
+            renderFrame();
+
             const out = document.createElement('canvas');
-            out.width = Math.min(1280, cw);
-            out.height = Math.round(out.width / ratio);
-            out.getContext('2d').drawImage(src, (sw - cw) / 2, (sh - ch) / 2, cw, ch, 0, 0, out.width, out.height);
-            url = out.toDataURL('image/jpeg', 0.86);
+            out.width = outW;
+            out.height = outH;
+            const ctx = out.getContext('2d');
+            ctx.imageSmoothingEnabled = true;
+            ctx.imageSmoothingQuality = 'high';
+            ctx.drawImage(renderer.domElement, 0, 0, outW, outH);
+            url = out.toDataURL('image/jpeg', 0.94);
         } catch (err) {
             PandoraToast.show('Gagal mengambil screenshot: ' + err.message, 'danger');
             return;
+        } finally {
+            for (let i = hidden.length - 1; i >= 0; i--) hidden[i][0].visible = hidden[i][1];
+            if (window.TerraPaint && typeof TerraPaint.setPreviewClean === 'function') TerraPaint.setPreviewClean(false);
+            if (mbU && prevMb !== null) mbU.value = prevMb;
+            renderer.setPixelRatio(prevPixelRatio);
+            renderer.setSize(prevSize.x, prevSize.y, false);
+            camera.aspect = prevAspect;
+            camera.updateProjectionMatrix();
+            camera.updateMatrixWorld();
+            if (window.TerraPaint && typeof TerraPaint.refreshFrustum === 'function') TerraPaint.refreshFrustum();
+            try { renderFrame(); } catch (_) {}
         }
         try {
             const res = await fetch('api/map-preview.php', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, image: url }) });
@@ -1036,7 +1132,7 @@ const MapManagerDialog = {
             if (!json.success) throw new Error(json.error || 'Gagal menyimpan');
             const m = this.maps.find(x => x.id === id);
             if (m) m.previewImage = json.previewImage;
-            PandoraToast.show('Preview map disimpan. Tampil di layar Pilih Map.', 'success');
+            PandoraToast.show('Preview HD map disimpan. Tampil di layar Pilih Map.', 'success');
             this.renderList();
         } catch (err) {
             PandoraToast.show('Gagal menyimpan preview: ' + err.message, 'danger');

@@ -5008,6 +5008,17 @@ float wetK(){ float sub = smoothstep(uWetW + .05, uWetW - .01, vWetY); // terend
     }
     TP.clearLines = () => { if (!CLINES.length) return; lineCommit(() => { CLINES.length = 0; }, 'Semua garis collision dihapus'); };
     TP.undoLinePoint = () => { if (clDraft && clDraft.length) { clDraft.length -= 2; if (!clDraft.length) clDraft = null; clVer++; } };
+    TP.setPreviewClean = (on) => {
+        if (on) {
+            TP._prevBrushOn = TU.uBrushOn.value;
+            TU.uBrushOn.value = 0;
+            if (clGroup) { TP._prevClVis = clGroup.visible; clGroup.visible = false; }
+        } else {
+            if (TP._prevBrushOn !== undefined) { TU.uBrushOn.value = TP._prevBrushOn; delete TP._prevBrushOn; }
+            if (clGroup && TP._prevClVis !== undefined) { clGroup.visible = TP._prevClVis; delete TP._prevClVis; }
+        }
+    };
+    TP.refreshFrustum = () => { if (TP.ready) cullPlants(true); };
     /* ---------- kehidupan: serangga, burung, kunang-kunang, daun hanyut, ikan menyambar permukaan ----------
      * (berkas cahaya kini dihitung dari peta bayangan di renderRays, jadi kartu berkas lama tidak dipakai) */
     const LIFE_U = { uRise: { value: Array.from({ length: 4 }, () => new THREE.Vector4(0, 0, -99, 0)) } };

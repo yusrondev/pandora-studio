@@ -36,7 +36,7 @@ if ($method === 'POST') {
         $img = @imagecreatefromstring($bin);
         if ($img) {
             ob_start();
-            imagejpeg($img, null, 86);
+            imagejpeg($img, null, 93);
             $bin = (string) ob_get_clean();
             imagedestroy($img);
         }

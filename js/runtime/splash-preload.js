@@ -96,7 +96,12 @@
         const s = state;
         if (!s || s.released) return;
         s.released = true;
-        s.ui.root.classList.add('sp-done');
+        if (s.showTimer) { clearTimeout(s.showTimer); s.showTimer = null; }
+        if (s.barShown && s.ui && s.ui.root) {
+            setTimeout(() => { if (s.ui && s.ui.root) s.ui.root.classList.remove('sp-show'); }, 150);
+        } else if (s.ui && s.ui.root) {
+            s.ui.root.classList.remove('sp-show');
+        }
         const sp = s.splash;
         if (sp && sp.isConnected && sp.classList.contains('sp-hold')) {
             sp.classList.remove('sp-hold');
@@ -129,17 +134,30 @@
             this.ready = new Promise(r => { readyResolve = r; });
             const s = state = {
                 splash, items, readyResolve, shown: 0, doneW: 0, finished: false, released: false, closed: false,
+                barShown: false, showTimer: null,
                 totalW: items.reduce((a, it) => a + it.w, 0),
                 ui: buildUI(splash),
                 onBarFull: () => release()
             };
             splash.classList.add('sp-loading');
 
-            // tahan splash tepat sebelum ia mulai memudar bila aset belum selesai
+            // Tampilkan bar loader HANYA saat fase logo game (mis. Hookland), jangan pernah muncul saat logo Pandora Studio
             const tl = splashTimeline(splash);
+            const hasGameLogo = splash.classList.contains('has-game-logo');
+            const showAt = hasGameLogo ? 2450 : 400;
+            const showIn = Math.max(0, showAt - (tl ? tl.now : 0));
+            s.showTimer = setTimeout(() => {
+                if (s !== state || s.released || !splash.isConnected) return;
+                s.barShown = true;
+                s.ui.root.classList.add('sp-show');
+            }, showIn);
+
+            // tahan splash tepat sebelum ia mulai memudar bila aset belum selesai
             const holdIn = tl ? Math.max(0, tl.fadeAt - tl.now - 120) : 4200;
             setTimeout(() => {
                 if (s !== state || s.released || !splash.isConnected) return;
+                s.barShown = true;
+                s.ui.root.classList.add('sp-show');
                 splash.classList.add('sp-hold');
             }, holdIn);
 

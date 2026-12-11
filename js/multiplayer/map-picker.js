@@ -152,7 +152,10 @@
             hero.classList.add('swap');
             cards.forEach((c, i) => c.card.classList.toggle('on', i === idx));
             const on = cards[idx].card;
-            if (on.scrollIntoView) on.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' });
+            if (rail.scrollWidth > rail.clientWidth + 2) {
+                const target = on.offsetLeft - (rail.clientWidth - on.offsetWidth) / 2;
+                rail.scrollTo({ left: Math.max(0, target), behavior: 'smooth' });
+            }
             refresh();
         }
 

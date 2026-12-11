@@ -664,7 +664,7 @@ window.HeroAssetManager = {
 
                 // 1. Load Idle (Base Model + Rig + Primary Idle Animation)
                 const idleObj = await loadFBX(basePath + files.idle);
-                
+
                 // Configure meshes, shadows, and 100% matte materials (folds/details clearly visible)
                 idleObj.traverse(child => {
                     if (child.isMesh) {
@@ -1498,7 +1498,7 @@ function createWolfCharacterModel(speciesKey = 'red') {
         /**
          * Memicu eksekusi animasi Jump-withrun secara penuh dan lancar dari tolakan sampai mendarat tuntas.
          */
-        
+
         isKicking: false,
         activeKickKey: null,
         kickComboIndex: 0,
@@ -2340,9 +2340,9 @@ function createWolfCharacterModel(speciesKey = 'red') {
                 punch3: { minTime: 0.38, maxTime: 0.65, reach: 1.80, minDot: 0.18 },
                 flyingPunch: { minTime: 0.20, maxTime: 0.65, reach: 2.15, minDot: 0.15 },
                 // Tendangan: jangkauan langkah & kaki melurus (~1.85m - 2.2m)
-                kick1:  { minTime: 0.32, maxTime: 0.55, reach: 1.85, minDot: 0.20 },
-                kick2:  { minTime: 0.35, maxTime: 0.60, reach: 1.85, minDot: 0.18 },
-                kick3:  { minTime: 0.35, maxTime: 0.60, reach: 1.95, minDot: 0.18 },
+                kick1: { minTime: 0.32, maxTime: 0.55, reach: 1.85, minDot: 0.20 },
+                kick2: { minTime: 0.35, maxTime: 0.60, reach: 1.85, minDot: 0.18 },
+                kick3: { minTime: 0.35, maxTime: 0.60, reach: 1.95, minDot: 0.18 },
                 flyingKick: { minTime: 0.20, maxTime: 0.68, reach: 2.25, minDot: 0.15 }
             };
 
@@ -2946,8 +2946,8 @@ function createWolfCharacterModel(speciesKey = 'red') {
                         this.targetWeights.idle2 = (this.activeIdleKey === 'idle2') ? 1.0 : 0.0;
                         this.targetWeights.idle3 = (this.activeIdleKey === 'idle3') ? 1.0 : 0.0;
                         this.targetWeights.kick1 = 0.0;
-                this.targetWeights.kick2 = 0.0;
-                this.targetWeights.kick3 = 0.0;
+                        this.targetWeights.kick2 = 0.0;
+                        this.targetWeights.kick3 = 0.0;
 
                         if (this.actions.idle) this.actions.idle.timeScale = 1.0;
                         if (this.actions.idle2) this.actions.idle2.timeScale = 1.0;
@@ -3100,8 +3100,8 @@ function createWolfCharacterModel(speciesKey = 'red') {
             this.targetWeights = { idle: 1.0, idle2: 0.0, idle3: 0.0, walk: 0.0, backward: 0.0, run: 0.0, jump: 0.0, jumpRun: 0.0, jumpNormal: 0.0, landing: 0.0, swimming: 0.0, treadingWater: 0.0, kick1: 0.0, kick2: 0.0, kick3: 0.0, flyingKick: 0.0, punch1: 0.0, punch2: 0.0, punch3: 0.0, flyingPunch: 0.0, hit1: 0.0, hit2: 0.0, block: 0.0 };
             this.swimBlendPhase = 0;
             this.swimMovePhase = 0;
-            if (this.castAction) { try { this.castAction.stop(); } catch (_) {} }
-            if (this.castActionB) { try { this.castActionB.stop(); } catch (_) {} }
+            if (this.castAction) { try { this.castAction.stop(); } catch (_) { } }
+            if (this.castActionB) { try { this.castActionB.stop(); } catch (_) { } }
             this.castAction = null;
             this.castActionB = null;
             this.castBlendB = 0;
@@ -3551,7 +3551,7 @@ function createEnemyFoxTreeModel(speciesKey = 'enemy-foxtree') {
     // Dummy compatibility groups
     const dummyBody = new THREE.Group();
     enemyRoot.add(dummyBody);
-    const dummyJoint = () => ({ rotation: { set: () => {}, x: 0, y: 0, z: 0 }, position: { set: () => {}, x: 0, y: 0, z: 0 } });
+    const dummyJoint = () => ({ rotation: { set: () => { }, x: 0, y: 0, z: 0 }, position: { set: () => { }, x: 0, y: 0, z: 0 } });
     const dummyLeg = () => ({ hip: dummyJoint(), knee: dummyJoint(), paw: dummyJoint() });
 
     const enemyInstance = {
@@ -4192,7 +4192,7 @@ window.createEnemyCharacterModel = createEnemyFoxTreeModel;
                         if (window.PandoraHeroRegistry && !window.PandoraHeroRegistry.isSynced) {
                             try {
                                 await window.PandoraHeroRegistry.sync();
-                            } catch (eSync) {}
+                            } catch (eSync) { }
                         }
 
                         const updatedMeta = (window.PandoraHeroRegistry && window.PandoraHeroRegistry.getCharacterMeta(this.id)) || this.meta;
@@ -4275,7 +4275,7 @@ window.createEnemyCharacterModel = createEnemyFoxTreeModel;
                                         extClip.name = extKey;
                                         this.clips[extKey] = extClip;
                                     }
-                                } catch (extErr) {}
+                                } catch (extErr) { }
                             }
                         }
 
@@ -4303,7 +4303,7 @@ window.createEnemyCharacterModel = createEnemyFoxTreeModel;
                             const fisherMgr = window.PandoraHeroRegistry.getAssetManager('fisher');
                             if (fisherMgr && fisherMgr !== this) {
                                 if (!fisherMgr.isLoaded) {
-                                    try { await fisherMgr.load(); } catch (fErr) {}
+                                    try { await fisherMgr.load(); } catch (fErr) { }
                                 }
                                 const fisherClips = fisherMgr.clips || {};
                                 Object.keys(fisherClips).forEach(fKey => {
@@ -4320,7 +4320,7 @@ window.createEnemyCharacterModel = createEnemyFoxTreeModel;
                         if (window.HeroAssetManager && !window.HeroAssetManager.isLoaded) {
                             try {
                                 await window.HeroAssetManager.load();
-                            } catch (hErr) {}
+                            } catch (hErr) { }
                         }
 
                         const heroClips = (window.HeroAssetManager && window.HeroAssetManager.clips) ? window.HeroAssetManager.clips : {};
@@ -4593,13 +4593,13 @@ window.createEnemyCharacterModel = createEnemyFoxTreeModel;
             if (typeof callback !== 'function') return;
             this.listeners.push(callback);
             if (this.isSynced) {
-                try { callback(this.characters); } catch (e) {}
+                try { callback(this.characters); } catch (e) { }
             }
         },
 
         _notifyListeners() {
             this.listeners.forEach(cb => {
-                try { cb(this.characters); } catch (e) {}
+                try { cb(this.characters); } catch (e) { }
             });
         },
 
@@ -4781,7 +4781,7 @@ window.createEnemyCharacterModel = createEnemyFoxTreeModel;
                             data = json;
                         }
                     }
-                } catch (errApi) {}
+                } catch (errApi) { }
 
                 // 2. Fallback ke config/heroes.json jika berjalan di static server tanpa PHP
                 if (!data) {
@@ -4793,7 +4793,7 @@ window.createEnemyCharacterModel = createEnemyFoxTreeModel;
                                 data = jsonFallback;
                             }
                         }
-                    } catch (errCfg) {}
+                    } catch (errCfg) { }
                 }
 
                 if (data && Array.isArray(data.characters) && data.characters.length > 0) {
@@ -4818,7 +4818,7 @@ window.createEnemyCharacterModel = createEnemyFoxTreeModel;
 
                 this.isSynced = true;
                 // Model yang dibuat sebelum sinkronisasi selesai memakai skala 1.0: sesuaikan sekarang
-                try { this.refreshLiveScales(); } catch (eScale) {}
+                try { this.refreshLiveScales(); } catch (eScale) { }
                 this._notifyListeners();
                 return this.characters;
             })();
@@ -4836,7 +4836,7 @@ window.createEnemyCharacterModel = createEnemyFoxTreeModel;
 // STARTUP ASSET PRELOADER (MEMUAT SEMUA ASSET HERO RED FOX & ENEMY)
 // Mencegah blank/delay saat masuk ke Demo Mode Play
 // ===================================================================
-window.preloadAllGameAssets = function(onComplete) {
+window.preloadAllGameAssets = function (onComplete) {
     if (window.PANDORA_RUNTIME) return; // Build memuat bertahap per stage (game-runtime.js)
 
     const loaderOverlay = document.getElementById('pandora-asset-loader');
@@ -4901,7 +4901,7 @@ window.preloadAllGameAssets = function(onComplete) {
     // Di Pandora Studio (mode editor): jangan preload karakter utama maupun musuh saat awal buka.
     // Aset karakter hanya dimuat on-demand saat user memilih karakternya, membuka map tertentu, atau klik Play Demo.
     const registry = window.PandoraHeroRegistry;
-    const registryReady = registry && registry.sync ? registry.sync().catch(() => {}) : Promise.resolve();
+    const registryReady = registry && registry.sync ? registry.sync().catch(() => { }) : Promise.resolve();
 
     const closeSplash = () => {
         setTask('scene', 'done');

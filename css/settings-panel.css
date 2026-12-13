@@ -344,3 +344,75 @@
     outline: none;
 }
 .pset-input:focus { border-color: #58b5ac; }
+
+
+/* =========================================================
+   DIALOG PENGAMAN KELUAR (Back / muat ulang saat bermain), senada dengan menu jeda
+   ========================================================= */
+#leave-guard {
+    position: fixed;
+    inset: 0;
+    z-index: 2000003;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    background: rgba(8, 6, 3, 0.72);
+    font-family: 'Inter', 'Segoe UI', Roboto, sans-serif;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-tap-highlight-color: transparent;
+}
+body.leave-guard-open #leave-guard { display: flex; animation: lg-fade 0.14s ease-out; }
+@keyframes lg-fade { from { opacity: 0; } to { opacity: 1; } }
+.lg-card {
+    width: min(380px, 100%);
+    padding: 16px 18px 14px;
+    background: rgba(24, 18, 13, 0.97);
+    border: 1px solid rgba(216, 170, 114, 0.18);
+    border-top: 2px solid #e0705a;
+    border-radius: 2px;
+    box-shadow: 0 22px 54px rgba(0, 0, 0, 0.72), 0 0 24px rgba(224, 112, 90, 0.12);
+    color: #f4ecdc;
+    animation: lg-pop 0.18s cubic-bezier(0.2, 1.3, 0.4, 1);
+}
+@keyframes lg-pop { from { transform: scale(0.95); } to { transform: none; } }
+.lg-head { display: flex; align-items: center; gap: 10px; }
+.lg-ico { flex: none; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: rgba(224, 112, 90, 0.16); box-shadow: inset 0 0 0 1px rgba(224, 112, 90, 0.45); color: #f0a48f; }
+.lg-ico svg { width: 16px; height: 16px; }
+.lg-title {
+    font: 700 16px/1.1 'DIN Condensed', 'Bahnschrift SemiCondensed', 'Bahnschrift', 'Roboto Condensed', 'Arial Narrow', sans-serif-condensed, sans-serif;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+}
+.lg-text { margin: 10px 0 14px; font-size: 12.5px; line-height: 1.5; color: rgba(232, 217, 194, 0.72); }
+.lg-btns { display: flex; justify-content: flex-end; gap: 8px; }
+.lg-btn {
+    min-width: 104px;
+    height: 32px;
+    padding: 0 14px;
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(216, 170, 114, 0.36);
+    border-radius: 2px;
+    color: #f4ecdc;
+    font: 700 12px/1 'DIN Condensed', 'Bahnschrift SemiCondensed', 'Bahnschrift', 'Roboto Condensed', 'Arial Narrow', sans-serif-condensed, sans-serif;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    cursor: pointer;
+    transition: background 0.12s, border-color 0.12s, color 0.12s;
+}
+.lg-btn:focus { outline: none; }
+.lg-btn:focus-visible { box-shadow: 0 0 0 2px rgba(242, 198, 106, 0.5); }
+.lg-leave { color: #f0a48f; border-color: rgba(224, 112, 90, 0.45); }
+.lg-leave:hover { background: rgba(224, 112, 90, 0.18); border-color: #e0705a; color: #ffc1ae; }
+.lg-btn.primary { background: rgba(88, 181, 172, 0.22); border-color: #58b5ac; color: #fff; }
+.lg-btn.primary:hover { background: #58b5ac; color: #0c1716; }
+@media (max-height: 500px) {
+    .lg-card { padding: 12px 14px 11px; }
+    .lg-title { font-size: 14px; }
+    .lg-text { margin: 7px 0 10px; font-size: 11.5px; }
+    .lg-btn { height: 30px; min-width: 96px; font-size: 11px; }
+}
+@media (prefers-reduced-motion: reduce) {
+    body.leave-guard-open #leave-guard, .lg-card { animation: none; }
+}

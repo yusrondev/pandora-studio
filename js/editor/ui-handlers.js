@@ -888,6 +888,7 @@ function initToolbarOverflowManager() {
         'btn-toggle-left-sidebar',
         'btn-player-spawn-tool',
         'btn-open-generate',
+        'btn-open-deploy',
         'toolbar-group-character'
     ];
 

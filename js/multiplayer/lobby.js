@@ -99,7 +99,9 @@
         },
 
         async startMatch(info) {
-            if (this.starting) return;
+            // Masih memuat permainan sebelumnya (ponsel lambat, host cepat kembali ke lobby lalu mulai lagi):
+            // jangan dibuang, jalankan setelah pemuatan selesai supaya pemain tidak tertinggal di lobby
+            if (this.starting) { this._queuedStart = info; return; }
             this.starting = true;
             const Session = window.PandoraGameSession;
             const me = (info.players || []).find(p => p.id === Net.myId) || Net.me() || {};
@@ -179,6 +181,8 @@
             }
 
             if (!ok) {
+                this._queuedStart = null;
+                this._queuedEnd = false;
                 loading.dispose();
                 cover.remove();
                 this.leaveMatch();
@@ -198,10 +202,19 @@
             if (window.PandoraRemotePlayers) PandoraRemotePlayers.start();
             this.showHud();
             toast('Permainan online dimulai · Room ' + (Net.room ? Net.room.code : ''), 'success');
+            this.drainQueued();
+        },
+
+        drainQueued() {
+            if (this._queuedEnd) { this._queuedEnd = false; this.returnToLobby(); }
+            const next = this._queuedStart;
+            this._queuedStart = null;
+            if (next && Net.room) this.startMatch(next);
         },
 
         // Host menekan "Kembali ke Lobby": semua pemain kembali ke ruang tunggu tanpa memutus room
         returnToLobby() {
+            if (this.starting) { this._queuedEnd = true; this._queuedStart = null; return; }
             if (!Net.inGame) return;
             this.endLocalGame();
             PandoraLobby.open();
@@ -468,5 +481,7 @@
     PandoraLobby.bindNet();
 
     // Menutup tab: beri tahu server supaya room segera diperbarui
-    window.addEventListener('beforeunload', () => { if (Net.room) Net.leaveRoom(); });
+    // pagehide (bukan beforeunload): beforeunload juga terpicu saat pemain membatalkan dialog keluar
+    // (js/core/leave-guard.js), jadi room baru ditinggalkan saat halaman benar-benar ditutup
+    window.addEventListener('pagehide', () => { if (Net.room) Net.leaveRoom(); });
 })();

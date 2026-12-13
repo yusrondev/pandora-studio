@@ -18,6 +18,7 @@
     <link rel="stylesheet" href="css/sidebar.css">
     <link rel="stylesheet" href="css/play-hud.css">
     <link rel="stylesheet" href="css/map-storage.css">
+    <link rel="stylesheet" href="css/deploy-panel.css">
     <link rel="stylesheet" href="css/cinematic.css">
     <link rel="stylesheet" href="css/items.css">
     <link rel="stylesheet" href="css/blender-inspector.css">
@@ -178,6 +179,10 @@
 
         <button id="btn-open-generate" class="btn-compact" title="Buat game mandiri di luar folder project">
             <span>Generate Game</span>
+        </button>
+
+        <button id="btn-open-deploy" class="btn-compact" title="Deploy hasil Generate Game ke VPS">
+            <span>Deploy</span>
         </button>
 
         <button id="btn-player-spawn-tool" class="btn-compact" title="Tentukan Titik Area Awal Spawn Player di Map">
@@ -4122,6 +4127,7 @@
     <script src="js/editor/ui-handlers.js"></script>
     <script src="js/core/stage-loader.js"></script>
     <script src="js/core/game-session.js"></script>
+    <script src="js/core/leave-guard.js"></script>
     <script src="js/multiplayer/net-client.js"></script>
     <script src="js/multiplayer/remote-players.js"></script>
     <script src="js/terrain/wet-footprints.js"></script>
@@ -4134,6 +4140,7 @@
     <script src="js/runtime/title-screen.js"></script>
     <script src="js/editor/map-storage.js"></script>
     <script src="js/editor/project-panel.js"></script>
+    <script src="js/editor/deploy-panel.js"></script>
     <script src="js/editor/cinematic.js"></script>
     <script src="js/editor/cinematic-extras.js"></script>
     <script src="js/editor/enemy-death-panel.js"></script>

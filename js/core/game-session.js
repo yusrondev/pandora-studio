@@ -237,9 +237,26 @@
             if (window.PandoraNet && PandoraNet.inGame && window.PandoraMultiplayer) return PandoraMultiplayer.pauseActions();
             const resume = { label: 'Lanjutkan', primary: true, run: () => SettingsPanel.close() };
             if (window.PANDORA_RUNTIME) {
-                return [{ label: 'Keluar ke Judul', run: () => location.reload() }, resume];
+                return [{ label: 'Keluar ke Judul', run: () => this.backToTitle() }, resume];
             }
             return [{ label: 'Keluar dari Demo', run: () => this.exitDemo() }, resume];
+        },
+
+        // Build: kembali ke layar judul di halaman yang sama. Memuat ulang halaman membuat browser
+        // keluar dari fullscreen; dunia cukup dibekukan di balik layar judul seperti saat kembali ke lobby.
+        backToTitle() {
+            if (!window.PandoraTitleScreen || !PandoraTitleScreen.reopen) { location.reload(); return; }
+            if (typeof SettingsPanel !== 'undefined' && SettingsPanel.isOpen) {
+                SettingsPanel.onClose = null;
+                SettingsPanel.close();
+            }
+            this.token++;
+            this.stopDeathWatch();
+            this._respawning = false;
+            window.PandoraGamePaused = true;
+            window.PandoraTimeScale = 1;
+            if (window.PandoraSFX && PandoraSFX.silence) PandoraSFX.silence(0.15);
+            if (!PandoraTitleScreen.reopen()) location.reload();
         },
 
         openPause() {

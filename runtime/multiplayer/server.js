@@ -398,12 +398,8 @@ function handleMessage(client, msg, raw) {
             if (msg.ready != null) client.ready = !!msg.ready;
             if (client === room.host) {
                 if (msg.stage !== undefined && !room.started) {
-                    const stage = msg.stage == null ? null : cleanId(msg.stage, null);
-                    if (stage !== room.stage) {
-                        // Map berganti: pemain harus menyetujui lagi
-                        room.members.forEach(c => { if (c !== room.host) c.ready = false; });
-                    }
-                    room.stage = stage;
+                    // Ganti map tidak mereset Ready: party yang sudah siap tetap siap
+                    room.stage = msg.stage == null ? null : cleanId(msg.stage, null);
                     room.stageName = msg.stageName == null ? null : cleanName(msg.stageName, null);
                 }
                 if (msg.isPublic != null) room.isPublic = !!msg.isPublic;
@@ -436,8 +432,8 @@ function handleMessage(client, msg, raw) {
         case 'end': {
             // Host mengembalikan semua pemain ke lobby
             if (!room || client !== room.host || !room.started) return;
+            // Pemain yang baru selesai bermain bersama tetap Ready: host bisa langsung memilih map berikutnya
             room.started = false;
-            room.members.forEach(c => { c.ready = false; });
             broadcast(room, { t: 'end' });
             syncRoom(room);
             roomPresenceChanged(room);

@@ -979,6 +979,8 @@ window.addEventListener('keydown', (e) => {
         return;
     }
     const num = parseInt(e.key, 10);
+    // tombol 1 milik pancing (keluarkan / simpan joran) selama sistem memancing ada
+    if (num === 1 && window.PandoraFishing) return;
     if (!isNaN(num) && num >= 1 && num <= 9) {
         const chars = (window.PandoraHeroRegistry && Array.isArray(window.PandoraHeroRegistry.characters))
             ? window.PandoraHeroRegistry.characters

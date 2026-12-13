@@ -9,9 +9,11 @@
     // Gugur/bangkit, menu jeda, dan layar pemuatan ada di js/core/game-session.js (dipakai juga Play Demo Studio)
     const Session = window.PandoraGameSession;
 
-    // Karakter ditentukan tiap stage, jadi tombol ganti karakter 1-9 dimatikan
+    // Karakter ditentukan tiap stage, jadi tombol ganti karakter 2-9 dimatikan. Tombol 1 tetap diteruskan:
+    // dipakai untuk mengeluarkan / menyimpan pancing (fishing-system.js); ganti karakter di play-mode.js
+    // sudah dimatikan sendiri saat aturan game aktif.
     window.addEventListener('keydown', (e) => {
-        if (/^[1-9]$/.test(e.key)) e.stopImmediatePropagation();
+        if (/^[2-9]$/.test(e.key)) e.stopImmediatePropagation();
     }, true);
     window.addEventListener('contextmenu', (e) => e.preventDefault());
 

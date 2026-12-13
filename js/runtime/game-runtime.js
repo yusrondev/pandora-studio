@@ -164,8 +164,22 @@
         };
         startPreload();
 
+        let played = false;
         PandoraTitleScreen.show(project, playable, async (stageId, chosenCharId) => {
-            loadingView = Session.showLoadingView(cover);
+            // Layar utama bisa dibuka lagi setelah bermain online: lapisan pemuatan lama sudah dilepas
+            let cv = cover && cover.isConnected ? cover : document.getElementById('game-cover');
+            if (!cv) {
+                cv = document.createElement('div');
+                cv.id = 'game-cover';
+                cv.className = 'demo-cover';
+                document.body.appendChild(cv);
+            }
+            cv.classList.remove('hide');
+            const replay = played;
+            played = true;
+            window.PandoraGamePaused = true;
+            window.PandoraRenderHold = true;
+            loadingView = Session.showLoadingView(cv);
             loadingView.reach(loadState.value);
             loadingView.phase(loadState.label, loadState.cap);
             const chosen = project.stages.find(s => s.id === stageId) || startStage;
@@ -181,7 +195,8 @@
                 }
             }
             // map lain dipilih: stage awal sudah disiapkan di balik menu, lalu pindah ke map pilihan
-            if (ok && chosen && chosen.id !== project.startStageId) {
+            if (replay && window.itemBoxManagerInstance && itemBoxManagerInstance.collectedKeys) itemBoxManagerInstance.collectedKeys.clear();
+            if (ok && chosen && chosen.id !== (replay ? window.currentStageId : project.startStageId)) {
                 loadingView.phase(T.character, 40);
                 await StageLoader.loadCharacter(targetChar || chosen.player);
                 await StageLoader.stageAssets(chosen);
@@ -193,7 +208,7 @@
                     loadingView.phase(T.spawn, 98);
                     await PandoraStageFlow.prepareStage(progress => loadingView.reach(80 + progress * 18));
                 }
-            } else if (ok && targetChar && window.currentFoxSpeciesKey !== targetChar) {
+            } else if (ok && (replay || (targetChar && window.currentFoxSpeciesKey !== targetChar))) {
                 // Stage awal sama, tapi pemain memilih karakter berbeda sebelum main -> bangkitkan dengan karakter pilihan
                 loadingView.phase(T.spawn, 92);
                 PandoraStageFlow.respawnInPlace();
@@ -207,7 +222,7 @@
             }
             loadingView.finish();
             await new Promise(resolve => setTimeout(resolve, 200));
-            Session.revealCover(cover);
+            Session.revealCover(cv);
             Session.beginRuntime();
         }, project);
     }

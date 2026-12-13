@@ -1,6 +1,6 @@
 /* =========================================================
    TEMA HOOKLAND (Kayu Coklat Hangat + Aksen Biru-Kehijauan Sungai)
-   Untuk Lobby Multiplayer (.mp-lobby), Pengaturan, dan Kartu Tangkapan
+   Untuk Pengaturan, dan Kartu Tangkapan
    saat body.theme-wood aktif pada build game / Play Demo.
    ========================================================= */
 body.theme-wood {
@@ -16,20 +16,6 @@ body.theme-wood {
     --tac-gold: #e8b85c;
     --tac-green: #8ad67a;
     --tac-font: var(--ui-cond, 'Barlow Condensed', 'Oswald', 'Inter', sans-serif);
-}
-
-/* =========================================================
-   LOBBY MULTIPLAYER (Hookland Kayu Hangat + River Teal)
-   Tata letak 1 layar tanpa gulir & palet Hookland sudah terpadu di css/multiplayer.css.
-   ========================================================= */
-body.theme-wood .mp-lobby {
-    --mp-gold: var(--tac-gold);
-    --mp-teal: var(--tac-accent);
-    --mp-text: var(--tac-text);
-    --mp-muted: var(--tac-muted);
-    --mp-dim: var(--tac-dim);
-    --mp-line: var(--tac-border);
-    --mp-line-hi: var(--tac-border-hi);
 }
 
 /* =========================================================

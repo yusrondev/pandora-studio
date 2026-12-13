@@ -80,21 +80,33 @@
     function createNameTag() {
         const root = document.createElement('div');
         root.className = 'mp-nt';
-        const name = document.createElement('b');
+        const head = document.createElement('b');
+        // nomor pemain (sama dengan daftar pemain & minimap) dalam lencana pelampung berwarna
+        const no = document.createElement('u');
+        no.className = 'mp-bob';
+        const name = document.createElement('span');
+        head.append(no, name);
         const bar = document.createElement('i');
         const fill = document.createElement('span');
         bar.appendChild(fill);
-        root.append(name, bar);
+        root.append(head, bar);
+        // tersembunyi sampai diproyeksikan pertama kali (kalau tidak, papan nama muncul sesaat di pojok kiri atas)
+        root.style.display = 'none';
         nameTagLayer().appendChild(root);
-        return { root, name, fill, key: '', shown: false };
+        return { root, name, no, fill, key: '', shown: false };
     }
 
-    function drawNameTag(tag, name, hpPct, isHost, dead, stale) {
+    function drawNameTag(tag, name, hpPct, isHost, dead, stale, id) {
         const pct = Math.max(0, Math.min(1, hpPct));
-        const key = name + '|' + Math.round(pct * 100) + '|' + isHost + '|' + dead + '|' + stale;
+        const S = window.PandoraSquad;
+        const n = S && id ? S.no(id) : 0;
+        const key = name + '|' + Math.round(pct * 100) + '|' + isHost + '|' + dead + '|' + stale + '|' + n;
         if (tag.key === key) return;
         tag.key = key;
         if (tag.name.textContent !== name) tag.name.textContent = name;
+        tag.no.textContent = n ? String(n) : '';
+        tag.no.hidden = !n;
+        if (n) tag.root.style.setProperty('--pc', S.color(n));
         tag.fill.style.width = (pct * 100).toFixed(0) + '%';
         tag.root.classList.toggle('host', isHost);
         tag.root.classList.toggle('dead', dead);
@@ -703,7 +715,7 @@
             if (window.PandoraFishShow) PandoraFishShow.sync(inst, this.dead ? null : this.showFish);
             const info = window.PandoraNet ? PandoraNet.player(this.id) : null;
             const isHost = !!(PandoraNet.room && PandoraNet.room.hostId === this.id);
-            drawNameTag(this.tag, (info && info.name) || this.name || 'Pemain', this.hp, isHost, this.dead, stale);
+            drawNameTag(this.tag, (info && info.name) || this.name || 'Pemain', this.hp, isHost, this.dead, stale, this.id);
             // Posisi papan nama mengikuti tulang kepala asli agar tetap dekat di atas topi baik saat berdiri maupun duduk
             if (this._headBoneOwner !== inst.modelMesh) {
                 this._headBoneOwner = inst.modelMesh;

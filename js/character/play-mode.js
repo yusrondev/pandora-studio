@@ -41,8 +41,7 @@ function triggerWolfPunch() {
     const now = (typeof performance !== 'undefined') ? performance.now() : Date.now();
     if (now - lastPunchTriggerTime < 40) return;
     lastPunchTriggerTime = now;
-    // Tombol Kotak (tangan kosong / pegang joran): toggle pakai / simpan joran terpilih dari Gear
-    if (window.PandoraFishing && typeof PandoraFishing.toggleRod === 'function' && PandoraFishing.toggleRod()) return;
+    // Klik kiri tidak lagi mengeluarkan joran: pakai / simpan joran lewat tombol "1" (PC) atau tombol kotak (mobile)
     if (window.PandoraRockSeat && PandoraRockSeat.active) return; // sedang duduk / menuju batu
     // Tangan kosong + hero punya square.fbx: kotak memutar klip itu, bukan pukulan
     if (window.PandoraPadMoves && PandoraPadMoves.request('square')) return;

@@ -374,7 +374,9 @@
         },
 
         // Studio: jalankan demo penuh dari awal (Splash Studio → Home Screen → Pilih Karakter/Map/Lobby → Gameplay) layaknya hasil build
-        async startFullDemo() {
+        // opts.skipSplash: kembali ke layar utama dari permainan online (tanpa logo studio lagi)
+        async startFullDemo(opts) {
+            const skipSplash = !!(opts && opts.skipSplash);
             if (window.PANDORA_RUNTIME || this.isStarting || (typeof isPlayMode !== 'undefined' && isPlayMode)) return;
             if (!window.PandoraTitleScreen || typeof PandoraTitleScreen.show !== 'function') {
                 return this.startDemo();
@@ -453,40 +455,42 @@
             // 1. Splash Logo Studio (sama persis dengan build)
             const oldSplash = document.getElementById('game-splash');
             if (oldSplash) oldSplash.remove();
-            const splash = document.createElement('div');
-            splash.id = 'game-splash';
-            // logo studio lalu logo game (mis. Hookland) — logo game tidak lagi tampil di layar utama
-            const addLogo = (src, cls, alt) => {
-                const img = document.createElement('img');
-                img.src = src;
-                img.alt = alt;
-                img.className = cls;
-                img.draggable = false;
-                splash.appendChild(img);
-            };
-            if (project.studioLogo) {
-                splash.classList.add('has-logo');
-                addLogo(project.studioLogo, 'splash-studio', 'Pandora Studio');
-                if (project.titleLogo) {
-                    splash.classList.add('has-game-logo');
-                    addLogo(project.titleLogo, 'splash-game', project.name || '');
+            if (!skipSplash) {
+                const splash = document.createElement('div');
+                splash.id = 'game-splash';
+                // logo studio lalu logo game (mis. Hookland) — logo game tidak lagi tampil di layar utama
+                const addLogo = (src, cls, alt) => {
+                    const img = document.createElement('img');
+                    img.src = src;
+                    img.alt = alt;
+                    img.className = cls;
+                    img.draggable = false;
+                    splash.appendChild(img);
+                };
+                if (project.studioLogo) {
+                    splash.classList.add('has-logo');
+                    addLogo(project.studioLogo, 'splash-studio', 'Pandora Studio');
+                    if (project.titleLogo) {
+                        splash.classList.add('has-game-logo');
+                        addLogo(project.titleLogo, 'splash-game', project.name || '');
+                    }
+                } else {
+                    const sp = document.createElement('span');
+                    sp.textContent = (project.name || 'PANDORA').toUpperCase();
+                    splash.appendChild(sp);
                 }
-            } else {
-                const sp = document.createElement('span');
-                sp.textContent = (project.name || 'PANDORA').toUpperCase();
-                splash.appendChild(sp);
-            }
-            document.body.appendChild(splash);
-            // aset lobby (karakter, preview map, background) dimuat selama logo tampil; splash ditahan sampai siap
-            if (window.PandoraSplashPreload) {
-                let stored = '';
-                try { stored = localStorage.getItem('pandora_chosen_char') || ''; } catch (_) {}
-                const chars = [stored];
-                playableStages.forEach(st => (st.characters && st.characters.length ? st.characters : [st.player]).forEach(id => chars.push(id)));
-                PandoraSplashPreload.start(splash, {
-                    chars,
-                    images: playableStages.map(st => st.preview).concat(project.titleBackground || '')
-                });
+                document.body.appendChild(splash);
+                // aset lobby (karakter, preview map, background) dimuat selama logo tampil; splash ditahan sampai siap
+                if (window.PandoraSplashPreload) {
+                    let stored = '';
+                    try { stored = localStorage.getItem('pandora_chosen_char') || ''; } catch (_) {}
+                    const chars = [stored];
+                    playableStages.forEach(st => (st.characters && st.characters.length ? st.characters : [st.player]).forEach(id => chars.push(id)));
+                    PandoraSplashPreload.start(splash, {
+                        chars,
+                        images: playableStages.map(st => st.preview).concat(project.titleBackground || '')
+                    });
+                }
             }
 
             // 2. Home Screen (dengan tombol ‹ Editor di pojok kiri atas untuk keluar kembali ke Studio)

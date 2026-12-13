@@ -4071,7 +4071,11 @@ float wetK(){ float sub = smoothstep(uWetW + .05, uWetW - .01, vWetY); // terend
             // penjaga macet: ikan yang lama hampir tidak bergerak (dan tidak sedang diam) diberi tujuan ke air terbuka
             f.ck = (f.ck || 0) + dt; if (f.ck > 2.5) {
                 const mvd = Math.hypot(f.x - (f.cx ?? f.x + 9), f.z - (f.cz ?? 0)); if (mvd < 0.25 && f.st !== 'rest' && f.st !== 'hold' && f.st !== 'hide') f.stuck = (f.stuck || 0) + 1; else f.stuck = 0; f.cx = f.x; f.cz = f.z; f.ck = 0;
-                if (f.stuck) { const g = fishGoal(f.x, f.z, P.min); if (g) { f.gx = g[0]; f.gz = g[1]; f.gt = 4; f.wp = null; } else if (f.stuck > 2) f.respawn = 1; }
+                if (f.stuck) {
+                    const g = fishGoal(f.x, f.z, P.min, f.stuck > 1 ? 14 : 6);
+                    if (g) { f.gx = g[0]; f.gz = g[1]; f.gt = 4; f.wp = null; f.h += Math.atan2(Math.sin(Math.atan2(g[1] - f.z, g[0] - f.x) - f.h), Math.cos(Math.atan2(g[1] - f.z, g[0] - f.x) - f.h)) * 0.6; f.turn = 0; }
+                    else if (f.stuck > 2) f.respawn = 1;
+                }
             }
             if (f.gt > 0) { f.gt -= dt; const gx = f.gx - f.x, gz = f.gz - f.z, gd = Math.hypot(gx, gz) + 1e-3;
                 let tx = gx / gd, tz = gz / gd;
@@ -4098,18 +4102,45 @@ float wetK(){ float sub = smoothstep(uWetW + .05, uWetW - .01, vWetY); // terend
             // gerak: renang sendiri ditambah sebagian arus
             const dr = P.rheo ? 0.9 : 0.45, mvK = 1.4; // ikan dibesarkan (fishS) jadi lajunya ikut dinaikkan agar tidak terasa lamban
             const nx = f.x + (Math.cos(f.h) * f.sp * mvK + wx * fs * 0.35 * dr) * dt, nz = f.z + (Math.sin(f.h) * f.sp * mvK + wz * fs * 0.35 * dr) * dt;
-            if (wAt(nx, nz) > P.min * 0.45) { f.x = nx; f.z = nz; } else {
+            // badan ikan punya panjang: kepala (bukan hanya titik tengah) juga harus tetap di air yang cukup dalam,
+            // supaya moncong tidak menembus tebing / dasar yang menanjak
+            const hl = L * 0.48, clr = L * (P.dep * 0.55 + 0.04), headNeed = Math.max(0.05, clr * 1.6);
+            const canAt = (x, z, h) => wAt(x, z) > P.min * 0.45 && wAt(x + Math.cos(h) * hl, z + Math.sin(h) * hl) > headNeed;
+            if (canAt(nx, nz, f.h)) { f.x = nx; f.z = nz; } else {
                 const stp = Math.hypot(nx - f.x, nz - f.z); let ok = false;
-                for (const a of [0.5, -0.5, 1, -1, 1.6, -1.6]) { const hx2 = f.x + Math.cos(f.h + a) * stp, hz2 = f.z + Math.sin(f.h + a) * stp; if (wAt(hx2, hz2) > P.min * 0.45) { f.x = hx2; f.z = hz2; f.turn += a * 1.5; ok = true; break; } }
-                if (!ok) { f.sp *= 0.5; if (!(f.esc > 0 && f.wp)) { const g = fishGoal(f.x, f.z, P.min); if (g) { f.gx = g[0]; f.gz = g[1]; f.gt = 3; f.wp = null; } } }
+                for (const a of [0.5, -0.5, 1, -1, 1.6, -1.6]) { const hx2 = f.x + Math.cos(f.h + a) * stp, hz2 = f.z + Math.sin(f.h + a) * stp; if (canAt(hx2, hz2, f.h + a)) { f.x = hx2; f.z = hz2; f.turn += a * 1.5; ok = true; break; } }
+                if (!ok) {
+                    // buntu: berbalik di tempat ke arah air terdalam (ikan sungguhan memutar badan, tidak menabrak terus)
+                    let bd = -1, bh = f.h + Math.PI;
+                    for (let a = 0; a < 8; a++) { const h2 = f.h + a * 0.7854, d = wAt(f.x + Math.cos(h2) * (hl + 0.5), f.z + Math.sin(h2) * (hl + 0.5)); if (d > bd) { bd = d; bh = h2; } }
+                    let dh = bh - f.h; dh = Math.atan2(Math.sin(dh), Math.cos(dh));
+                    f.h += dh * Math.min(1, dt * 4); f.turn = dh * 2; f.sp *= 0.5;
+                    if (!(f.esc > 0 && f.wp)) { const g = fishGoal(f.x, f.z, P.min); if (g) { f.gx = g[0]; f.gz = g[1]; f.gt = 3; f.wp = null; } }
+                }
             }
             // kedalaman: pita kolom air per jenis; pemakan dasar menunduk ke dasar, ikan dasar menempel di dasar
-            const o = gIdx(f.x, f.z), lvl = WL[o], bed = Hp[o * 3 + 1], dep = lvl - bed;
+            const o = gIdx(f.x, f.z), lvl = WL[o];
             if (lvl !== lvl) continue;
+            // dasar diinterpolasi (bukan titik grid terdekat) di tengah, kepala, dan ekor: di dasar miring
+            // ujung badan tidak lagi masuk ke tanah
+            const hcx = Math.cos(f.h) * hl, hcz = Math.sin(f.h) * hl;
+            const bed = heightAt(f.x, f.z), bedN = heightAt(f.x + hcx, f.z + hcz), bedT = heightAt(f.x - hcx, f.z - hcz), dep = lvl - bed;
             let fr = P.depth[0] + (P.depth[1] - P.depth[0]) * f.dz; if (f.st === 'graze') fr = 0.9; if ((f.scare > 0 || f.st === 'hide') && !P.bottom) fr = Math.max(fr, f.st === 'hide' ? 0.92 : 0.8); // menyelam ke dasar saat terancam
-            let top = lvl - 0.05 - L * 0.08, low = bed + L * 0.09; if (top < low) top = low = (lvl + bed) / 2; const ty = Math.max(low, Math.min(top, lvl - dep * fr));
+            let top = lvl - 0.05 - L * 0.08, low = Math.max(bed, (bedN + bedT) * 0.5) + clr; if (top < low) top = low; const ty = Math.max(low, Math.min(top, lvl - dep * fr));
             if (f.y !== f.y || Math.abs(f.y - ty) > 3) f.y = ty; const vyM = f.scare > 0 ? 1.3 : 0.6; f.vy += (Math.max(-vyM, Math.min(vyM, (ty - f.y) * 2.2)) - f.vy) * Math.min(1, dt * 2.5); f.y += f.vy * dt; if (f.y > top || f.y < low) { f.y = Math.max(low, Math.min(top, f.y)); f.vy *= 0.3; }
-            const pt = f.st === 'graze' && f.y < bed + L * 0.3 ? 0.55 : -Math.atan2(f.vy, Math.max(0.15, f.sp)) * 0.8; f.pitch += (pt - f.pitch) * Math.min(1, dt * 2);
+            // dekat dasar badan mengikuti kontur (menunduk di turunan, mendongak di tanjakan); pemakan dasar sedikit menunduk
+            const slope = Math.atan2(bedT - bedN, hl * 2), nearBed = Math.max(0, Math.min(1, 1 - (f.y - low) / (L * 0.4 + 0.05)));
+            let pt = -Math.atan2(f.vy, Math.max(0.15, f.sp)) * 0.8;
+            if (f.st === 'graze' && f.y < bed + clr + L * 0.25) pt = slope + 0.45; else pt += (slope - pt) * nearBed;
+            f.pitch += (pt - f.pitch) * Math.min(1, dt * 2);
+            // batas keras: moncong & ekor tidak boleh di bawah dasar. Bila celah terlalu sempit, badan diangkat.
+            {
+                const cN = L * (P.dep * 0.35 + 0.02), cT = L * (P.dep * 0.3 + 0.02);
+                let sMax = (f.y - bedN - cN) / hl, sMin = -(f.y - bedT - cT) / hl;
+                if (sMax < sMin) { const up = (sMin - sMax) * hl * 0.5; f.y += up; sMax += up / hl; sMin -= up / hl; if (f.vy < 0) f.vy = 0; }
+                const sp0 = Math.sin(f.pitch), sc = Math.max(Math.max(-0.95, sMin), Math.min(Math.min(0.95, sMax), sp0));
+                if (sc !== sp0) f.pitch = Math.asin(sc);
+            }
             f.ph += dt * (3 + f.sp * 14 / Math.max(0.4, Math.sqrt(L * 2)) + (f.st === 'rest' ? 0 : 1.5)) * (0.3 + 0.7 * f.ak);
         }
         for (const f of FISH) if (f.respawn) { f.respawn = 0; f.stuck = 0; const g = fishGoal(f.x, f.z, FISH_SP[f.k].min, 30); if (g) { f.x = g[0]; f.z = g[1]; f.y = NaN; f.vy = 0; } }

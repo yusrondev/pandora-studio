@@ -261,7 +261,7 @@ const PandoraFishing = {
         this.setState('unequip');
     },
 
-    // Tombol Kotak (saat tangan kosong / memegang joran): keluarkan joran terpilih di Gear, atau simpan kembali ke tangan kosong
+    // Tombol "1" (PC) / tombol Kotak (mobile), saat tangan kosong / memegang joran: keluarkan joran terpilih di Gear, atau simpan kembali ke tangan kosong
     toggleRod() {
         if (typeof isPlayMode === 'undefined' || !isPlayMode) return false;
         if (window.PandoraGearWheel && PandoraGearWheel.isOpen) return false;
@@ -929,6 +929,7 @@ const PandoraFishing = {
         fish.sp = 0.15;
         const lvl = this.waterInfo(fish.x, fish.z).level;
         fish.y += ((lvl - 0.25 - L * 0.1) - fish.y) * Math.min(1, dt * 2);
+        fish.y = Math.max(fish.y, this.fishFloorY(fish, L));
         if (this.biteWindow > 0) return;
         this.nextNibble -= dt;
         if (this.nextNibble <= 0) {
@@ -1169,6 +1170,8 @@ const PandoraFishing = {
             ? info.level - Math.min(Math.max(0.12, info.depth * 0.5), 0.18 + 0.35 * fish.stamina) - L * 0.05
             : Math.max(fish.y, groundY + 0.06);
         fish.y += (depthWant - fish.y) * Math.min(1, dt * 2);
+        // air dangkal: badan (tengah, kepala, ekor) tidak boleh masuk ke dasar
+        fish.y = Math.max(fish.y, this.fishFloorY(fish, L));
         // tegangan = tarikan ikan + hentakan ketukan (meluruh); hentakan awal tarikan juga terasa di senar
         this.tapSpike = Math.max(0, this.tapSpike * Math.exp(-FISH_SPIKE_DECAY * dt));
         const limit = 0.95 * rod.strength + 0.12;
@@ -1677,6 +1680,14 @@ const PandoraFishing = {
 
     groundAt(x, z) {
         return typeof getTerrainHeightFast === 'function' ? getTerrainHeightFast(x, z) : 0;
+    },
+
+    // Tinggi terendah yang aman untuk titik tengah ikan: dasar tertinggi di bawah tengah, kepala & ekor
+    // ditambah setengah tinggi badan, supaya tidak ada bagian tubuh yang menembus tanah di dalam air
+    fishFloorY(fish, L) {
+        const hl = L * 0.48, cx = Math.cos(fish.h || 0) * hl, cz = Math.sin(fish.h || 0) * hl;
+        const g = Math.max(this.groundAt(fish.x, fish.z), this.groundAt(fish.x + cx, fish.z + cz), this.groundAt(fish.x - cx, fish.z - cz));
+        return g + L * 0.11;
     },
 
     // ---------- Badan & joran ----------
@@ -2667,10 +2678,17 @@ const PandoraFishing = {
             <div class="ff-steer l"><div class="ffs-chev"><i></i><i></i><i></i></div><div class="ffs-lab"><kbd>A</kbd><span>Tarik kiri</span></div><i class="ffs-meter"><i></i></i></div>
             <div class="ff-steer r"><div class="ffs-chev"><i></i><i></i><i></i></div><div class="ffs-lab"><span>Tarik kanan</span><kbd>D</kbd></div><i class="ffs-meter"><i></i></i></div>
             <div class="fh-card">
-                <div class="fh-card-kicker">Tangkapan</div>
+                <div class="fh-card-top"><span class="fh-card-kicker">Tangkapan</span><span class="fh-card-rar"><i class="fh-pips"><i></i><i></i><i></i><i></i><i></i><i></i></i><b class="fh-rar"></b></span></div>
                 <div class="fh-card-name"></div>
-                <div class="fh-card-stats"><div><em>Panjang</em><b class="fh-len"></b></div><div><em>Berat</em><b class="fh-kg"></b></div><div><em>Kelangkaan</em><b class="fh-rar"></b></div></div>
-                <div class="fh-card-foot"></div>
+                <div class="fh-card-main">
+                    <div class="fh-card-kg"><em>Berat</em><b class="fh-kg"></b></div>
+                    <div class="fh-card-len">
+                        <div class="fh-len-head"><em>Panjang</em><b class="fh-len"></b></div>
+                        <div class="fh-ruler"><i class="fh-ruler-fill"></i><i class="fh-ruler-mark"></i></div>
+                        <div class="fh-ruler-lab"><span class="fh-rmin"></span><span class="fh-rmax"></span></div>
+                    </div>
+                </div>
+                <div class="fh-card-foot"><i class="fh-foot-ico"></i><span></span></div>
             </div>
             <div class="fh-toast"><i class="ft-line"></i><div class="ft-row"><span class="ft-ico"><svg viewBox="0 0 24 24"><path class="ft-g-bad" d="M7 7l10 10M17 7L7 17"/><path class="ft-g-warn" d="M12 5v9M12 18.2v.6"/><path class="ft-g-good" d="M6 12.5l4 4 8-9"/></svg></span><b></b></div><span class="ft-sub"></span><i class="ft-line"></i></div>
             <div class="fh-creel" title="Tas ikan (I)">
@@ -2700,7 +2718,8 @@ const PandoraFishing = {
             vig: q('.ff-vig'), boss: q('.ff-boss'), bRar: q('.ff-rar'), bName: q('.ff-name'), bDist: q('.ff-dist b'), hpFill: q('.ff-hp-fill'), hpLag: q('.ff-hp-lag'), bState: q('.ff-state'),
             gauge: q('.ff-gauge'), gFill: q('.ff-fill'), needle: q('.ff-needle'), cue: q('.ff-cue'), cueTxt: q('.ff-txt'), pct: q('.ff-pct b'),
             steerL: q('.ff-steer.l'), steerR: q('.ff-steer.r'),
-            card: q('.fh-card'), cardName: q('.fh-card-name'), cardLen: q('.fh-len'), cardKg: q('.fh-kg'), cardRar: q('.fh-rar'), cardFoot: q('.fh-card-foot'),
+            card: q('.fh-card'), cardName: q('.fh-card-name'), cardLen: q('.fh-len'), cardKg: q('.fh-kg'), cardRar: q('.fh-rar'), cardFoot: q('.fh-card-foot'), cardFootTxt: q('.fh-card-foot span'),
+            cardPips: q('.fh-pips'), cardRulerFill: q('.fh-ruler-fill'), cardRulerMark: q('.fh-ruler-mark'), cardRMin: q('.fh-rmin'), cardRMax: q('.fh-rmax'),
             toast: q('.fh-toast'), toastTitle: q('.fh-toast b'), toastText: q('.fh-toast .ft-sub'),
             creel: q('.fh-creel'), creelCount: q('.fhc-text span'), creelCap: q('.fhc-text em'), creelRing: q('.fhc-fill'),
             bokeh
@@ -3021,11 +3040,11 @@ const PandoraFishing = {
         const kg = info.a * Math.pow(cm, info.b) / 1000;
         hud.cardName.textContent = info.name;
         hud.cardLen.textContent = cm + ' cm';
-        hud.cardKg.textContent = kg >= 1 ? kg.toFixed(2) + ' kg' : Math.round(kg * 1000) + ' g';
+        hud.cardKg.textContent = typeof fishBagKg === 'function' ? fishBagKg(kg) : (kg >= 1 ? kg.toFixed(2) + ' kg' : Math.round(kg * 1000) + ' g');
         hud.cardRar.textContent = fishRarityLabel(info.rarity);
         hud.card.className = hud.card.className.replace(/\s*rar-\S+/g, '') + ' rar-' + info.rarity.toLowerCase();
         const kick = hud.card.querySelector('.fh-card-kicker');
-        if (kick) kick.textContent = info.rarity === 'Legendaris' ? 'Tangkapan legendaris!' : info.rarity === 'Epik' ? 'Tangkapan epik!' : 'Tangkapan';
+        if (kick) kick.textContent = info.rarity === 'Legendaris' || info.rarity === 'Epik' ? 'Tangkapan langka!' : 'Tangkapan';
         const prevBest = this.creel.best[fish.species] || 0;
         const firstTime = !(this.creel.seen && this.creel.seen[fish.species]) && !prevBest;
         this.creel.count++;
@@ -3037,14 +3056,28 @@ const PandoraFishing = {
             if (prevBest > 0) foot = 'Rekor baru untuk ' + info.name.toLowerCase() + '!' + (stored ? '' : ' (tas penuh)');
         }
         if (firstTime) foot = 'Jenis baru tercatat di koleksi!' + (stored ? '' : ' (tas penuh)');
-        hud.cardFoot.textContent = foot;
+        hud.cardFootTxt.textContent = foot;
+        hud.cardFoot.className = 'fh-card-foot ' + (firstTime ? 'f-new' : (kg >= (this.creel.best[fish.species] || 0) && prevBest > 0) ? 'f-rec' : stored ? 'f-bag' : 'f-full');
+        // tingkat kelangkaan (pip) & penggaris ukuran: panjang ikan di antara ukuran terkecil-terbesar jenisnya
+        const order = ['Umum', 'Sedang', 'Jarang', 'Langka', 'Epik', 'Legendaris'];
+        const tier = Math.max(0, order.indexOf(info.rarity));
+        Array.from(hud.cardPips.children).forEach((pip, i) => pip.classList.toggle('on', i <= tier));
+        const sMin = Math.round((info.size ? info.size[0] : 0.1) * 100), sMax = Math.round((info.size ? info.size[1] : 1) * 100);
+        const t = Math.max(0, Math.min(1, (cm - sMin) / Math.max(1, sMax - sMin)));
+        hud.cardRulerFill.style.width = (4 + t * 96).toFixed(1) + '%';
+        hud.cardRulerMark.style.left = (4 + t * 96).toFixed(1) + '%';
+        hud.cardRMin.textContent = sMin + ' cm';
+        hud.cardRMax.textContent = sMax + ' cm';
+        hud.card.classList.toggle('big', t >= 0.85);
         hud.card.classList.add('visible');
         this.saveCreel();
         const myName = (window.PandoraNet && PandoraNet.playerName && String(PandoraNet.playerName).trim()) || 'Victor';
         this.pushCatchFeed({ name: myName, species: fish.species, kg, cm, rarity: info.rarity, isSelf: true });
         if (window.PandoraNet && PandoraNet.inGame && PandoraNet.room && PandoraNet.sendEvent) {
+            // bobot dikirim persis dalam gram: dibulatkan ke 0,01 kg membuat ikan < 1 kg tampil
+            // beda di notifikasi pemain lain (mis. 237 g menjadi 240 g, 996 g menjadi 1.00 kg)
             PandoraNet.sendEvent('fnote', {
-                nm: myName, sp: fish.species, kg: +kg.toFixed(2), cm,
+                nm: myName, sp: fish.species, g: Math.round(kg * 1000), kg: +kg.toFixed(3), cm,
                 st: window.currentStageId || null
             });
         }
@@ -3052,7 +3085,8 @@ const PandoraFishing = {
         this.sound('catch', 1);
     },
 
-    // Notifikasi global ringan tangkapan ikan (semua jenis, lokal + multiplayer) di bawah ikon inventory
+    // Notifikasi global tangkapan ikan (lokal + multiplayer) di kanan atas: pita kayu gelap dengan
+    // aksen warna kelangkaan, nomor pelampung pemain (online), "Nama · menangkap" lalu nama ikan & berat
     pushCatchFeed(entry) {
         if (!entry || typeof document === 'undefined') return;
         let feed = document.getElementById('fish-catch-feed');
@@ -3065,16 +3099,20 @@ const PandoraFishing = {
         const rar = (entry.rarity || info.rarity || 'Umum');
         const rarCls = 'rar-' + rar.toLowerCase();
         const kg = Number(entry.kg) || 0;
-        const wStr = kg >= 1 ? kg.toFixed(2) + ' kg' : Math.round(kg * 1000) + ' g';
+        const wStr = typeof fishBagKg === 'function' ? fishBagKg(kg) : (kg >= 1 ? kg.toFixed(2) + ' kg' : Math.round(kg * 1000) + ' g');
         const esc = (s) => String(s || '').replace(/[&<>"']/g, (m) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+        const Sq = window.PandoraSquad;
+        const onl = !!(window.PandoraNet && PandoraNet.inGame && PandoraNet.room);
+        const pid = entry.isSelf ? (window.PandoraNet && PandoraNet.myId) : entry.id;
+        const no = onl && Sq && pid ? Sq.no(pid) : 0;
         const item = document.createElement('div');
         item.className = 'fcf-item ' + rarCls + (entry.isSelf ? ' is-self' : '');
+        if (no) item.style.setProperty('--pc', Sq.color(no));
+        const who = entry.isSelf ? 'Kamu' : esc(entry.name || 'Pemancing');
         item.innerHTML =
-            `<span class="fcf-player">${esc(entry.name || 'Pemancing')}</span>` +
-            `<span class="fcf-ico" aria-hidden="true"><svg viewBox="0 0 24 14" fill="currentColor"><path d="M16.5 7c-2.2-3.3-6.2-5-10.2-3.8L2.2 1.4 3.4 7 2.2 12.6l4.1-1.8c4 1.2 8-.5 10.2-3.8zm5.3 0c-1.1-1.8-2.9-3.1-4.8-3.7 1.4 1.2 2.2 2.4 2.8 3.7-.6 1.3-1.4 2.5-2.8 3.7 1.9-.6 3.7-1.9 4.8-3.7z"/><circle cx="13.4" cy="6.1" r="1.05" fill="#0a0d13"/></svg></span>` +
-            `<strong class="fcf-fish">${esc(info.name)}</strong>` +
-            `<span class="fcf-wt">${wStr}</span>` +
-            `<span class="fcf-bar"></span>`;
+            (no ? `<u class="mp-bob">${no}</u>` : `<span class="fcf-ico" aria-hidden="true"><svg viewBox="0 0 24 14" fill="currentColor"><path d="M16.5 7c-2.2-3.3-6.2-5-10.2-3.8L2.2 1.4 3.4 7 2.2 12.6l4.1-1.8c4 1.2 8-.5 10.2-3.8zm5.3 0c-1.1-1.8-2.9-3.1-4.8-3.7 1.4 1.2 2.2 2.4 2.8 3.7-.6 1.3-1.4 2.5-2.8 3.7 1.9-.6 3.7-1.9 4.8-3.7z"/><circle cx="13.4" cy="6.1" r="1.05" fill="#0a0d13"/></svg></span>`) +
+            `<span class="fcf-txt"><small><b class="fcf-player">${who}</b> menangkap</small><strong class="fcf-fish">${esc(info.name)}</strong></span>` +
+            `<span class="fcf-wt">${wStr}</span>`;
         feed.appendChild(item);
         while (feed.children.length > 4) feed.firstChild.remove();
         requestAnimationFrame(() => item.classList.add('in'));
@@ -3082,7 +3120,7 @@ const PandoraFishing = {
         setTimeout(() => {
             item.classList.remove('in');
             item.classList.add('out');
-            setTimeout(() => { if (item.parentNode) item.remove(); }, 280);
+            setTimeout(() => { if (item.parentNode) item.remove(); }, 320);
         }, ttl);
     },
 
@@ -3090,9 +3128,10 @@ const PandoraFishing = {
         if (!msg || !msg.sp) return;
         const info = FISH_SPECIES_INFO[msg.sp] || FISH_SPECIES_INFO.Mas;
         this.pushCatchFeed({
+            id: msg.id,
             name: msg.nm || 'Pemancing',
             species: msg.sp,
-            kg: +msg.kg || 0,
+            kg: msg.g != null ? (+msg.g || 0) / 1000 : (+msg.kg || 0),
             cm: +msg.cm || 0,
             rarity: info.rarity,
             isSelf: false
@@ -3399,7 +3438,8 @@ window.PandoraFishingBusy = false;
 window.addEventListener('keydown', (e) => {
     if (e.code === 'ArrowLeft') PandoraFishing.steerArrowL = true;
     else if (e.code === 'ArrowRight') PandoraFishing.steerArrowR = true;
-    else if (e.code === 'KeyR' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    // Tombol "1": keluarkan joran terpilih di Gear / simpan kembali ke tangan kosong
+    else if ((e.code === 'Digit1' || e.code === 'Numpad1') && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) {
         const tag = e.target && e.target.tagName;
         if (tag === 'INPUT' || tag === 'TEXTAREA' || (e.target && e.target.isContentEditable)) return;
         if (PandoraFishing.toggleRod()) e.preventDefault();

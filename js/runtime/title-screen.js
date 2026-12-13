@@ -126,7 +126,9 @@
 
     // project: { name, titleTheme, titleBackground... }; stages = pilihan map [{id,name,player,characters,size,preview}]
     // onStart(stageId, charId) = mulai solo; opts.onExit = kembali ke Studio (Play Demo penuh)
+    let lastShow = null;
     function show(project, stages, onStart, opts) {
+        lastShow = { project, stages, onStart, opts };
         const Net = window.PandoraNet || null;
         const Lobby = window.PandoraLobby || null;
         const wood = project.titleTheme === 'wood';
@@ -835,6 +837,25 @@
 
     window.PandoraTitleScreen = {
         show,
+        // Kembali ke lobby hub setelah bermain (mis. host menekan "Kembali ke Lobby"): tanpa splash,
+        // room tetap utuh sehingga pemain langsung melihat party-nya.
+        reopen() {
+            const old = document.getElementById('game-title-screen');
+            if (old && old.classList.contains('lobby-hub') && old.isConnected) return old;
+            if (old) { if (typeof old._hubDispose === 'function') old._hubDispose(); old.remove(); }
+            if (!window.PANDORA_RUNTIME && window.PandoraGameSession && PandoraGameSession.startFullDemo) {
+                // Studio: tunggu Play Demo benar-benar berhenti, lalu buka layar utama lagi
+                const go = (tries) => {
+                    const playing = (typeof isPlayMode !== 'undefined' && isPlayMode) || PandoraGameSession.isStarting;
+                    if (playing && tries > 0) { setTimeout(() => go(tries - 1), 60); return; }
+                    PandoraGameSession.startFullDemo({ skipSplash: true });
+                };
+                go(40);
+                return null;
+            }
+            if (!lastShow) return null;
+            return show(lastShow.project, lastShow.stages, lastShow.onStart, lastShow.opts);
+        },
         isHubActive() {
             const s = document.getElementById('game-title-screen');
             return !!(s && s.classList.contains('lobby-hub') && s.isConnected);

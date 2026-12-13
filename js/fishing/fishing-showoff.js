@@ -813,18 +813,18 @@
                 if (navigator.vibrate) navigator.vibrate(14);
                 return;
             }
-            if (!B.add(d.sp, d.cm, d.kg)) {
+            // Ikan yang dipungut dari tanah (pemberian pemain lain / buangan) bukan tangkapan sendiri:
+            // hanya masuk tas, tidak menambah Koleksi, rekor, maupun jumlah tangkapan
+            if (!B.add(d.sp, d.cm, d.kg, { gift: true })) {
                 if (F && F.warnBagFull) F.warnBagFull();
                 return;
             }
             if (F && F.creel) {
-                F.creel.count = (F.creel.count || 0) + 1;
-                if (d.kg > (F.creel.best[d.sp] || 0)) F.creel.best[d.sp] = d.kg;
                 F.saveCreel();
                 if (F.updateCreelBadge) F.updateCreelBadge();
                 F.sound('catch', 0.7);
                 const kgTxt = typeof fishBagKg === 'function' ? fishBagKg(d.kg) : (d.kg.toFixed(2) + ' kg');
-                F.toast('Mengambil ' + info.name, kgTxt + ' · ' + d.cm + ' cm', 'good');
+                F.toast('Mengambil ' + info.name, kgTxt + ' · ' + d.cm + ' cm · masuk tas', 'good');
             }
             if (navigator.vibrate) navigator.vibrate(14);
         },

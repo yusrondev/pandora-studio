@@ -904,13 +904,20 @@ const PandoraFishBag = {
 
     wantsCharPreview() { return !!(this.isOpen && this.tab === 'gear'); },
 
-    add(species, cm, kg) {
+    // opts.gift: ikan pemberian / pungutan dari tanah (bukan tangkapan sendiri) hanya masuk tas,
+    // tidak tercatat di Koleksi
+    add(species, cm, kg, opts) {
         const items = this.items();
         const c = this.creel;
-        c.seen = c.seen || {};
-        c.seen[species] = (c.seen[species] || 0) + 1;
+        const gift = !!(opts && opts.gift);
+        if (!gift) {
+            c.seen = c.seen || {};
+            c.seen[species] = (c.seen[species] || 0) + 1;
+        }
         if (items.length >= FISH_BAG_CAPACITY) return false;
-        items.push({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), sp: species, cm, kg, t: Date.now() });
+        const item = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), sp: species, cm, kg, t: Date.now() };
+        if (gift) item.gift = 1;
+        items.push(item);
         this.newIds = (this.newIds || 0) + 1;
         return true;
     },
@@ -2177,7 +2184,12 @@ const PandoraFishBag = {
 };
 
 function fishCoinTxt(n) { return Math.round(n).toLocaleString('id-ID') + ' koin'; }
-function fishBagKg(kg) { return kg >= 1 ? kg.toFixed(2) + ' kg' : Math.round(kg * 1000) + ' g'; }
+// Satu format bobot untuk kartu tangkapan, notifikasi, tas & koleksi: dihitung dari gram bulat,
+// jadi angka yang dilihat penangkap dan pemain lain selalu sama persis
+function fishBagKg(kg) {
+    const g = Math.max(0, Math.round((+kg || 0) * 1000));
+    return g >= 1000 ? (g / 1000).toFixed(2) + ' kg' : g + ' g';
+}
 function fishBagAgo(t) {
     const s = Math.max(0, (Date.now() - t) / 1000);
     if (s < 60) return 'Barusan';

@@ -541,9 +541,9 @@ $gameScripts = [
     'js/items/plasma-weapon.js', 'js/items/item-box-manager.js', 'js/items/item-system.js', 'js/character/fox-ai.js',
     'js/character/combat-hud.js', 'js/character/hit-feedback.js', 'js/character/soul-absorb.js', 'js/character/mobile-controls.js', 'js/character/player-spawn.js',
     'js/character/play-mode.js', 'js/character/backflip.js', 'js/character/dodge.js', 'js/character/pad-moves.js', 'js/character/rock-seat.js', 'js/character/barrier.js', 'js/character/ultimate-system.js', 'js/fishing/fishing-gear.js', 'js/fishing/fishing-rig.js', 'js/fishing/fishing-thrash.js', 'js/fishing/fishing-system.js', 'js/fishing/fishing-wheel.js', 'js/fishing/fishing-inventory.js', 'js/fishing/fishing-showoff.js', 'js/audio/sfx-bank.js', 'js/core/shader-warmup.js', 'js/core/render-loop.js', 'js/environment/portal-manager.js', 'js/environment/trigger-manager.js',
-    'js/core/stage-loader.js', 'js/core/game-session.js', 'js/core/leave-guard.js', 'js/multiplayer/net-client.js', 'js/multiplayer/remote-players.js', 'js/terrain/wet-footprints.js', 'js/multiplayer/map-preview.js', 'js/multiplayer/char-stage.js', 'js/multiplayer/map-picker.js', 'js/multiplayer/lobby.js', 'js/multiplayer/minimap.js', 'js/runtime/splash-preload.js', 'js/runtime/title-screen.js', 'js/runtime/game-runtime.js'
+    'js/core/stage-loader.js', 'js/core/game-session.js', 'js/core/leave-guard.js', 'js/multiplayer/net-client.js', 'js/multiplayer/voice.js', 'js/core/account.js', 'js/multiplayer/remote-players.js', 'js/terrain/wet-footprints.js', 'js/multiplayer/map-preview.js', 'js/multiplayer/char-stage.js', 'js/multiplayer/map-picker.js', 'js/multiplayer/lobby.js', 'js/multiplayer/minimap.js', 'js/runtime/splash-preload.js', 'js/runtime/account-ui.js', 'js/runtime/title-screen.js', 'js/runtime/game-runtime.js'
 ];
-$gameStyles = ['css/base.css', 'css/icons.css', 'css/play-hud.css', 'css/items.css', 'css/cinematic-fx.css', 'css/settings-panel.css', 'css/mobile-controls.css', 'css/fishing.css', 'css/game-session.css', 'css/multiplayer.css', 'css/game-runtime.css', 'css/title-screen.css', 'css/theme-wood.css'];
+$gameStyles = ['css/base.css', 'css/icons.css', 'css/play-hud.css', 'css/items.css', 'css/cinematic-fx.css', 'css/settings-panel.css', 'css/mobile-controls.css', 'css/fishing.css', 'css/game-session.css', 'css/multiplayer.css', 'css/game-runtime.css', 'css/title-screen.css', 'css/hub-account.css', 'css/theme-wood.css'];
 $vendorScripts = ['three.min.js', 'OrbitControls.js', 'fflate.min.js', 'FBXLoader.js', 'SkeletonUtils.js', 'gsap.min.js'];
 if ($hasAttachments) {
     array_splice($vendorScripts, 2, 0, ['GLTFLoader.js', 'KTX2Loader.js', 'DRACOLoader.js', 'meshopt_decoder.js', 'meshopt_simplifier.js']);
@@ -565,6 +565,9 @@ copyTree($root . '/runtime/fonts', $dest . '/runtime/fonts');
 copyTree($root . '/runtime/deploy', $dest . '/deploy');
 // Relay multiplayer dijalankan install-vps.sh sebagai layanan, atau manual: node deploy/multiplayer-server.js
 copy($root . '/runtime/multiplayer/server.js', $dest . '/deploy/multiplayer-server.js');
+// Client ID login Google juga dibaca relay (memeriksa token pemain)
+$googleClientId = preg_match('#^[0-9]+-[a-z0-9]+\.apps\.googleusercontent\.com$#', (string) ($project['googleClientId'] ?? '')) ? (string) $project['googleClientId'] : '';
+file_put_contents($dest . '/deploy/account.json', json_encode(['googleClientId' => $googleClientId], JSON_UNESCAPED_SLASHES));
 copy($root . '/runtime/deploy/Deploy-ke-VPS.bat', $dest . '/Deploy-ke-VPS.bat');
 copy($root . '/runtime/launcher/Play.bat', $dest . '/Play.bat');
 copy($root . '/runtime/launcher/play-server.ps1', $dest . '/play-server.ps1');
@@ -625,6 +628,7 @@ foreach ((array) ($manifest['characters'] ?? []) as $mc) {
 file_put_contents($dest . '/data/project.json', json_encode([
     'name' => $gameName,
     'titleTheme' => in_array($project['titleTheme'] ?? '', ['classic', 'wood'], true) ? $project['titleTheme'] : 'classic',
+    'googleClientId' => $googleClientId,
     'titleLogo' => $titleLogo,
     'titleBackground' => $titleBackground,
     'titleBackgroundDim' => max(0, min(90, (int) ($project['titleBackgroundDim'] ?? 45))),
@@ -869,7 +873,10 @@ if ($toolStatus !== 0) {
 removeTree($workDir);
 
 $html = (string) file_get_contents($root . '/index.html');
-file_put_contents($dest . '/index.html', buildGameHtml($html, $gameName, $vaultFile, $vendorScripts, [$engineFile], $gameStyles, $studioLogo, $titleLogo));
+// Wajib berhasil: tanpa index.html build tidak bisa dibuka (Windows bisa mengunci file yang sedang dibaca server lain)
+if (file_put_contents($dest . '/index.html', buildGameHtml($html, $gameName, $vaultFile, $vendorScripts, [$engineFile], $gameStyles, $studioLogo, $titleLogo)) === false) {
+    fail('Gagal menulis index.html di folder build. Tutup program yang sedang membuka build ini, lalu Generate lagi.', 500);
+}
 
 $siteConf = (string) file_get_contents($dest . '/deploy/nginx-site.conf');
 file_put_contents($dest . '/deploy/nginx-site.conf', str_replace('__LINK_SECRET__', $linkSecret, $siteConf));

@@ -61,10 +61,87 @@ cp "$BUILD_DIR/deploy/security-headers.conf" "$SNIPPET"
 
 # Relay multiplayer: Node.js sebagai layanan systemd, port lokal tetap per game
 MP_PORT="${MP_PORT:-$((8700 + $(printf '%s' "$SLUG" | cksum | cut -d' ' -f1) % 250))}"
-if ! command -v node >/dev/null 2>&1; then
-    apt_install nodejs
+# Relay butuh Node 22.13+ untuk database akun bawaan (node:sqlite). Node bawaan Ubuntu terlalu lama:
+# dipasang dari repositori resmi NodeSource. Relay tetap jalan di Node lama (akun disimpan ke file JSON).
+node_ok() {
+    command -v node >/dev/null 2>&1 || return 1
+    node -e 'const [a,b]=process.versions.node.split(".").map(Number);process.exit(a>22||(a===22&&b>=13)?0:1)'
+}
+if ! node_ok; then
+    apt_install ca-certificates curl gnupg
+    if curl -fsSL https://deb.nodesource.com/setup_22.x -o /tmp/nodesource_setup.sh && bash /tmp/nodesource_setup.sh; then
+        apt-get install -y nodejs || true
+    fi
+    rm -f /tmp/nodesource_setup.sh
+    if ! command -v node >/dev/null 2>&1; then apt_install nodejs; fi
 fi
+echo "Node.js $(node -v)"
+
+# ---------- Voice room: server TURN (coturn) ----------
+# Jalur cadangan audio WebRTC bila dua pemain tidak bisa tersambung langsung (NAT operator seluler).
+# Relay membagikan kredensial sementara dari rahasia bersama (use-auth-secret); rahasia tidak pernah ke browser.
+TURN_PORT=3478
+TURN_SECRET_FILE=/etc/pandora/turn-secret
+if ! command -v turnserver >/dev/null 2>&1; then apt_install coturn; fi
+command -v curl >/dev/null 2>&1 || apt_install curl
+mkdir -p /etc/pandora
+chmod 700 /etc/pandora
+if [ ! -s "$TURN_SECRET_FILE" ]; then
+    (umask 077; head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n' > "$TURN_SECRET_FILE")
+fi
+# VPS cloud (Tencent, AWS, dst.) memakai IP privat di balik IP publik: coturn perlu tahu keduanya
+PRIV_IP="$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<NF;i++) if($i=="src"){print $(i+1); exit}}')"
+PUB_IP="$(curl -fs4 --max-time 3 http://metadata.tencentyun.com/latest/meta-data/public-ipv4 2>/dev/null || true)"
+case "$PUB_IP" in *[!0-9.]*|"") PUB_IP="$(curl -fs4 --max-time 5 https://api.ipify.org 2>/dev/null || true)";; esac
+case "$PUB_IP" in *[!0-9.]*) PUB_IP="";; esac
+TURN_EXT=""
+if [ -n "$PUB_IP" ]; then
+    if [ -n "$PRIV_IP" ] && [ "$PRIV_IP" != "$PUB_IP" ]; then TURN_EXT="external-ip=$PUB_IP/$PRIV_IP"; else TURN_EXT="external-ip=$PUB_IP"; fi
+fi
+OLD_TURN_SUM="$(cksum < /etc/turnserver.conf 2>/dev/null || true)"
+cat > /etc/turnserver.conf <<TURNCONF
+# Dibuat oleh Pandora (install-vps.sh): server TURN untuk voice room game
+listening-port=$TURN_PORT
+fingerprint
+use-auth-secret
+static-auth-secret=$(cat "$TURN_SECRET_FILE")
+realm=pandora
+$TURN_EXT
+min-port=49160
+max-port=49200
+total-quota=300
+user-quota=24
+stale-nonce=600
+no-tls
+no-dtls
+no-cli
+no-multicast-peers
+no-loopback-peers
+denied-peer-ip=0.0.0.0-0.255.255.255
+denied-peer-ip=10.0.0.0-10.255.255.255
+denied-peer-ip=100.64.0.0-100.127.255.255
+denied-peer-ip=127.0.0.0-127.255.255.255
+denied-peer-ip=169.254.0.0-169.254.255.255
+denied-peer-ip=172.16.0.0-172.31.255.255
+denied-peer-ip=192.168.0.0-192.168.255.255
+syslog
+simple-log
+TURNCONF
+chown root:turnserver /etc/turnserver.conf 2>/dev/null || true
+chmod 640 /etc/turnserver.conf
+if [ -f /etc/default/coturn ]; then sed -i 's/^#\{0,1\}TURNSERVER_ENABLED=.*/TURNSERVER_ENABLED=1/' /etc/default/coturn; fi
+systemctl enable coturn >/dev/null 2>&1 || true
+if [ "$OLD_TURN_SUM" != "$(cksum < /etc/turnserver.conf)" ] || ! systemctl is-active --quiet coturn; then
+    systemctl restart coturn || echo "Peringatan: coturn gagal dijalankan, voice hanya lewat koneksi langsung."
+fi
+if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q "Status: active"; then
+    ufw allow 3478/udp >/dev/null; ufw allow 3478/tcp >/dev/null; ufw allow 49160:49200/udp >/dev/null
+fi
+echo "TURN voice: port $TURN_PORT (UDP/TCP) + 49160-49200/UDP, IP publik ${PUB_IP:-tidak terdeteksi}"
+
 MP_SERVICE="pandora-mp-$ZONE"
+# unit & versi Node ikut dibandingkan: perubahan keduanya juga butuh restart relay
+OLD_UNIT_SUM="$(cat "/etc/systemd/system/$MP_SERVICE.service" 2>/dev/null | cksum)$(cat /var/lib/pandora-node-version 2>/dev/null || true)"
 cat > "/etc/systemd/system/$MP_SERVICE.service" <<UNIT
 [Unit]
 Description=Pandora multiplayer relay ($SLUG)
@@ -73,6 +150,12 @@ After=network.target
 [Service]
 Environment=PORT=$MP_PORT
 Environment=HOST=127.0.0.1
+# Database akun (/var/lib/$MP_SERVICE) terpisah dari folder game: aman saat game di-deploy ulang
+StateDirectory=$MP_SERVICE
+StateDirectoryMode=0700
+# Rahasia TURN dibaca relay dari \$CREDENTIALS_DIRECTORY (tidak tampil di file unit / env)
+LoadCredential=turn-secret:$TURN_SECRET_FILE
+Environment=TURN_PORT=$TURN_PORT
 ExecStart=$(command -v node) $WEBROOT/deploy/multiplayer-server.js
 Restart=always
 RestartSec=2
@@ -87,7 +170,9 @@ UNIT
 systemctl daemon-reload
 systemctl enable "$MP_SERVICE" >/dev/null 2>&1 || true
 NEW_RELAY_SUM="$(cksum < "$WEBROOT/deploy/multiplayer-server.js")"
-if [ "$OLD_RELAY_SUM" != "$NEW_RELAY_SUM" ] || ! systemctl is-active --quiet "$MP_SERVICE"; then
+node -v > /var/lib/pandora-node-version
+NEW_UNIT_SUM="$(cat "/etc/systemd/system/$MP_SERVICE.service" | cksum)$(cat /var/lib/pandora-node-version)"
+if [ "$OLD_RELAY_SUM" != "$NEW_RELAY_SUM" ] || [ "$OLD_UNIT_SUM" != "$NEW_UNIT_SUM" ] || ! systemctl is-active --quiet "$MP_SERVICE"; then
     systemctl restart "$MP_SERVICE"
     echo "Relay multiplayer dijalankan ulang."
 else

@@ -548,6 +548,9 @@
 }
 .hub-row:hover { border-color: rgba(227, 154, 75, 0.36); background: rgba(34, 23, 14, 0.82); }
 @keyframes hub-row-in { from { opacity: 0; transform: translateX(8px); } to { opacity: 1; transform: none; } }
+.hub-row.settled { animation: none; }
+.hub-invite.nudge { animation: hub-invite-nudge 0.4s ease-out; }
+@keyframes hub-invite-nudge { 30% { transform: translateX(-5px); } 60% { transform: translateX(4px); } }
 .hub-row .hub-avatar { width: 30px; height: 30px; font-size: 15px; }
 .hub-avatar .dot { position: absolute; right: -3px; bottom: -3px; width: 9px; height: 9px; border-radius: 50%; border: 2px solid #120e0a; background: var(--hk-moss); }
 .hub-row.st-room .dot { background: var(--hk-wood-hi); }
@@ -1134,7 +1137,7 @@
     .mpk-card-meta { padding: 4px 7px 5px; }
 }
 /* Layar sempit / potret: panel pemain menjadi laci dari kanan */
-@media (max-width: 760px), (orientation: portrait) {
+@media (max-width: 560px), (orientation: portrait) {
     #game-title-screen.lobby-hub { --hub-side: 0px; --hub-dock: clamp(112px, 17vh, 140px); }
     .hub-people { display: inline-flex; }
     .hub-tabs .hub-tab { display: none; }

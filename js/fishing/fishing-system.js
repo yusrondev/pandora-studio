@@ -229,6 +229,8 @@ const PandoraFishing = {
             if (this.rodId !== rodId) {
                 this.rodId = rodId;
                 if (this.built) this.rebuildRod();
+                // joran terakhir yang dipakai ikut tersimpan di akun
+                if (window.PandoraAccount && PandoraAccount.isUser()) PandoraAccount.onCreelChanged(this.creel, rodId);
             }
         }
         // umpan yang dipasang pemain di joran ini (dibeli di Toko), bawaan cacing
@@ -3184,12 +3186,17 @@ const PandoraFishing = {
     // Tiap mulai game (Mulai di menu judul, Play di Studio, atau match online) koleksi & tas dikosongkan:
     // progres memancing tidak dibawa dari sesi sebelumnya
     resetProgress() {
-        this.creel = this.normCreel(null);
+        // Pemain login: koin, joran, umpan, rekor & koleksi dibawa dari akun; tas ikan tetap kosong
+        const A = window.PandoraAccount;
+        const wallet = A && A.isUser() ? A.wallet() : null;
+        this.creel = this.normCreel(wallet ? Object.assign({}, wallet, { items: [], count: 0, show: null }) : null);
         this.creelLoaded = true;
-        // joran kembali ke bambu (satu-satunya yang dimiliki di awal)
-        if (this.rodId !== 'bambu') {
-            this.rodId = 'bambu';
-            this.tackleId = this.baitFor('bambu');
+        if (A && A.resetSessionCount) A.resetSessionCount();
+        // joran: yang terakhir dipakai (akun) atau kembali ke bambu
+        const rod = wallet && wallet.rod && this.ownsRod(wallet.rod) ? wallet.rod : 'bambu';
+        if (this.rodId !== rod) {
+            this.rodId = rod;
+            this.tackleId = this.baitFor(rod);
             if (this.built) { this.rebuildRod(); this.rebuildHook(); }
         }
         this.saveCreel();
@@ -3335,6 +3342,24 @@ const PandoraFishing = {
 
     saveCreel() {
         try { localStorage.setItem('pandora.fishing.creel', JSON.stringify(this.creel)); } catch (e) { /* abaikan */ }
+        if (window.PandoraAccount) PandoraAccount.onCreelChanged(this.creel);
+    },
+
+    // Login berhasil di tengah sesi: dompet akun menggantikan milik tamu (ikan di tas tetap)
+    applyWallet(w) {
+        if (!w) return;
+        const keep = this.creel || {};
+        this.creel = this.normCreel(Object.assign({}, w, { items: keep.items || [], count: keep.count || 0, show: keep.show || null }));
+        this.creelLoaded = true;
+        // joran terakhir dari akun dipakai bila sedang tidak memegang joran
+        const want = w.rod && this.ownsRod(w.rod) && !this.equipped ? w.rod : (this.ownsRod(this.rodId) ? this.rodId : 'bambu');
+        if (this.rodId !== want) {
+            this.rodId = want;
+            this.tackleId = this.baitFor(want);
+            if (this.built) { this.rebuildRod(); this.rebuildHook(); }
+        }
+        try { localStorage.setItem('pandora.fishing.creel', JSON.stringify(this.creel)); } catch (e) { /* abaikan */ }
+        if (this.hud) this.updateCreelBadge();
     },
 
     // ---------- Suara prosedural kecil ----------

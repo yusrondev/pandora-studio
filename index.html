@@ -27,6 +27,7 @@
     <link rel="stylesheet" href="css/game-session.css">
     <link rel="stylesheet" href="css/multiplayer.css">
     <link rel="stylesheet" href="css/title-screen.css">
+    <link rel="stylesheet" href="css/hub-account.css">
     <link rel="stylesheet" href="css/theme-wood.css">
     <link rel="stylesheet" href="css/mobile-controls.css">
     <link rel="stylesheet" href="css/fishing.css">
@@ -1207,6 +1208,10 @@
                     <div class="control-group">
                         <label title="Pisahkan dengan koma. Contoh: game.com, *.game.com. Kosong berarti build bisa berjalan di alamat mana saja, termasuk Play.bat. Jika diisi, Play.bat dan alamat lain ditolak.">Domain Diizinkan</label>
                         <input type="text" id="project-allowed-domains" class="project-text-input" placeholder="kosong = semua alamat">
+                    </div>
+                    <div class="control-group">
+                        <label title="Login akun pemain dengan Google. Buat OAuth Client ID tipe Web application di Google Cloud Console, lalu daftarkan alamat game (https://domain-kamu) di Authorized JavaScript origins. Kosong = hanya mode Tamu.">Google Client ID</label>
+                        <input type="text" id="project-google-client" class="project-text-input" placeholder="kosong = hanya mode Tamu" spellcheck="false" autocomplete="off">
                     </div>
                     <div class="control-group">
                         <label title="Gambar latar menu judul game hasil Generate Game / APK. JPG, PNG, atau WEBP; diperkecil otomatis ke maks 1920 px.">Background Layar Judul</label>
@@ -4129,6 +4134,9 @@
     <script src="js/core/game-session.js"></script>
     <script src="js/core/leave-guard.js"></script>
     <script src="js/multiplayer/net-client.js"></script>
+    <script src="js/multiplayer/voice.js"></script>
+    <script src="js/core/account.js"></script>
+    <script src="js/runtime/account-ui.js"></script>
     <script src="js/multiplayer/remote-players.js"></script>
     <script src="js/terrain/wet-footprints.js"></script>
     <script src="js/multiplayer/map-preview.js"></script>

@@ -82,6 +82,28 @@ class Client {
         this.lastInviteAt = 0;
         this.msgWindowStart = Date.now();
         this.msgCount = 0;
+        this.user = null;        // akun yang login (null = tamu)
+        this.accountHits = [];
+        this.voice = 0;          // obrolan suara room: 0 mati, 1 aktif, 2 aktif tapi mic dibisukan
+        this.rtcHits = [];
+    }
+
+    // sinyal WebRTC (offer/answer/kandidat ICE) dibatasi terpisah dari paket posisi
+    rtcRateOk() {
+        const now = Date.now();
+        this.rtcHits = this.rtcHits.filter(t => now - t < 5000);
+        if (this.rtcHits.length >= 120) return false;
+        this.rtcHits.push(now);
+        return true;
+    }
+
+    // pesan akun (login, simpan) dibatasi terpisah: 12 per 10 detik
+    accountRateOk() {
+        const now = Date.now();
+        this.accountHits = this.accountHits.filter(t => now - t < 10000);
+        if (this.accountHits.length >= 12) return false;
+        this.accountHits.push(now);
+        return true;
     }
 
     send(obj) {
@@ -187,7 +209,10 @@ function makeCode() {
 }
 
 function publicPlayer(c) {
-    return { id: c.id, name: c.name, char: c.char, ready: c.ready };
+    const p = { id: c.id, name: c.name, char: c.char, ready: c.ready };
+    if (c.voice) p.vc = c.voice;
+    if (c.user) { p.acc = 1; if (c.user.avatar) p.av = c.user.avatar; }
+    return p;
 }
 
 function roomSnapshot(room) {
@@ -221,6 +246,7 @@ function leaveRoom(client, reason) {
     if (!room) return;
     client.room = null;
     client.ready = false;
+    client.voice = 0;
     room.members = room.members.filter(c => c !== client);
     if (room.host === client) {
         // Host pemilik dunia: tanpa host permainan tidak bisa berlanjut
@@ -228,6 +254,7 @@ function leaveRoom(client, reason) {
         room.members.forEach(c => {
             c.room = null;
             c.ready = false;
+            c.voice = 0;
             c.send({ t: 'closed', reason: reason === 'kicked' ? 'kicked' : 'host-left' });
         });
         const gone = room.members.concat([client]);
@@ -275,6 +302,7 @@ function onlineList(game) {
         if (c.closed || !c.present || c.game !== game) return;
         list.push({
             id: c.id, name: c.name, char: c.char, status: presenceStatus(c),
+            acc: c.user ? 1 : undefined, av: c.user && c.user.avatar ? c.user.avatar : undefined,
             room: c.room ? c.room.code : null,
             roomPlayers: c.room ? c.room.members.length : 0
         });
@@ -297,10 +325,341 @@ function roomPresenceChanged(room) {
     games.forEach(presenceChanged);
 }
 
+
+// =========================================================
+// AKUN PEMAIN (login Google + simpanan permanen)
+// Login: klien mendapat access token Google (Google Identity Services), server memeriksanya ke
+// Google (audience = Client ID game ini), lalu memberi sesi sendiri yang disimpan klien.
+// Simpanan per game: koin, joran & umpan yang dibeli, rekor & koleksi ikan, statistik.
+// Penyimpanan: SQLite bawaan Node (node:sqlite, Node 22.13+); Node lama memakai file JSON.
+// Folder data: STATE_DIRECTORY (systemd) / PANDORA_DATA_DIR / <folder server>/data
+// =========================================================
+const SESSION_DAYS = 60;
+const SAVE_MAX_BYTES = 48 * 1024;
+const DATA_DIR = process.env.STATE_DIRECTORY || process.env.PANDORA_DATA_DIR || path.join(__dirname, 'data');
+
+function readGoogleClientId() {
+    if (process.env.GOOGLE_CLIENT_ID) return process.env.GOOGLE_CLIENT_ID.trim();
+    const candidates = [path.join(__dirname, 'account.json'), path.join(__dirname, '..', '..', 'config', 'project.json')];
+    for (const file of candidates) {
+        try {
+            const cfg = JSON.parse(fs.readFileSync(file, 'utf8'));
+            if (cfg && typeof cfg.googleClientId === 'string' && cfg.googleClientId.trim()) return cfg.googleClientId.trim();
+        } catch (e) { /* tidak ada */ }
+    }
+    return '';
+}
+const GOOGLE_CLIENT_ID = readGoogleClientId();
+
+// ---------- Voice: kredensial TURN sementara (coturn "use-auth-secret") ----------
+// Rahasia dibaca dari systemd LoadCredential (turn-secret), env TURN_SECRET, atau <folder server>/turn.json.
+// Klien memakai host halaman sendiri sebagai alamat TURN, jadi relay hanya membagikan nama & sandi berumur pendek.
+function readTurnConfig() {
+    let secret = process.env.TURN_SECRET || '';
+    if (!secret && process.env.CREDENTIALS_DIRECTORY) {
+        try { secret = fs.readFileSync(path.join(process.env.CREDENTIALS_DIRECTORY, 'turn-secret'), 'utf8').trim(); } catch (e) { /* tidak ada */ }
+    }
+    let port = parseInt(process.env.TURN_PORT || '3478', 10);
+    try {
+        const cfg = JSON.parse(fs.readFileSync(path.join(__dirname, 'turn.json'), 'utf8'));
+        if (!secret && cfg.secret) secret = String(cfg.secret);
+        if (cfg.port) port = parseInt(cfg.port, 10) || port;
+    } catch (e) { /* tidak ada */ }
+    return { secret, port };
+}
+const TURN = readTurnConfig();
+const TURN_TTL_SEC = 6 * 3600;
+function turnCredentials(client) {
+    if (!TURN.secret) return { t: 'turn', ice: null };
+    const username = (Math.floor(Date.now() / 1000) + TURN_TTL_SEC) + ':' + client.id;
+    const credential = crypto.createHmac('sha1', TURN.secret).update(username).digest('base64');
+    return { t: 'turn', port: TURN.port, username, credential, ttl: TURN_TTL_SEC };
+}
+
+const AccountStore = (() => {
+    try { fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 }); } catch (e) { /* dicek saat menulis */ }
+    let sqlite = null;
+    try {
+        // Peringatan "experimental" dari Node tidak perlu memenuhi log layanan
+        const origEmit = process.emitWarning;
+        process.emitWarning = (w, ...rest) => { if (String(w && w.message || w).includes('SQLite')) return; return origEmit.call(process, w, ...rest); };
+        sqlite = require('node:sqlite');
+        process.emitWarning = origEmit;
+    } catch (e) { sqlite = null; }
+
+    if (sqlite && sqlite.DatabaseSync) {
+        const db = new sqlite.DatabaseSync(path.join(DATA_DIR, 'accounts.db'));
+        db.exec(`
+            PRAGMA journal_mode = WAL;
+            PRAGMA foreign_keys = ON;
+            CREATE TABLE IF NOT EXISTS users (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                provider TEXT NOT NULL,
+                subject TEXT NOT NULL,
+                email TEXT,
+                name TEXT,
+                username TEXT NOT NULL,
+                avatar TEXT,
+                created_at INTEGER NOT NULL,
+                last_login INTEGER NOT NULL,
+                UNIQUE (provider, subject)
+            );
+            CREATE TABLE IF NOT EXISTS sessions (
+                token_hash TEXT PRIMARY KEY,
+                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                created_at INTEGER NOT NULL,
+                expires_at INTEGER NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS sessions_user ON sessions(user_id);
+            CREATE TABLE IF NOT EXISTS saves (
+                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                game TEXT NOT NULL,
+                data TEXT NOT NULL,
+                updated_at INTEGER NOT NULL,
+                PRIMARY KEY (user_id, game)
+            );
+        `);
+        const q = {
+            userBySub: db.prepare('SELECT * FROM users WHERE provider = ? AND subject = ?'),
+            userById: db.prepare('SELECT * FROM users WHERE id = ?'),
+            insertUser: db.prepare('INSERT INTO users (provider, subject, email, name, username, avatar, created_at, last_login) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'),
+            touchUser: db.prepare('UPDATE users SET email = ?, name = ?, avatar = ?, last_login = ? WHERE id = ?'),
+            setUsername: db.prepare('UPDATE users SET username = ? WHERE id = ?'),
+            insertSession: db.prepare('INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)'),
+            session: db.prepare('SELECT user_id, expires_at FROM sessions WHERE token_hash = ?'),
+            deleteSession: db.prepare('DELETE FROM sessions WHERE token_hash = ?'),
+            purgeSessions: db.prepare('DELETE FROM sessions WHERE expires_at < ?'),
+            getSave: db.prepare('SELECT data, updated_at FROM saves WHERE user_id = ? AND game = ?'),
+            putSave: db.prepare('INSERT INTO saves (user_id, game, data, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT (user_id, game) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at')
+        };
+        setInterval(() => { try { q.purgeSessions.run(Date.now()); } catch (e) {} }, 6 * 3600 * 1000).unref();
+        return {
+            kind: 'sqlite',
+            upsertUser(provider, sub, info) {
+                const now = Date.now();
+                const found = q.userBySub.get(provider, sub);
+                if (found) {
+                    q.touchUser.run(info.email || found.email, info.name || found.name, info.avatar || found.avatar, now, found.id);
+                    return q.userById.get(found.id);
+                }
+                const r = q.insertUser.run(provider, sub, info.email || null, info.name || null, info.username, info.avatar || null, now, now);
+                return q.userById.get(Number(r.lastInsertRowid));
+            },
+            userById(id) { return q.userById.get(id) || null; },
+            setUsername(id, name) { q.setUsername.run(name, id); },
+            createSession(userId, hash, expires) { q.insertSession.run(hash, userId, Date.now(), expires); },
+            session(hash) { return q.session.get(hash) || null; },
+            deleteSession(hash) { q.deleteSession.run(hash); },
+            getSave(userId, game) { const r = q.getSave.get(userId, game); return r ? { data: r.data, updatedAt: r.updated_at } : null; },
+            putSave(userId, game, json) { q.putSave.run(userId, game, json, Date.now()); }
+        };
+    }
+
+    // Cadangan tanpa SQLite: satu file JSON, ditulis atomik (tulis file sementara lalu ganti nama)
+    const file = path.join(DATA_DIR, 'accounts.json');
+    let data = { nextId: 1, users: {}, sessions: {}, saves: {} };
+    try { data = Object.assign(data, JSON.parse(fs.readFileSync(file, 'utf8'))); } catch (e) { /* file baru */ }
+    let flushTimer = null;
+    const flush = () => {
+        flushTimer = null;
+        try {
+            fs.writeFileSync(file + '.tmp', JSON.stringify(data), { mode: 0o600 });
+            fs.renameSync(file + '.tmp', file);
+        } catch (e) { console.error('[Pandora MP] Gagal menyimpan akun:', e.message); }
+    };
+    const dirty = () => { if (!flushTimer) flushTimer = setTimeout(flush, 500); };
+    process.on('exit', () => { if (flushTimer) { clearTimeout(flushTimer); flush(); } });
+    ['SIGINT', 'SIGTERM'].forEach(sig => process.on(sig, () => { if (flushTimer) { clearTimeout(flushTimer); flush(); } process.exit(0); }));
+    return {
+        kind: 'json',
+        upsertUser(provider, sub, info) {
+            const now = Date.now();
+            let u = Object.values(data.users).find(x => x.provider === provider && x.subject === sub);
+            if (u) Object.assign(u, { email: info.email || u.email, name: info.name || u.name, avatar: info.avatar || u.avatar, last_login: now });
+            else {
+                u = { id: data.nextId++, provider, subject: sub, email: info.email || null, name: info.name || null, username: info.username, avatar: info.avatar || null, created_at: now, last_login: now };
+                data.users[u.id] = u;
+            }
+            dirty();
+            return u;
+        },
+        userById(id) { return data.users[id] || null; },
+        setUsername(id, name) { if (data.users[id]) { data.users[id].username = name; dirty(); } },
+        createSession(userId, hash, expires) { data.sessions[hash] = { user_id: userId, expires_at: expires }; dirty(); },
+        session(hash) { return data.sessions[hash] || null; },
+        deleteSession(hash) { delete data.sessions[hash]; dirty(); },
+        getSave(userId, game) { const r = data.saves[userId + ':' + game]; return r ? { data: r.data, updatedAt: r.updated_at } : null; },
+        putSave(userId, game, json) { data.saves[userId + ':' + game] = { data: json, updated_at: Date.now() }; dirty(); }
+    };
+})();
+console.log('[Pandora MP] Akun: ' + (GOOGLE_CLIENT_ID ? 'login Google aktif' : 'login Google belum diatur (googleClientId)') + ', penyimpanan ' + AccountStore.kind + ' di ' + DATA_DIR);
+console.log('[Pandora MP] Voice: ' + (TURN.secret ? 'TURN aktif di port ' + TURN.port : 'tanpa TURN, hanya STUN'));
+
+const hashToken = (t) => crypto.createHash('sha256').update(String(t)).digest('hex');
+
+function httpsJson(url, headers) {
+    return new Promise((resolve, reject) => {
+        const req = require('https').get(url, { headers: headers || {}, timeout: 8000 }, (res) => {
+            let body = '';
+            res.setEncoding('utf8');
+            res.on('data', (c) => { body += c; if (body.length > 65536) req.destroy(); });
+            res.on('end', () => {
+                let json = null;
+                try { json = JSON.parse(body); } catch (e) { /* bukan JSON */ }
+                resolve({ status: res.statusCode, json });
+            });
+        });
+        req.on('timeout', () => req.destroy(new Error('timeout')));
+        req.on('error', reject);
+    });
+}
+
+// Access token Google -> identitas pemain. Token harus diterbitkan untuk Client ID game ini.
+async function verifyGoogle(accessToken) {
+    if (!GOOGLE_CLIENT_ID) throw new Error('Login Google belum diatur di server.');
+    const token = String(accessToken || '');
+    if (!/^[A-Za-z0-9._\-]{20,4096}$/.test(token)) throw new Error('Token Google tidak valid.');
+    const info = await httpsJson('https://oauth2.googleapis.com/tokeninfo?access_token=' + encodeURIComponent(token));
+    const t = info.json || {};
+    if (info.status !== 200 || (t.aud !== GOOGLE_CLIENT_ID && t.azp !== GOOGLE_CLIENT_ID)) throw new Error('Token Google ditolak.');
+    if (!(Number(t.expires_in) > 0)) throw new Error('Token Google kedaluwarsa.');
+    const prof = await httpsJson('https://www.googleapis.com/oauth2/v3/userinfo', { Authorization: 'Bearer ' + token });
+    const u = prof.json || {};
+    if (prof.status !== 200 || !u.sub || u.sub !== t.sub) throw new Error('Profil Google tidak terbaca.');
+    if (u.email && u.email_verified === false) throw new Error('Email Google belum terverifikasi.');
+    const avatar = typeof u.picture === 'string' && /^https:\/\/[a-z0-9.-]+\.googleusercontent\.com\//i.test(u.picture) ? u.picture.slice(0, 500) : null;
+    return { sub: String(u.sub), email: u.email ? String(u.email).slice(0, 254) : null, name: u.name ? String(u.name).slice(0, 80) : null, avatar };
+}
+
+// nama pengguna awal dari email: "budi.santoso@gmail.com" -> "budisantoso"
+function usernameFrom(email, name) {
+    const base = String(email ? email.split('@')[0] : (name || 'pemancing')).replace(/[^a-zA-Z0-9_]/g, '').slice(0, 14);
+    return base.length >= 3 ? base : 'pemancing' + Math.floor(100 + Math.random() * 900);
+}
+function cleanUsername(v) {
+    const n = String(v == null ? '' : v).replace(/[^a-zA-Z0-9_ .-]/g, '').replace(/\s+/g, ' ').trim().slice(0, NAME_MAX);
+    return n.length >= 3 ? n : null;
+}
+function publicUser(u) {
+    return { id: u.id, username: u.username, name: u.name, email: u.email, avatar: u.avatar, since: u.created_at };
+}
+
+// Simpanan dari klien dibersihkan: hanya bentuk yang dikenal, angka dibatasi
+function cleanSave(d) {
+    if (!d || typeof d !== 'object') return null;
+    const ids = (a) => (Array.isArray(a) ? a : []).map(x => cleanId(x, '')).filter(Boolean).slice(0, 64);
+    const intIn = (v, max) => Math.max(0, Math.min(max, Math.floor(Number(v) || 0)));
+    const out = {
+        coins: intIn(d.coins, 1e9),
+        rods: Array.from(new Set(ids(d.rods))),
+        baits: Array.from(new Set(ids(d.baits))),
+        rodBait: {},
+        rod: cleanId(d.rod, '') || null,
+        stats: {}
+    };
+    if (d.rodBait && typeof d.rodBait === 'object') Object.keys(d.rodBait).slice(0, 64).forEach(k => { const v = cleanId(d.rodBait[k], ''); if (v) out.rodBait[cleanId(k, 'x')] = v; });
+    if (d.stats && typeof d.stats === 'object') ['caught', 'sold', 'earned', 'playSec'].forEach(k => { if (d.stats[k] != null) out.stats[k] = intIn(d.stats[k], 1e12); });
+    // rekor & koleksi: { jenis: angka } / { jenis: 1 }
+    ['best', 'seen'].forEach(key => {
+        const src = d[key];
+        if (!src || typeof src !== 'object') return;
+        const o = {};
+        Object.keys(src).slice(0, 200).forEach(k => {
+            const id = cleanId(k, '');
+            const v = src[k];
+            if (!id) return;
+            if (typeof v === 'number' && isFinite(v)) o[id] = Math.round(v * 100) / 100;
+            else if (v && typeof v === 'object') {
+                const e = {};
+                ['cm', 'kg', 'at'].forEach(f => { if (typeof v[f] === 'number' && isFinite(v[f])) e[f] = Math.round(v[f] * 100) / 100; });
+                o[id] = e;
+            } else if (v) o[id] = 1;
+        });
+        out[key] = o;
+    });
+    const json = JSON.stringify(out);
+    return json.length <= SAVE_MAX_BYTES ? json : null;
+}
+
+function sendAuth(client, user, token) {
+    const game = client.game || 'default';
+    const save = AccountStore.getSave(user.id, game);
+    let data = null;
+    try { data = save ? JSON.parse(save.data) : null; } catch (e) { data = null; }
+    client.send({ t: 'auth', ok: true, user: publicUser(user), session: token || undefined, save: data, savedAt: save ? save.updatedAt : 0 });
+}
+
+function attachUser(client, user) {
+    client.user = user;
+    client.name = cleanName(user.username, client.name);
+    if (client.room) syncRoom(client.room);
+    if (client.present) presenceChanged(client.game);
+}
+
+async function handleAccount(client, msg) {
+    try {
+        if (msg.game != null) client.game = cleanId(msg.game, client.game || '');
+        if (msg.t === 'auth') {
+            if (msg.google) {
+                if (client.authBusy) return;
+                client.authBusy = true;
+                try {
+                    const g = await verifyGoogle(msg.google);
+                    const user = AccountStore.upsertUser('google', g.sub, { email: g.email, name: g.name, avatar: g.avatar, username: usernameFrom(g.email, g.name) });
+                    const token = crypto.randomBytes(32).toString('base64url');
+                    AccountStore.createSession(user.id, hashToken(token), Date.now() + SESSION_DAYS * 86400000);
+                    attachUser(client, user);
+                    sendAuth(client, user, token);
+                } finally { client.authBusy = false; }
+                return;
+            }
+            if (msg.session) {
+                const s = AccountStore.session(hashToken(msg.session));
+                const user = s && s.expires_at > Date.now() ? AccountStore.userById(s.user_id) : null;
+                if (!user) return client.send({ t: 'auth', ok: false, expired: true, error: 'Sesi login berakhir. Masuk lagi.' });
+                attachUser(client, user);
+                sendAuth(client, user);
+                return;
+            }
+            return client.send({ t: 'auth', ok: false, error: 'Data login tidak lengkap.' });
+        }
+        if (msg.t === 'logout') {
+            if (msg.session) AccountStore.deleteSession(hashToken(msg.session));
+            client.user = null;
+            return client.send({ t: 'logged-out' });
+        }
+        if (!client.user) return client.send({ t: 'account-error', error: 'Belum masuk.' });
+        if (msg.t === 'save') {
+            const json = cleanSave(msg.data);
+            if (!json) return client.send({ t: 'account-error', error: 'Data simpanan tidak valid.' });
+            AccountStore.putSave(client.user.id, client.game || 'default', json);
+            return client.send({ t: 'saved', at: Date.now(), seq: msg.seq });
+        }
+        if (msg.t === 'profile') {
+            const name = cleanUsername(msg.username);
+            if (!name) return client.send({ t: 'account-error', error: 'Nama minimal 3 huruf (huruf, angka, spasi, _ . -).' });
+            AccountStore.setUsername(client.user.id, name);
+            const user = AccountStore.userById(client.user.id);
+            attachUser(client, user);
+            return client.send({ t: 'profile', user: publicUser(user) });
+        }
+    } catch (err) {
+        client.send({ t: msg.t === 'auth' ? 'auth' : 'account-error', ok: false, error: err.message || 'Akun bermasalah.' });
+    }
+}
+
 // ---------- Pesan ----------
 function handleMessage(client, msg, raw) {
     const room = client.room;
     switch (msg.t) {
+        case 'auth':
+        case 'logout':
+        case 'save':
+        case 'profile':
+            if (!client.accountRateOk()) return client.send({ t: 'account-error', error: 'Terlalu sering. Coba lagi sebentar.' });
+            handleAccount(client, msg);
+            return;
+
         case 'ping':
             client.send({ t: 'pong', at: msg.at });
             return;
@@ -313,7 +672,7 @@ function handleMessage(client, msg, raw) {
         case 'hello': {
             const oldGame = client.game;
             client.game = cleanId(msg.game, '');
-            client.name = cleanName(msg.name, client.name || 'Pemain');
+            client.name = client.user ? cleanName(client.user.username, client.name) : cleanName(msg.name, client.name || 'Pemain');
             if (msg.char != null && !(room && room.started)) client.char = cleanId(msg.char, client.char);
             client.present = true;
             if (oldGame !== client.game) presenceChanged(oldGame);
@@ -355,7 +714,7 @@ function handleMessage(client, msg, raw) {
             if (rooms.size >= MAX_ROOMS) return client.send({ t: 'error', code: 'full', message: 'Server sedang penuh. Coba lagi nanti.' });
             const code = makeCode();
             if (!code) return client.send({ t: 'error', code: 'full', message: 'Gagal membuat room.' });
-            client.name = cleanName(msg.name, 'Host');
+            client.name = client.user ? cleanName(client.user.username, 'Host') : cleanName(msg.name, 'Host');
             client.char = cleanId(msg.char, 'red');
             const newRoom = {
                 code,
@@ -385,7 +744,7 @@ function handleMessage(client, msg, raw) {
                 return client.send({ t: 'error', code: 'wrong-game', message: 'Room ini milik game lain.' });
             }
             if (room) leaveRoom(client, 'leave');
-            client.name = cleanName(msg.name, 'Pemain');
+            client.name = client.user ? cleanName(client.user.username, 'Pemain') : cleanName(msg.name, 'Pemain');
             client.char = cleanId(msg.char, 'red');
             joinRoom(client, target);
             return;
@@ -393,7 +752,7 @@ function handleMessage(client, msg, raw) {
 
         case 'lobby': {
             if (!room) return;
-            if (msg.name != null) client.name = cleanName(msg.name, client.name);
+            if (msg.name != null && !client.user) client.name = cleanName(msg.name, client.name);
             if (msg.char != null && !room.started) client.char = cleanId(msg.char, client.char);
             if (msg.ready != null) client.ready = !!msg.ready;
             if (client === room.host) {
@@ -450,6 +809,32 @@ function handleMessage(client, msg, raw) {
             const text = String(msg.text || '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, CHAT_MAX);
             if (!text) return;
             broadcast(room, { t: 'chat', id: client.id, name: client.name, text });
+            return;
+        }
+
+        // ---------- Obrolan suara room ----------
+        // Status voice anggota (aktif / bisu) dikirim ke semua anggota; audio sendiri lewat WebRTC peer-to-peer
+        case 'voice': {
+            if (!room) return;
+            const v = msg.on ? (msg.mute ? 2 : 1) : 0;
+            if (v === client.voice) return;
+            client.voice = v;
+            broadcast(room, { t: 'voice', id: client.id, v });
+            return;
+        }
+        case 'turn':
+            if (!room) return;
+            client.send(turnCredentials(client));
+            return;
+        // Sinyal WebRTC hanya ke anggota room yang sama
+        case 'rtc': {
+            if (!room || typeof msg.to !== 'string' || !msg.d || typeof msg.d !== 'object') return;
+            if (!client.rtcRateOk()) return;
+            const target = room.members.find(c => c.id === msg.to);
+            if (!target || target === client) return;
+            const text = JSON.stringify({ t: 'rtc', from: client.id, d: msg.d });
+            if (text.length > 16 * 1024) return;
+            target.send(text);
             return;
         }
 

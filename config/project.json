@@ -18,5 +18,6 @@
     "titleBackgroundPos": "center",
     "titleTheme": "wood",
     "titleLogo": "assets\/ui\/hookland-logo.webp",
-    "studioLogo": "assets\/ui\/studio-logo.webp"
+    "studioLogo": "assets\/ui\/studio-logo.webp",
+    "googleClientId": ""
 }

@@ -209,6 +209,13 @@
         let disposed = false;
         let sideTab = 'players';
         let query = '';
+        // Baris yang sudah pernah tampil tidak dianimasikan lagi saat daftar digambar ulang
+        // (mis. pemain lain ganti karakter): animasi masuk hanya untuk pemain / room yang baru muncul
+        const seenRows = new Set();
+        const rowAnim = (row, key) => { if (seenRows.has(key)) row.classList.add('settled'); else seenRows.add(key); };
+        // Isi daftar online yang benar-benar tampil; paket 'online' karena ganti karakter tidak mengubahnya
+        let onlineSig = '';
+        const onlineSignature = () => (Net && Net.online ? Net.online.map(p => [p.id, p.name, p.status, p.room].join('|')).join(';') : '');
         let pendingInvite = null;
         let sideOpen = false;
         const unsub = [];
@@ -312,7 +319,12 @@
                 renderTop(); renderSide(); renderDock();
             }));
             unsub.push(Net.on('ping', () => renderPing()));
-            unsub.push(Net.on('online', () => renderSide()));
+            unsub.push(Net.on('online', () => {
+                const sig = onlineSignature();
+                if (sig === onlineSig) return;
+                onlineSig = sig;
+                renderSide();
+            }));
             unsub.push(Net.on('rooms', (rooms) => { publicRooms = rooms || []; if (sideTab === 'rooms') renderSide(); }));
             unsub.push(Net.on('room', () => {
                 if (pendingInvite) { Net.invite(pendingInvite); pendingInvite = null; }
@@ -353,6 +365,7 @@
         function renderTop() {
             top.replaceChildren();
             const left = el('div', 'hub-top-left');
+            if (window.PandoraAccountUI) left.appendChild(PandoraAccountUI.chip());
             if (opts && typeof opts.onExit === 'function') {
                 const exitBtn = el('button', 'hub-icon-btn hub-exit');
                 exitBtn.type = 'button';
@@ -560,6 +573,7 @@
                 const code = query.trim().toUpperCase();
                 if (/^[A-Z0-9]{5}$/.test(code) && !(r && r.code === code)) {
                     const row = el('div', 'hub-row hub-row-code');
+                    rowAnim(row, 'code:' + code);
                     row.append(el('i', 'hub-avatar code', '#'));
                     const t = el('div', 'hub-row-text');
                     t.append(el('b', null, 'Room ' + code), el('small', null, 'Gabung lewat kode'));
@@ -590,7 +604,8 @@
                     if (!players.length) listBox.appendChild(el('div', 'hub-empty', q ? 'Tidak ada pemain bernama "' + query.trim() + '"' : 'Belum ada pemain lain yang online'));
                     players.forEach(p => {
                         const row = el('div', 'hub-row st-' + p.status);
-                        const av = el('i', 'hub-avatar', mono(p.name));
+                        rowAnim(row, 'p:' + p.id);
+                        const av = p.av && window.PandoraAccountUI ? PandoraAccountUI.avatar('hub-avatar', { avatar: p.av, username: p.name }) : el('i', 'hub-avatar', mono(p.name));
                         av.appendChild(el('u', 'dot'));
                         row.appendChild(av);
                         const t = el('div', 'hub-row-text');
@@ -629,6 +644,7 @@
                     if (!rooms.length) listBox.appendChild(el('div', 'hub-empty', 'Belum ada room publik'));
                     rooms.forEach(x => {
                         const row = el('div', 'hub-row');
+                        rowAnim(row, 'r:' + x.code);
                         row.appendChild(el('i', 'hub-avatar code', mono(x.name)));
                         const t = el('div', 'hub-row-text');
                         t.append(el('b', null, x.name), el('small', null, (x.stageName || 'Map belum dipilih') + ' · ' + x.players + '/' + x.max));
@@ -763,9 +779,14 @@
         }
 
         // ---------- undangan masuk ----------
+        const inviteCards = new Map();   // pengirim|room -> { card, refresh }
         function showInvite(msg) {
             if (!msg || !msg.code) return;
             if (room() && room().code === msg.code) return;
+            // Undangan ulang dari orang & room yang sama: perbarui kartu yang ada, jangan menumpuk
+            const key = (msg.fromId || msg.from || '') + '|' + msg.code;
+            const existing = inviteCards.get(key);
+            if (existing && existing.card.isConnected) { existing.refresh(msg); return; }
             const card = el('div', 'hub-invite');
             const head = el('div', 'hub-invite-head');
             head.append(el('i', 'hub-avatar', mono(msg.from)), el('div', 'hub-invite-text'));
@@ -779,8 +800,22 @@
             card.append(head, acts, bar);
             invites.appendChild(card);
             requestAnimationFrame(() => card.classList.add('in'));
-            const gone = () => { card.classList.remove('in'); setTimeout(() => card.remove(), 300); clearTimeout(timer); };
-            const timer = setTimeout(gone, 25000);
+            const gone = () => {
+                if (inviteCards.get(key) && inviteCards.get(key).card === card) inviteCards.delete(key);
+                card.classList.remove('in'); setTimeout(() => card.remove(), 300); clearTimeout(timer);
+            };
+            let timer = setTimeout(gone, 25000);
+            inviteCards.set(key, {
+                card,
+                refresh(m) {
+                    head.lastChild.lastChild.textContent = (m.roomName || 'Room') + ' · ' + (m.players || 1) + '/' + (m.max || 8) + (m.stageName ? ' · ' + m.stageName : '');
+                    clearTimeout(timer);
+                    timer = setTimeout(gone, 25000);
+                    // ulangi bilah waktu & beri denyut kecil sebagai tanda undangan diulang
+                    bar.style.animation = 'none'; void bar.offsetWidth; bar.style.animation = '';
+                    card.classList.remove('nudge'); void card.offsetWidth; card.classList.add('nudge');
+                }
+            });
             no.addEventListener('click', () => { Net.decline(msg.fromId); gone(); });
             yes.addEventListener('click', () => {
                 gone();
@@ -801,7 +836,8 @@
         // ---------- keyboard ----------
         function onKey(e) {
             if (!screen.isConnected) { dispose(); return; }
-            if (screen.classList.contains('title-wait') || picker) return;
+            if (screen.classList.contains('title-wait') || screen.classList.contains('gate-on') || picker) return;
+            if (window.PandoraAccountUI && PandoraAccountUI.isProfileOpen()) return;
             if ((Lobby && Lobby.isOpen && Lobby.isOpen()) || (typeof SettingsPanel !== 'undefined' && SettingsPanel.isOpen)) return;
             const t = e.target;
             if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) return;
@@ -822,6 +858,27 @@
         window.addEventListener('keydown', onKey, true);
         // ketuk area kosong menutup laci pemain (layar potret)
         stageHost.addEventListener('pointerdown', () => { if (sideOpen) { sideOpen = false; screen.classList.remove('side-open'); } });
+
+        // ---------- akun ----------
+        // Layar masuk (Google / Tamu) tampil sekali per buka game, di atas layar utama.
+        // Studio tanpa Client ID langsung sebagai tamu agar uji coba tidak bertambah satu klik.
+        const Acc = window.PandoraAccount || null;
+        if (Acc && !Acc.mode && !Acc.googleAvailable() && !window.PANDORA_RUNTIME) Acc.playAsGuest();
+        if (Acc && !Acc.mode && window.PandoraAccountUI) {
+            screen.classList.add('gate-on');
+            PandoraAccountUI.gate(screen, {
+                gameName: project.name,
+                onDone: () => {
+                    screen.classList.remove('gate-on');
+                    renderAll();
+                    if (online()) sayHello();
+                }
+            });
+        }
+        if (Acc) {
+            const offAcc = Acc.onChange(() => { renderTop(); renderStage(); });
+            unsub.push(offAcc);
+        }
 
         document.body.appendChild(screen);
         renderAll();

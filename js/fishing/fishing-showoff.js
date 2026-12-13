@@ -965,6 +965,10 @@
     const COOK_BURNT = 1.6;         // gosong
     const COOK_BAR_MAX = 1.75;
     const EAT_DIST = 1.9;           // jarak pemain ke pusat rak untuk bisa makan
+    const PANEL_ST = { raw: 'Mentah', half: 'Setengah', done: 'Matang', over: 'Kelewat', burnt: 'Gosong' };
+    const COOK_SLOTS = 5;           // satu tungku memanggang sampai 5 ikan berjejer di palang
+    const COOK_PANEL_DIST = 3.4;    // panel daftar ikan tampil saat pemain sedekat ini dengan tungku
+    const COOK_ADD_DIST = 4.2;      // memasak dari tas saat sedekat ini dengan tungku sendiri: ikan ditambahkan ke tungku itu
 
     // Uniform bersama seluruh efek api (satu jam & satu kedip untuk semua rak)
     const FIRE_FX = {
@@ -1692,7 +1696,25 @@
                     // Footprint kolisi presisi (setengah lebar & kedalaman dalam ruang lokal setelah rotBaseY)
                     const halfW = (rotBaseY ? size.z : size.x) * scale * 0.46;
                     const halfD = (rotBaseY ? size.x : size.z) * scale * 0.46;
-                    const tpl = { wrap, barCY, barCZ, barR, topBarY: barCY - barR, fireBaseY, rotBaseY, height: H, halfW, halfD };
+                    // Panjang palang atas yang bisa dipakai menggantung ikan (di antara kaki rak)
+                    let spanMin = 0, spanMax = 0;
+                    root.traverse((o) => {
+                        if (!o.isMesh || !o.geometry || !o.geometry.attributes.position) return;
+                        const pos = o.geometry.attributes.position;
+                        for (let i = 0; i < pos.count; i++) {
+                            v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
+                            const lx = v.x * cs + v.z * sn;
+                            const lz = -v.x * sn + v.z * cs;
+                            if (Math.abs(v.y - barCY) < barR * 1.4 && Math.abs(lz - barCZ) < barR * 1.4) {
+                                if (lx < spanMin) spanMin = lx; if (lx > spanMax) spanMax = lx;
+                            }
+                        }
+                    });
+                    const spanHalf = Math.max(0.2, Math.min(-spanMin, spanMax));
+                    const step = THREE.MathUtils.clamp(spanHalf * 0.62 / 2, 0.085, 0.16);
+                    const tpl = { wrap, barCY, barCZ, barR, topBarY: barCY - barR, fireBaseY, rotBaseY, height: H, halfW, halfD, spanHalf };
+                    // urutan isi: tengah dulu, lalu bergantian kiri-kanan (tali makin banyak berjejer)
+                    tpl.slotX = [0, -step, step, -step * 2, step * 2];
                     tpl.lashGeo = buildBarLashGeo(tpl);
                     // Bake partikel debu (bentuk 3D rak) & material dissolve dasar sekali saja
                     root.traverse((o) => {
@@ -1837,11 +1859,22 @@
             return { group, geos, seed: Math.random() * 40 };
         },
 
-        attachFish(camp, sp, cm, kg, done) {
+        // ---------- Ikan di slot tungku (maks COOK_SLOTS, berjejer di palang) ----------
+        fishes(c) { return c && c.slots ? c.slots.filter(Boolean) : []; },
+        liveFishes(c) { return this.fishes(c).filter(f => !f.taken); },
+        freeSlot(c) {
+            if (!c || !c.slots) return -1;
+            for (let i = 0; i < COOK_SLOTS; i++) if (!c.slots[i]) return i;
+            return -1;
+        },
+
+        attachFish(camp, sp, cm, kg, done, slot) {
             const F = window.PandoraFishing;
-            if (!F || !F.buildCatchMesh) return;
-            // Hapus ikan lama jika rak dipakai ulang
-            if (camp.fish) this.disposeFish(camp);
+            if (!F || !F.buildCatchMesh) return null;
+            if (slot == null || slot < 0 || slot >= COOK_SLOTS) slot = this.freeSlot(camp);
+            if (slot < 0) return null;
+            // Slot dipakai ulang: ikan lama dibuang dulu
+            if (camp.slots[slot]) this.disposeFish(camp, camp.slots[slot]);
             const k = speciesIndex(sp);
             const mesh = F.buildCatchMesh(k >= 0 ? k : null, sp);
             mesh.name = 'CookHangingFish';
@@ -1856,15 +1889,24 @@
             mesh.scale.setScalar(L);
 
             const tpl = camp.tpl;
+            const sx = (tpl.slotX && tpl.slotX[slot]) || 0;
             const pivotY = tpl.knotY;
             const fireTopY = camp.fireBaseY + FLAME_TOP;
             const avail = Math.max(0.28, pivotY - fireTopY);
             // Panjang tali menyesuaikan panjang ikan agar ekor ikan tepat di atas lidah api (tidak menembus kayu bawah)
             const cordLen = THREE.MathUtils.clamp(avail - L * 1.05, 0.07, 0.3);
 
+            // Lilitan tali + simpul di palang untuk slot ini (geometri dibagi semua rak)
+            const lash = new THREE.Mesh(tpl.lashGeo, getRopeMat());
+            lash.name = 'CookBarLash';
+            lash.receiveShadow = true;
+            lash.raycast = () => {};
+            lash.position.x = sx;
+            camp.group.add(lash);
+
             // Pivot ayunan tepat di simpul bawah palang (lilitan di palang statis, tali gantung + ikan berayun)
             const pivot = new THREE.Group();
-            pivot.position.set(0, pivotY, tpl.barCZ);
+            pivot.position.set(sx, pivotY, tpl.barCZ);
 
             const prof = fishHeadProfile(F.catchMeshKey ? F.catchMeshKey(k >= 0 ? k : null, sp) : sp, mesh.geometry);
             const hang = buildHangRopeGeo(L, cordLen, prof);
@@ -1882,21 +1924,62 @@
 
             camp.group.add(pivot);
             const kgv = +kg > 0 ? +kg : Math.max(0.05, Math.pow(L, 3) * 12);
-            camp.fish = { pivot, mesh, rope, sp, cm, kg: kgv, L, done: Math.max(0, +done || 0), swayPh: Math.random() * 6, lastShade: -1 };
-            this.shadeFish(camp.fish, true);
+            const fi = { slot, pivot, mesh, rope, lash, sp, cm, kg: kgv, L, done: Math.max(0, +done || 0), swayPh: Math.random() * 6, lastShade: -1, taken: false, claimedBy: null };
+            camp.slots[slot] = fi;
+            this.shadeFish(fi, true);
+            return fi;
         },
 
-        disposeFish(camp) {
-            const fi = camp.fish;
+        disposeFish(camp, fi) {
             if (!fi) return;
+            if (camp && camp.slots && camp.slots[fi.slot] === fi) camp.slots[fi.slot] = null;
             if (fi.pivot && fi.pivot.parent) fi.pivot.parent.remove(fi.pivot);
+            if (fi.lash && fi.lash.parent) fi.lash.parent.remove(fi.lash);
             if (fi.mesh) {
                 if (fi.mesh.parent) fi.mesh.parent.remove(fi.mesh);
                 if (fi.mesh.geometry) fi.mesh.geometry.dispose();
                 if (fi.mesh.material && fi.mesh.material.dispose) fi.mesh.material.dispose();
             }
             if (fi.rope) fi.rope.geometry.dispose();
-            camp.fish = null;
+            fi.mesh = null;
+        },
+
+        // Ikan keluar dari tungku (dimakan / disimpan). Tungku kosong memudar; masih ada ikan = tetap menyala.
+        releaseFish(c, fi, delay) {
+            if (!c || !fi) return;
+            const grabbed = this.eatOfFish(fi);
+            if (grabbed && grabbed.grabbed) {
+                // mesh sedang di tangan pemain: hanya tali & lilitan yang dilepas, mesh diurus animasi makan
+                if (c.slots[fi.slot] === fi) c.slots[fi.slot] = null;
+                if (fi.pivot && fi.pivot.parent) fi.pivot.parent.remove(fi.pivot);
+                if (fi.lash && fi.lash.parent) fi.lash.parent.remove(fi.lash);
+                if (fi.rope) fi.rope.geometry.dispose();
+            } else {
+                this.disposeFish(c, fi);
+            }
+            if (!this.fishes(c).length && this.camps.indexOf(c) >= 0) this.startDissolve(c, delay);
+        },
+
+        // animasi makan (lokal / pemain lain) yang sedang memakai ikan ini
+        eatOfFish(fi) {
+            if (!fi) return null;
+            if (this.eat && this.eat.fish === fi) return this.eat;
+            if (this.remoteEats.size) for (const e of this.remoteEats.values()) if (e.fish === fi) return e;
+            return null;
+        },
+
+        // daftar ikan dari jaringan: [[slot, sp, cm, kg, ck], ...]
+        applyFishList(c, list) {
+            if (!Array.isArray(list)) return;
+            for (const it of list) {
+                if (!Array.isArray(it) || !FISH_SPECIES_INFO[it[1]]) continue;
+                const sl = +it[0] | 0;
+                if (sl < 0 || sl >= COOK_SLOTS) continue;
+                const ex = c.slots[sl];
+                if (ex && ex.sp === it[1]) { if (!ex.taken && isFinite(+it[4])) ex.doneNet = +it[4]; continue; }
+                if (ex && this.eatOfFish(ex)) continue;
+                this.attachFish(c, it[1], +it[2] || 35, +it[3] || 0, +it[4] || 0, sl);
+            }
         },
 
         // ---------- Tingkat kematangan ----------
@@ -1955,39 +2038,44 @@
             return mesh;
         },
 
-        // Tombol G (PC) / ketuk "Simpan" (mobile): ambil ikan matang dari rak ke tas tanpa dimakan
+        // Tombol G (PC) / ketuk "Simpan" (mobile): ambil ikan paling matang dari tungku terdekat ke tas
         tryStore() {
             if (typeof isPlayMode === 'undefined' || !isPlayMode) return false;
             if (this.eat || this.storeReq) return true;
-            const c = this.nearestEdible();
-            if (!c) return false;
+            const pick = this.nearestEdible();
+            if (!pick) return false;
+            this.storeFish(pick.c, pick.fi);
+            return true;
+        },
+
+        storeFish(c, fi) {
+            if (!c || !fi || fi.taken || c.dissolving || this.eat || this.storeReq) return false;
+            if (fi.done < COOK_RAW) return false;
             const F = window.PandoraFishing, B = window.PandoraFishBag;
             if (!B) return false;
             if (B.items().length >= FISH_BAG_CAPACITY) {
                 if (F && F.warnBagFull) F.warnBagFull();
-                return true;
+                return false;
             }
-            c.fish.taken = true;
-            this.updateEatPrompt(null);
-            const ck = +c.fish.done.toFixed(2);
+            fi.taken = true;
+            const ck = +fi.done.toFixed(2);
             if (isOnline()) {
                 // wasit yang sama dengan makan: satu ikan tidak bisa diambil / dimakan dua pemain sekaligus
                 const me = PandoraNet.myId, auth = this.eatAuthority(c);
                 if (auth !== me) {
-                    this.storeReq = { camp: c, at: performance.now(), ck };
-                    PandoraNet.sendEvent('fceatreq', { cid: c.id, ck, store: 1, st: window.currentStageId || null }, auth);
+                    this.storeReq = { camp: c, fish: fi, at: performance.now(), ck };
+                    PandoraNet.sendEvent('fceatreq', { cid: c.id, sl: fi.slot, ck, store: 1, st: window.currentStageId || null }, auth);
                     return true;
                 }
-                c.claimedBy = me;
-                PandoraNet.sendEvent('fceat', { cid: c.id, eid: me, ck, store: 1, st: window.currentStageId || null });
+                fi.claimedBy = me;
+                PandoraNet.sendEvent('fceat', { cid: c.id, sl: fi.slot, eid: me, ck, store: 1, st: window.currentStageId || null });
             }
-            this.doStore(c, ck);
+            this.doStore(c, fi, ck);
             return true;
         },
 
-        doStore(c, ck) {
+        doStore(c, fi, ck) {
             this.storeReq = null;
-            const fi = c && c.fish;
             const B = window.PandoraFishBag, F = window.PandoraFishing;
             if (!fi || !B) return;
             const cm = Math.round(+fi.cm || fi.L * 100 || 30);
@@ -1996,17 +2084,13 @@
                 if (F && F.warnBagFull) F.warnBagFull();
                 return;
             }
-            fi.mesh.visible = false;
-            if (fi.rope) fi.rope.visible = false;
-            this.startDissolve(c, 0.25);
+            this.releaseFish(c, fi, 0.25);
             if (F) {
                 F.saveCreel();
                 if (F.updateCreelBadge) F.updateCreelBadge();
                 F.sound('catch', 0.6);
-                const info = FISH_SPECIES_INFO[fi.sp];
-                const it = { ck, kg: fi.kg };
-                if (F.toast) F.toast('Disimpan ke tas', (info ? info.name : fi.sp) + ' bakar · ' + this.cookedState(it).label + ' · +' + this.cookedHp(it) + ' HP', 'good');
             }
+            this.flashPanel(fi.slot, 'store');
             if (navigator.vibrate) navigator.vibrate(12);
         },
 
@@ -2048,10 +2132,13 @@
             return Math.max(3, Math.round(base * mul));
         },
 
-        // ---------- Bar kematangan di atas rak (HTML ringan, posisinya diproyeksikan) ----------
+        // ---------- Penanda kecil di atas tungku: satu bar tegak per ikan (HTML ringan, posisinya diproyeksikan) ----------
+        // Detail lengkap (nama, status, tombol) ada di panel daftar ikan saat pemain berdiri di dekat tungku.
         updateBar(c, cam, vw, vh) {
-            const fi = c.fish;
-            const show = !!(fi && !fi.taken && !c.dissolving && c.group.visible && cam);
+            const live = c.slots ? c.slots : [];
+            let any = false;
+            for (let i = 0; i < live.length; i++) if (live[i] && !live[i].taken) { any = true; break; }
+            const show = !!(any && !c.dissolving && c.group.visible && cam && c !== this.panelCamp);
             let el = c.barEl;
             if (!show) { if (el) el.classList.remove('on'); return; }
             const dx = cam.position.x - c.x, dz = cam.position.z - c.z;
@@ -2059,33 +2146,217 @@
             if (!el) {
                 el = document.createElement('div');
                 el.className = 'fc-cook';
-                el.innerHTML = '<div class="fcc-lab"><span class="fcc-name"></span><b class="fcc-state"></b></div>' +
-                    '<div class="fcc-track"><i class="fcc-zone"></i><i class="fcc-fill"></i><i class="fcc-tick"></i></div>';
-                el._name = el.querySelector('.fcc-name');
-                el._state = el.querySelector('.fcc-state');
-                el._fill = el.querySelector('.fcc-fill');
-                el._tick = el.querySelector('.fcc-tick');
-                const zone = el.querySelector('.fcc-zone');
-                zone.style.left = (COOK_DONE / COOK_BAR_MAX * 100).toFixed(1) + '%';
-                zone.style.width = ((COOK_PERFECT_END - COOK_DONE) / COOK_BAR_MAX * 100).toFixed(1) + '%';
+                el._pips = [];
+                const zoneB = (COOK_DONE / COOK_BAR_MAX * 100).toFixed(1) + '%';
+                const zoneH = ((COOK_PERFECT_END - COOK_DONE) / COOK_BAR_MAX * 100).toFixed(1) + '%';
+                for (let i = 0; i < COOK_SLOTS; i++) {
+                    const pip = document.createElement('span');
+                    pip.className = 'fcc-pip';
+                    pip.innerHTML = '<i class="fcc-pz" style="bottom:' + zoneB + ';height:' + zoneH + '"></i><i class="fcc-pf"></i>';
+                    pip._fill = pip.lastChild;
+                    el.appendChild(pip);
+                    el._pips.push(pip);
+                }
                 document.body.appendChild(el);
                 c.barEl = el;
             }
-            const st = this.doneState(fi.done);
-            if (el._key !== st.key) {
-                el._key = st.key;
-                el.dataset.st = st.key;
-                el._state.textContent = st.label;
+            // urutan penanda mengikuti posisi tali di palang (kiri -> kanan)
+            const order = this._slotOrder || (this._slotOrder = [3, 1, 0, 2, 4]);
+            for (let j = 0; j < COOK_SLOTS; j++) {
+                const fi = live[order[j]];
+                const pip = el._pips[j];
+                const on = !!(fi && !fi.taken);
+                if (pip._on !== on) { pip._on = on; pip.style.display = on ? '' : 'none'; }
+                if (!on) continue;
+                const st = this.doneState(fi.done).key;
+                if (pip._st !== st) { pip._st = st; pip.dataset.st = st; }
+                const q = Math.round(Math.min(1, fi.done / COOK_BAR_MAX) * 100);
+                if (pip._q !== q) { pip._q = q; pip._fill.style.transform = 'scaleY(' + (q / 100) + ')'; }
             }
-            if (el._sp !== fi.sp) {
-                el._sp = fi.sp;
-                const info = FISH_SPECIES_INFO[fi.sp];
-                el._name.textContent = (info ? info.name : fi.sp).replace(/^Ikan\s+/i, '');
-            }
-            const k = Math.min(1, fi.done / COOK_BAR_MAX);
-            el._fill.style.transform = 'scaleX(' + k.toFixed(3) + ')';
-            el._tick.style.left = (k * 100).toFixed(1) + '%';
             el._want = true;        // posisi layar diisi placeBars() setelah kamera frame ini final
+        },
+
+        // ---------- Panel daftar ikan di tungku terdekat ----------
+        // (label status di panel dibuat pendek: PANEL_ST)
+        ensurePanel() {
+            if (this.panel) return this.panel;
+            const el = document.createElement('div');
+            el.id = 'fc-panel';
+            el.setAttribute('role', 'region');
+            el.setAttribute('aria-label', 'Tungku masak');
+            const fireIco = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5c.4 2.3 3.6 3.9 3.6 7.3A3.6 3.6 0 0 1 8 12.4a3.6 3.6 0 0 1-3.6-3.6c0-1.6.8-2.6 1.6-3.4.1 1.1.6 1.8 1.3 2.1C7.1 5.6 7.2 3.4 8 1.5Z"/><path d="M3 14.5h10" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" fill="none"/></svg>';
+            // ikon tas sama dengan tombol inventory di HUD (ransel), bukan keranjang yang mirip tong sampah
+            const bagIco = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6V5a3 3 0 0 1 6 0v1"/><path d="M5 10a4 4 0 0 1 4-4h6a4 4 0 0 1 4 4v8a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2z"/><path d="M5 11.5h14"/><rect x="9.5" y="10" width="5" height="3" rx="0.8"/></svg>';
+            // makan: garpu & pisau
+            const eatIco = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3v6.5M5 3v5a2 2 0 0 0 4 0V3M7 10v11M17.5 21V3c-2.2.9-3.4 3.4-3.4 6.6V13h3.4"/></svg>';
+            let pips = '';
+            for (let i = 0; i < COOK_SLOTS; i++) pips += '<i></i>';
+            el.innerHTML = '<div class="fcp-head">' + fireIco + '<span class="fcp-title">Tungku</span><span class="fcp-pips">' + pips + '</span>' +
+                '<span class="fcp-keys"><kbd>Q</kbd>' + eatIco + '<kbd>G</kbd>' + bagIco + '</span></div>' +
+                '<div class="fcp-list"></div><div class="fcp-pick"></div><div class="fcp-foot"></div>';
+            const P = { el, count: el.querySelector('.fcp-pips'), list: el.querySelector('.fcp-list'), pick: el.querySelector('.fcp-pick'), foot: el.querySelector('.fcp-foot'), rows: [], camp: null, picking: false, footKey: '' };
+            for (let i = 0; i < COOK_SLOTS; i++) {
+                const row = document.createElement('div');
+                row.className = 'fcp-row';
+                row.style.display = 'none';
+                row.innerHTML = '<i class="fcp-fish"></i><span class="fcp-name"></span>' +
+                    '<span class="fcp-bar"><i class="fcp-zone"></i><i class="fcp-fill"></i></span>' +
+                    '<em class="fcp-st"></em>' +
+                    '<button type="button" class="fcp-btn eat" data-act="eat" data-slot="' + i + '" aria-label="Makan" title="Makan">' + eatIco + '</button>' +
+                    '<button type="button" class="fcp-btn store" data-act="store" data-slot="' + i + '" aria-label="Simpan ke tas" title="Simpan ke tas">' + bagIco + '</button>';
+                const zone = row.querySelector('.fcp-zone');
+                zone.style.left = (COOK_DONE / COOK_BAR_MAX * 100).toFixed(1) + '%';
+                zone.style.width = ((COOK_PERFECT_END - COOK_DONE) / COOK_BAR_MAX * 100).toFixed(1) + '%';
+                P.list.appendChild(row);
+                P.rows.push({ row, name: row.querySelector('.fcp-name'), fill: row.querySelector('.fcp-fill'), st: row.querySelector('.fcp-st'), eat: row.querySelector('.eat'), store: row.querySelector('.store') });
+            }
+            // ketukan panel tidak menggerakkan kamera / memicu aksi game di bawahnya
+            ['pointerdown', 'mousedown', 'touchstart'].forEach(t => el.addEventListener(t, ev => ev.stopPropagation(), { passive: true }));
+            el.addEventListener('click', (ev) => {
+                ev.stopPropagation();
+                const b = ev.target.closest('button');
+                if (!b || b.disabled) return;
+                const c = P.camp;
+                if (!c || this.camps.indexOf(c) < 0) return;
+                const act = b.dataset.act;
+                if (act === 'eat' || act === 'store') {
+                    const fi = c.slots[+b.dataset.slot];
+                    if (!fi) return;
+                    if (act === 'eat') this.eatFish(c, fi); else this.storeFish(c, fi);
+                } else if (act === 'add') {
+                    P.picking = true; this.renderPick();
+                } else if (act === 'back') {
+                    P.picking = false; this.renderPick();
+                } else if (act === 'cook') {
+                    const B = window.PandoraFishBag;
+                    const item = B ? B.items().find(it => it.id === b.dataset.id) : null;
+                    if (item && this.cookFromBag(c, item)) {
+                        if (this.freeSlot(c) < 0 || !this.rawBagFish().length) P.picking = false;
+                        this.renderPick();
+                    }
+                }
+                P.footKey = '';
+            });
+            document.body.appendChild(el);
+            this.panel = P;
+            return P;
+        },
+
+        rawBagFish() {
+            const B = window.PandoraFishBag;
+            if (!B) return [];
+            return B.items().filter(it => it && it.ck == null && FISH_SPECIES_INFO[it.sp]).sort((a, b) => (+b.kg || 0) - (+a.kg || 0));
+        },
+
+        fishName(sp) {
+            const info = FISH_SPECIES_INFO[sp];
+            return (info ? info.name : sp).replace(/^Ikan\s+/i, '');
+        },
+
+        // daftar ikan mentah di tas untuk dimasak di tungku ini
+        renderPick() {
+            const P = this.panel;
+            if (!P) return;
+            P.el.classList.toggle('picking', P.picking);
+            if (!P.picking) { P.pick.innerHTML = ''; return; }
+            const list = this.rawBagFish().slice(0, 8);
+            const free = P.camp ? COOK_SLOTS - this.fishes(P.camp).length : 0;
+            let html = '<div class="fcp-pick-head"><button type="button" class="fcp-back" data-act="back" aria-label="Kembali"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3.5 5.5 8l4.5 4.5"/></svg></button><span>Pilih ikan</span><b>' + free + ' slot</b></div>';
+            if (!list.length) html += '<div class="fcp-empty">Tidak ada ikan mentah di tas</div>';
+            for (const it of list) {
+                const kg = (+it.kg || 0);
+                html += '<div class="fcp-prow"><span class="fcp-name"></span><small>' + (kg >= 1 ? kg.toFixed(1) + ' kg' : Math.round(kg * 1000) + ' g') + '</small>' +
+                    '<button type="button" class="fcp-cook" data-act="cook" data-id="' + String(it.id).replace(/[^a-z0-9]/gi, '') + '"' + (free > 0 ? '' : ' disabled') + '>Masak</button></div>';
+            }
+            P.pick.innerHTML = html;
+            // nama lewat textContent (aman dari karakter khusus)
+            const names = P.pick.querySelectorAll('.fcp-prow .fcp-name');
+            list.forEach((it, i) => { if (names[i]) names[i].textContent = this.fishName(it.sp); });
+        },
+
+        flashPanel(slot, kind) {
+            const P = this.panel;
+            if (!P || !P.rows[slot]) return;
+            const r = P.rows[slot].row;
+            r.classList.remove('flash-add', 'flash-store');
+            void r.offsetWidth;
+            r.classList.add(kind === 'add' ? 'flash-add' : 'flash-store');
+        },
+
+        // tungku untuk panel: terdekat dalam jangkauan yang punya ikan (atau milik sendiri, untuk menambah ikan)
+        panelTarget() {
+            const w = window.wolfCharacter;
+            if (!w || !w.root || w.isDead) return null;
+            if (typeof PlayerHealthState !== 'undefined' && PlayerHealthState.isDead) return null;
+            const p = w.root.position;
+            let best = null, bestD = COOK_PANEL_DIST;
+            for (const c of this.camps) {
+                if (c.dissolving) continue;
+                if (Math.abs(p.y - c.y) > 1.5) continue;
+                if (c.owner !== 'local' && !this.liveFishes(c).length) continue;
+                const d = Math.hypot(c.x - p.x, c.z - p.z);
+                if (d < bestD) { bestD = d; best = c; }
+            }
+            return best;
+        },
+
+        updatePanel(cam) {
+            const c = cam ? this.panelTarget() : null;
+            if (!c) {
+                this.panelCamp = null;
+                if (this.panel && this.panel.camp) {
+                    this.panel.camp = null;
+                    this.panel.picking = false;
+                    this.panel.el.classList.remove('on', 'picking');
+                    this.panel.pick.innerHTML = '';
+                }
+                return;
+            }
+            const P = this.ensurePanel();
+            if (P.camp !== c) {
+                P.camp = c;
+                P.picking = false;
+                P.footKey = '';
+                this.renderPick();
+            }
+            this.panelCamp = c;
+            P.el.classList.add('on');
+            const busy = !!(this.eat || this.storeReq);
+            let n = 0;
+            for (let i = 0; i < COOK_SLOTS; i++) {
+                const fi = c.slots[i], R = P.rows[i];
+                const on = !!(fi && !fi.taken);
+                if (R._on !== on) { R._on = on; R.row.style.display = on ? '' : 'none'; }
+                if (!on) continue;
+                n++;
+                if (R._sp !== fi.sp) { R._sp = fi.sp; R.name.textContent = this.fishName(fi.sp); }
+                const st = this.doneState(fi.done);
+                if (R._st !== st.key) { R._st = st.key; R.row.dataset.st = st.key; R.st.textContent = PANEL_ST[st.key] || st.label; R.row.title = st.label; }
+                const q = Math.round(Math.min(1, fi.done / COOK_BAR_MAX) * 200);
+                if (R._q !== q) { R._q = q; R.fill.style.transform = 'scaleX(' + (q / 200) + ')'; }
+                const can = !busy && fi.done >= COOK_RAW && !fi.claimedBy;
+                if (R._can !== can) { R._can = can; R.eat.disabled = !can; R.store.disabled = !can; }
+            }
+            P.el.classList.toggle('empty', n === 0);
+            if (P._cnt !== n) {
+                P._cnt = n;
+                const pipEls = P.count.children;
+                for (let i = 0; i < pipEls.length; i++) pipEls[i].classList.toggle('on', i < n);
+                P.count.setAttribute('aria-label', n + ' dari ' + COOK_SLOTS + ' ikan');
+            }
+            // tombol tambah ikan: hanya tungku sendiri yang masih punya slot kosong
+            const own = c.owner === 'local';
+            const free = own ? this.freeSlot(c) >= 0 : false;
+            const raw = own ? this.rawBagFish().length : 0;
+            const fk = (own ? 1 : 0) + ':' + (free ? 1 : 0) + ':' + raw;
+            if (P.footKey !== fk) {
+                P.footKey = fk;
+                if (!own) P.foot.innerHTML = '';
+                else if (!free) P.foot.innerHTML = '<span class="fcp-note">Tungku penuh</span>';
+                else P.foot.innerHTML = '<button type="button" class="fcp-add" data-act="add"' + (raw ? '' : ' disabled') + '><b>+</b><span>Masak ikan</span>' +
+                    '<small>' + (raw ? raw + ' mentah' : 'tas kosong') + '</small></button>';
+                if (P.picking) this.renderPick();
+            }
         },
 
         // Dipanggil render loop SETELAH kamera final (sama seperti nama pemain): bar tidak bergetar saat
@@ -2112,6 +2383,17 @@
         },
 
         // ---------- Makan ikan bakar ----------
+        // ikan yang bisa diambil (setengah matang ke atas) di tungku: yang paling matang lebih dulu
+        bestFish(c) {
+            let best = null;
+            for (const fi of this.fishes(c)) {
+                if (fi.taken || fi.claimedBy || fi.done < COOK_RAW || this.eatOfFish(fi)) continue;
+                if (!best || fi.done > best.done) best = fi;
+            }
+            return best;
+        },
+
+        // tungku terdekat dalam jangkauan yang punya ikan siap: { c, fi }
         nearestEdible() {
             const w = window.wolfCharacter;
             if (!w || !w.root || w.isDead || this.eat) return null;
@@ -2123,48 +2405,29 @@
             let best = null, bestD = EAT_DIST;
             for (let i = 0; i < this.camps.length; i++) {
                 const c = this.camps[i];
-                if (!c.fish || c.fish.taken || c.dissolving || c.fish.done < COOK_RAW) continue;
+                if (c.dissolving) continue;
                 if (Math.abs(p.y - c.y) > 1.2) continue;
                 const d = Math.hypot(c.x - p.x, c.z - p.z);
-                if (d < bestD) { bestD = d; best = c; }
+                if (d >= bestD) continue;
+                const fi = this.bestFish(c);
+                if (fi) { bestD = d; best = { c, fi }; }
             }
             return best;
         },
 
-        updateEatPrompt(c) {
+        // Panel daftar ikan menggantikan prompt besar; kelas body tetap dipakai label tombol aksi mobile
+        updateEatPrompt(pick) {
             const pickupFirst = document.body.classList.contains('fish-pickup-ready');
-            const has = !!c && !pickupFirst;
+            const has = !!pick && !pickupFirst;
             const was = document.body.classList.contains('fish-eat-ready');
             document.body.classList.toggle('fish-eat-ready', has);
             const oLab = document.querySelector('#btn-mobile-shield .fish-o-label');
+            if (this.promptEl) this.promptEl.classList.remove('visible');
             if (has) {
-                if (!this.promptEl) {
-                    const el = document.createElement('div');
-                    el.id = 'fish-eat-prompt';
-                    document.body.appendChild(el);
-                    this.promptEl = el;
-                }
-                const info = FISH_SPECIES_INFO[c.fish.sp];
-                const st = this.doneState(c.fish.done);
-                const key2 = c.id + ':' + st.key;
-                if (this.promptKey !== key2) {
-                    this.promptKey = key2;
-                    // simbol lingkaran hanya saat tombol aksi mobile tampil (body.touch-ui), selain itu keycap Q
-                    const key = '<span class="fh-key"><i class="fh-o"></i><kbd class="pk">Q</kbd></span>';
-                    // simpan ke tas: G di PC, tombol segitiga di mobile (body.touch-ui)
-                    const tri = '<svg class="fh-tri" viewBox="0 0 12 11" width="12" height="11" aria-hidden="true"><path d="M6 1.3 11 9.9H1Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>';
-                    this.promptEl.innerHTML = `${key}<span>Makan ${info ? info.name : c.fish.sp}</span><em class="st-${st.key}">${st.label}</em>` +
-                        `<span class="fe-store"><span class="fh-key">${tri}<kbd class="pk">G</kbd></span><span>Simpan</span></span>`;
-                }
-                this.promptEl.classList.add('visible');
                 if (oLab) oLab.textContent = 'Makan';
-            } else {
-                this.promptKey = '';
-                if (this.promptEl) this.promptEl.classList.remove('visible');
-                if (was && !pickupFirst) {
-                    if (window.PandoraFishing && PandoraFishing.updateHint) PandoraFishing.updateHint(true);
-                    else if (oLab) oLab.textContent = '';
-                }
+            } else if (was && !pickupFirst) {
+                if (window.PandoraFishing && PandoraFishing.updateHint) PandoraFishing.updateHint(true);
+                else if (oLab) oLab.textContent = '';
             }
         },
 
@@ -2178,7 +2441,7 @@
             let best = null, bestD = EAT_DIST + 0.3;
             for (let i = 0; i < this.camps.length; i++) {
                 const c = this.camps[i];
-                if (!c.dissolving && !c.fish) continue;
+                if (!c.dissolving && !this.fishes(c).length) continue;
                 if (Math.abs(p.y - c.y) > 1.2) continue;
                 const d = Math.hypot(c.x - p.x, c.z - p.z);
                 if (d < bestD) { bestD = d; best = c; }
@@ -2191,36 +2454,49 @@
             if (typeof isPlayMode === 'undefined' || !isPlayMode) return false;
             // selama animasi makan berjalan, tombol O / Q selalu ditelan (sebelumnya jatuh ke roll bawaan)
             if (this.eat) return true;
-            const c = this.nearestEdible();
-            if (!c) {
+            const pick = this.nearestEdible();
+            if (!pick) {
                 const busy = this.nearestBusyCamp();
                 if (!busy) return false;
                 const F = window.PandoraFishing;
                 const now = performance.now();
-                if (busy.fish && !busy.fish.taken && !busy.dissolving && F && F.toast && now - (this._rawToastAt || 0) > 2500) {
+                if (this.liveFishes(busy).length && !busy.dissolving && F && F.toast && now - (this._rawToastAt || 0) > 2500) {
                     this._rawToastAt = now;
                     F.toast('Ikan belum matang', 'Tunggu sampai bar kematangan mencapai zona hijau', 'warn');
                 }
                 return true;
             }
+            this.eatFish(pick.c, pick.fi);
+            return true;
+        },
+
+        // makan ikan tertentu di tungku (tombol Q / O atau tombol makan di panel)
+        eatFish(c, fi) {
+            if (!c || !fi || fi.taken || fi.claimedBy || c.dissolving || this.eat || this.storeReq) return false;
+            if (fi.done < COOK_RAW || c.slots[fi.slot] !== fi) return false;
             const w = window.wolfCharacter;
             const F = window.PandoraFishing;
+            if (!w || !w.root || w.isDead) return false;
+            if (F && F.busy) {
+                if (F.toast) F.toast('Kail sedang di air', 'Gulung kail dulu sebelum makan', 'warn');
+                return false;
+            }
             if (F && F.state && F.state !== 'none' && F.unequip) F.unequip(true);
-            if (!window.PandoraFishingRig || !PandoraFishingRig.bind(w)) return true;
-            this.eat = this.newEat(c, w, PandoraFishingRig, true);
-            c.fish.taken = true;            // kunci lokal: prompt makan hilang di layar sendiri
+            if (!window.PandoraFishingRig || !PandoraFishingRig.bind(w)) return false;
+            this.eat = this.newEat(c, fi, w, PandoraFishingRig, true);
+            fi.taken = true;            // kunci lokal: ikan tidak bisa dipilih lagi di layar sendiri
             this.updateEatPrompt(null);
             if (isOnline()) {
                 // Semua pemain boleh memakan ikan siapa pun. Agar satu ikan tidak dimakan dua orang sekaligus,
                 // pemilik rak (atau host bila pemilik sudah keluar) menjadi wasit: yang pertama meminta yang dapat.
                 const me = PandoraNet.myId, auth = this.eatAuthority(c);
                 if (auth === me) {
-                    c.claimedBy = me;
-                    PandoraNet.sendEvent('fceat', { cid: c.id, eid: me, ck: +c.fish.done.toFixed(2), st: window.currentStageId || null });
+                    fi.claimedBy = me;
+                    PandoraNet.sendEvent('fceat', { cid: c.id, sl: fi.slot, eid: me, ck: +fi.done.toFixed(2), st: window.currentStageId || null });
                 } else {
                     this.eat.pending = true;   // tangan menjangkau, tapi baru mengambil setelah wasit setuju
                     this.eat.reqT = 0;
-                    PandoraNet.sendEvent('fceatreq', { cid: c.id, ck: +c.fish.done.toFixed(2), st: window.currentStageId || null }, auth);
+                    PandoraNet.sendEvent('fceatreq', { cid: c.id, sl: fi.slot, ck: +fi.done.toFixed(2), st: window.currentStageId || null }, auth);
                 }
             }
             return true;
@@ -2240,8 +2516,8 @@
             return (info && info.name) || 'pemain lain';
         },
 
-        newEat(c, inst, rig, local) {
-            return { camp: c, fish: c.fish, inst, rig, local, t: 0, grabbed: false, bites: 0, healed: false, from: null, grabPos: null };
+        newEat(c, fi, inst, rig, local) {
+            return { camp: c, fish: fi, inst, rig, local, t: 0, grabbed: false, bites: 0, healed: false, from: null, grabPos: null };
         },
 
         // Pemain lain mulai makan: animasi yang sama diputar di karakter mereka (rig IK sendiri per karakter)
@@ -2275,7 +2551,7 @@
             mesh.quaternion.copy(q);
             scene.add(mesh);
             const rp = inst.root.position;
-            const e = this.newEat({ id: 'bag', fish: fi, bag: true, x: rp.x, z: rp.z }, inst, rig, local);
+            const e = this.newEat({ id: 'bag', bag: true, x: rp.x, z: rp.z }, fi, inst, rig, local);
             e.grabbed = true;             // ikan sudah di genggaman; fase awal = tangan diam di tempat lalu naik ke mulut
             e.grabPos = p.clone();
             e.from = { p: p.clone(), q: q.clone() };
@@ -2302,7 +2578,7 @@
             this.fxSound(e, 0.3);
         },
 
-        startRemoteEat(c, eaterId) {
+        startRemoteEat(c, fi, eaterId) {
             const RP = window.PandoraRemotePlayers;
             const rp = RP && RP.players && RP.players.get ? RP.players.get(eaterId) : null;
             const inst = rp && rp.instance;
@@ -2313,7 +2589,7 @@
             if (!rig) return false;
             const prev = this.remoteEats.get(eaterId);
             if (prev) this.endEat(prev, true);
-            const re = this.newEat(c, inst, rig, false);
+            const re = this.newEat(c, fi, inst, rig, false);
             re.eaterId = eaterId;
             this.remoteEats.set(eaterId, re);
             return true;
@@ -2337,26 +2613,33 @@
                 }
                 return;
             }
-            const fi = e.fish;
-            if (fi && fi.mesh && e.grabbed && fi.mesh.parent) fi.mesh.parent.remove(fi.mesh);
+            const fi = e.fish, c = e.camp;
+            if (fi && fi.mesh && e.grabbed) {
+                // ikan sudah di tangan: mesh dibuang di sini (tali & lilitan diurus releaseFish)
+                const m = fi.mesh;
+                if (m.parent) m.parent.remove(m);
+                if (m.geometry) m.geometry.dispose();
+                if (m.material && m.material.dispose) m.material.dispose();
+                fi.mesh = null;
+            }
             if (e.local) this.eat = null;
             else {
                 for (const [k, v] of this.remoteEats) if (v === e) this.remoteEats.delete(k);
             }
-            if (aborted && !e.grabbed && !e.local && !e.cancelled && this.camps.indexOf(e.camp) >= 0) {
+            const inCamp = this.camps.indexOf(c) >= 0 && fi && c.slots[fi.slot] === fi;
+            if (aborted && !e.grabbed && !e.local && !e.cancelled && inCamp) {
                 // animasi pemain lain terputus (karakternya hilang dari pandangan) tapi klaimnya tetap sah: ikan habis
-                if (e.camp.fish) { e.camp.fish.mesh.visible = false; if (e.camp.fish.rope) e.camp.fish.rope.visible = false; }
-                this.startDissolve(e.camp, 1.2);
-            } else if (aborted && !e.grabbed && e.camp && e.camp.fish && this.camps.indexOf(e.camp) >= 0) {
+                this.releaseFish(c, fi, 1.2);
+            } else if (aborted && !e.grabbed && inCamp) {
                 // batal sebelum ikan diambil (menjauh, mati, kalah cepat): ikan kembali bisa dimakan siapa pun
-                e.camp.fish.taken = false;
-                if (e.local && !e.denied && isOnline() && (e.pending || e.camp.claimedBy === PandoraNet.myId)) {
-                    PandoraNet.sendEvent('fceatx', { cid: e.camp.id, st: window.currentStageId || null });
+                fi.taken = false;
+                if (e.local && !e.denied && isOnline() && (e.pending || fi.claimedBy === PandoraNet.myId)) {
+                    PandoraNet.sendEvent('fceatx', { cid: c.id, sl: fi.slot, st: window.currentStageId || null });
                 }
-                if (!e.denied && (e.local || e.camp.claimedBy === e.eaterId)) e.camp.claimedBy = null;
+                if (!e.denied && (e.local || fi.claimedBy === e.eaterId)) fi.claimedBy = null;
+            } else if (inCamp || (fi && this.camps.indexOf(c) >= 0 && e.grabbed)) {
+                this.releaseFish(c, fi, 0.15);
             }
-            if (!aborted) this.startDissolve(e.camp, 0.15);
-            else if (e.grabbed && this.camps.indexOf(e.camp) >= 0) this.startDissolve(e.camp, 0.15);
         },
 
         updateEats(dt) {
@@ -2372,7 +2655,7 @@
             const c = e.camp, fi = e.fish;
             const deadLocal = e.local && typeof PlayerHealthState !== 'undefined' && PlayerHealthState.isDead;
             const abort = !w || !w.root || w.isDead || deadLocal || !rig || !rig.bind(w) || (!e.local && !w.root.visible) ||
-                (!e.grabbed && this.camps.indexOf(c) < 0);
+                (!e.grabbed && (this.camps.indexOf(c) < 0 || !fi || !fi.mesh || (c.slots && c.slots[fi.slot] !== fi)));
             if (abort) { this.endEat(e, true); return; }
             e.t += dt;
             if (e.pending) {
@@ -2381,8 +2664,8 @@
                 if (e.reqT > 1.6) {
                     // wasit tidak menjawab (terputus): lanjutkan dan umumkan
                     e.pending = false;
-                    e.camp.claimedBy = PandoraNet.myId;
-                    if (isOnline()) PandoraNet.sendEvent('fceat', { cid: e.camp.id, eid: PandoraNet.myId, ck: +e.fish.done.toFixed(2), st: window.currentStageId || null });
+                    e.fish.claimedBy = PandoraNet.myId;
+                    if (isOnline()) PandoraNet.sendEvent('fceat', { cid: e.camp.id, sl: e.fish.slot, eid: PandoraNet.myId, ck: +e.fish.done.toFixed(2), st: window.currentStageId || null });
                 } else if (e.t > 0.52) e.t = 0.52;
             }
             const t = e.t;
@@ -2644,7 +2927,7 @@
                 if (o.name === 'CookBarLash' || o.name === 'CookFishRope') o.visible = u < 0.45;
                 else if (o.name === 'WoodCookBakedShadow') o.visible = u < 0.8;
             });
-            if (c.fish && c.fish.mesh && !c.fish.taken) c.fish.mesh.visible = u < 0.5;
+            for (const fi of this.fishes(c)) if (fi.mesh && !fi.taken) fi.mesh.visible = u < 0.5;
             return s.t >= DIS_DUR + 0.25;
         },
 
@@ -2654,7 +2937,7 @@
             if (!tpl || typeof scene === 'undefined') return null;
             const ex = this.camps.find(c => c.id === opts.id);
             if (ex) {
-                if (opts.sp && (!ex.fish || ex.fish.sp !== opts.sp)) this.attachFish(ex, opts.sp, opts.cm || 35, opts.kg, opts.ck);
+                this.applyFishList(ex, this.optsFish(opts));
                 return ex;
             }
             // Batas total rak di dunia: rak pemain lain paling lama dibuang dulu agar tetap ringan
@@ -2669,13 +2952,6 @@
             const rack = tpl.wrap.clone(true);
             rack.rotation.y = tpl.rotBaseY;
             group.add(rack);
-
-            // Lilitan tali + simpul di palang atas (geometri dibagi semua rak)
-            const lash = new THREE.Mesh(tpl.lashGeo, getRopeMat());
-            lash.name = 'CookBarLash';
-            lash.receiveShadow = true;
-            lash.raycast = () => {};
-            group.add(lash);
 
             const fire = this.buildFire(tpl.fireBaseY);
             group.add(fire.group);
@@ -2695,10 +2971,10 @@
                 halfW: tpl.halfW || 0.56,
                 halfD: tpl.halfD || 0.36,
                 fire,
-                fish: null,
+                slots: new Array(COOK_SLOTS).fill(null),
                 owner: opts.owner || 'local'
             };
-            if (opts.sp) this.attachFish(camp, opts.sp, opts.cm || 35, opts.kg, opts.ck);
+            this.applyFishList(camp, this.optsFish(opts));
             this.camps.push(camp);
             return camp;
         },
@@ -2715,11 +2991,32 @@
             if (!opts || !opts.id) return;
             const ex = this.camps.find(c => c.id === opts.id);
             if (ex) {
-                if (opts.sp && (!ex.fish || ex.fish.sp !== opts.sp)) this.attachFish(ex, opts.sp, opts.cm || 35, opts.kg, opts.ck);
+                this.applyFishList(ex, this.optsFish(opts));
                 return;
             }
             this.pending.set(opts.id, opts);   // event berulang untuk id yang sama hanya menimpa, tidak menggandakan
             if (!this.template) this.preload();
+        },
+
+        // daftar ikan dari opsi rak: format baru f = [[slot, sp, cm, kg, ck]], format lama sp/cm/kg/ck (slot 0)
+        optsFish(opts) {
+            if (Array.isArray(opts.f)) return opts.f;
+            return opts.sp ? [[0, opts.sp, opts.cm || 35, opts.kg || 0, opts.ck || 0]] : [];
+        },
+
+        // tungku milik sendiri terdekat dari pemain (untuk menambah ikan)
+        ownCampNear(maxDist) {
+            const w = window.wolfCharacter;
+            if (!w || !w.root) return null;
+            const p = w.root.position;
+            let best = null, bestD = maxDist || COOK_ADD_DIST;
+            for (const c of this.camps) {
+                if (c.owner !== 'local' || c.dissolving) continue;
+                if (Math.abs(p.y - c.y) > 1.5) continue;
+                const d = Math.hypot(c.x - p.x, c.z - p.z);
+                if (d < bestD) { bestD = d; best = c; }
+            }
+            return best;
         },
 
         // Tinggi permukaan tanah / objek 3D padat di (x, z)
@@ -2759,6 +3056,17 @@
                     title: 'Tidak Bisa Memasak di Dekat Air',
                     short: 'Tidak bisa memasak di dekat air · Pindah ke tanah kering',
                     reason: 'Tidak bisa memasak di dalam atau di dekat air. Menjauhlah ke tanah kering terlebih dahulu.'
+                };
+            }
+            const own = this.ownCampNear(COOK_ADD_DIST);
+            if (own) {
+                if (this.freeSlot(own) >= 0) return { ok: true, addTo: own };
+                return {
+                    ok: false,
+                    full: true,
+                    title: 'Tungku Penuh',
+                    short: 'Tungku penuh (' + COOK_SLOTS + ' ikan) · Ambil ikan yang matang dulu',
+                    reason: 'Satu tungku memanggang maksimal ' + COOK_SLOTS + ' ikan. Makan atau simpan ikan yang sudah matang terlebih dahulu.'
                 };
             }
             const yaw = w.root.rotation.y || 0;
@@ -2812,6 +3120,7 @@
             }
             // memasak = tangan kosong: joran disimpan dulu (mode hand), seperti saat makan
             if (F && F.state && F.state !== 'none' && F.unequip) F.unequip(true);
+            if (chk.addTo) return this.addFishToCamp(chk.addTo, item);
             const yaw = w.root.rotation.y || 0;
             const p = w.root.position;
 
@@ -2830,26 +3139,47 @@
             const me = (window.PandoraNet && PandoraNet.myId) ? String(PandoraNet.myId).slice(-6) : 'l';
             const id = 'cook_' + me + '_' + (this.seq++) + '_' + Math.random().toString(36).slice(2, 6);
             const ry = yaw;
-            this.spawnCamp({ id, x: tx, y: ty, z: tz, ry, sp: item.sp, cm: item.cm, kg: item.kg, owner: 'local' }).then((camp) => {
+            this.spawnCamp({ id, x: tx, y: ty, z: tz, ry, f: [[0, item.sp, item.cm, item.kg, 0]], owner: 'local' }).then((camp) => {
                 if (camp) this.broadcast(camp);
             });
-            if (F && F.toast) {
-                const info = FISH_SPECIES_INFO[item.sp];
-                F.toast('Api unggun dinyalakan', (info ? info.name : item.sp) + ' mulai dimasak di atas api', 'good');
+            // tanpa notifikasi besar: panel tungku langsung muncul di dekat api
+            if (F && F.sound) F.sound('thud', 0.4);
+            return true;
+        },
+
+        // ikan dari tas ditambahkan ke tungku sendiri (slot kosong berikutnya, tali baru di palang)
+        addFishToCamp(c, item) {
+            if (!c || c.dissolving || c.owner !== 'local' || !item) return false;
+            const fi = this.attachFish(c, item.sp, item.cm, item.kg, 0);
+            if (!fi) return false;
+            if (isOnline()) {
+                PandoraNet.sendEvent('fcadd', { cid: c.id, sl: fi.slot, sp: fi.sp, cm: Math.round(+item.cm || 35), kg: +(+fi.kg).toFixed(2), ck: 0, st: window.currentStageId || null });
             }
+            const F = window.PandoraFishing;
+            if (F && F.sound) F.sound('thud', 0.35);
+            this.flashPanel(fi.slot, 'add');
+            return true;
+        },
+
+        // masak ikan mentah dari tas langsung dari panel tungku
+        cookFromBag(c, item) {
+            const B = window.PandoraFishBag, F = window.PandoraFishing;
+            if (!B || !item || item.ck != null) return false;
+            if (!this.addFishToCamp(c, item)) return false;
+            const items = B.items();
+            const idx = items.indexOf(item);
+            if (idx >= 0) items.splice(idx, 1);
+            if (B.creel && B.creel.show === item.id) B.creel.show = null;
+            if (F) { F.saveCreel(); if (F.updateCreelBadge) F.updateCreelBadge(); }
             return true;
         },
 
         campPayload(c) {
-            const fi = c.fish && !c.fish.taken ? c.fish : null;
             return {
                 cid: c.id,
                 x: +c.x.toFixed(2), y: +c.y.toFixed(2), z: +c.z.toFixed(2),
                 ry: +c.ry.toFixed(2),
-                sp: fi ? fi.sp : null,
-                cm: fi ? Math.round(+fi.cm || 35) : 35,
-                kg: fi ? +(+fi.kg).toFixed(2) : 0,
-                ck: fi ? +fi.done.toFixed(2) : 0
+                f: this.liveFishes(c).map(fi => [fi.slot, fi.sp, Math.round(+fi.cm || 35), +(+fi.kg).toFixed(2), +fi.done.toFixed(2)])
             };
         },
 
@@ -2927,7 +3257,7 @@
                     if (!cid) return;
                     this.queueCamp({
                         id: cid, x: +item.x || 0, y: +item.y || 0, z: +item.z || 0, ry: +item.ry || 0,
-                        sp: item.sp || null, cm: +item.cm || 35, kg: +item.kg || 0, ck: +item.ck || 0, owner: msg.id || 'remote'
+                        f: item.f, sp: item.sp || null, cm: +item.cm || 35, kg: +item.kg || 0, ck: +item.ck || 0, owner: msg.id || 'remote'
                     });
                 });
                 return;
@@ -2940,26 +3270,41 @@
                 if (ex) this.removeCamp(ex);
                 return;
             }
-            if (ev === 'fceatreq') {
-                // Saya wasit: pemain msg.id minta memakan ikan di rak ini
+            if (ev === 'fcadd') {
+                // pemilik tungku menambah ikan di slot berikutnya
+                const item = [msg.sl, msg.sp, msg.cm, msg.kg, msg.ck];
                 const ex = this.camps.find(c => c.id === cid);
-                const mine = (this.eat && this.eat.camp === ex) || (this.storeReq && this.storeReq.camp === ex);
-                const free = ex && ex.fish && !ex.dissolving && !ex.claimedBy && !mine && !this.eatOf(ex);
-                if (!free) {
-                    PandoraNet.sendEvent('fceatno', { cid, by: (ex && ex.claimedBy) || (mine ? PandoraNet.myId : '') }, msg.id);
-                    return;
+                if (ex) { if (!ex.dissolving) this.applyFishList(ex, [item]); return; }
+                const pend = this.pending.get(cid);
+                if (pend) {
+                    const list = this.optsFish(pend).filter(it => it[0] !== item[0]);
+                    list.push(item);
+                    pend.f = list;
                 }
-                ex.claimedBy = msg.id;
-                const ck = msg.ck != null && isFinite(+msg.ck) ? +msg.ck : +ex.fish.done.toFixed(2);
-                PandoraNet.sendEvent('fceat', { cid, eid: msg.id, ck, store: msg.store ? 1 : 0, st: myStage });
-                this.applyRemoteEat(ex, msg.id, ck, !!msg.store);      // siaran sendiri tidak kembali ke pengirim
                 return;
             }
-            if (ev === 'fceatno' && this.storeReq && this.storeReq.camp.id === cid) {
+            const sl = msg.sl != null ? (+msg.sl | 0) : 0;
+            if (ev === 'fceatreq') {
+                // Saya wasit: pemain msg.id minta memakan / menyimpan ikan di slot ini
+                const ex = this.camps.find(c => c.id === cid);
+                const fi = ex && ex.slots[sl];
+                const mine = fi && ((this.eat && this.eat.fish === fi) || (this.storeReq && this.storeReq.fish === fi));
+                const free = fi && !ex.dissolving && !fi.claimedBy && !mine && !this.eatOfFish(fi);
+                if (!free) {
+                    PandoraNet.sendEvent('fceatno', { cid, sl, by: (fi && fi.claimedBy) || (mine ? PandoraNet.myId : '') }, msg.id);
+                    return;
+                }
+                fi.claimedBy = msg.id;
+                const ck = msg.ck != null && isFinite(+msg.ck) ? +msg.ck : +fi.done.toFixed(2);
+                PandoraNet.sendEvent('fceat', { cid, sl, eid: msg.id, ck, store: msg.store ? 1 : 0, st: myStage });
+                this.applyRemoteEat(ex, fi, msg.id, ck, !!msg.store);      // siaran sendiri tidak kembali ke pengirim
+                return;
+            }
+            if (ev === 'fceatno' && this.storeReq && this.storeReq.camp.id === cid && this.storeReq.fish.slot === sl) {
                 // kalah cepat menyimpan: ikan kembali seperti semula di rak
-                const ex = this.storeReq.camp;
+                const fi = this.storeReq.fish;
                 this.storeReq = null;
-                if (ex.fish && !ex.dissolving) ex.fish.taken = false;
+                fi.taken = false;
                 const F = window.PandoraFishing;
                 if (F && F.toast) F.toast('Ikan sudah diambil', 'Ikan ini sedang diambil ' + this.playerName(msg.by), 'warn');
                 return;
@@ -2967,7 +3312,7 @@
             if (ev === 'fceatno') {
                 // kalah cepat: tangan ditarik kembali sebelum mengambil ikan
                 const e = this.eat;
-                if (e && e.camp && e.camp.id === cid && !e.grabbed) {
+                if (e && e.camp && e.camp.id === cid && e.fish && e.fish.slot === sl && !e.grabbed) {
                     e.denied = true;
                     this.endEat(e, true);
                     const F = window.PandoraFishing;
@@ -2978,55 +3323,64 @@
             if (ev === 'fceatx') {
                 // pemain itu batal makan sebelum mengambil ikan: lepaskan klaimnya
                 const ex = this.camps.find(c => c.id === cid);
-                if (!ex) return;
+                const fi = ex && ex.slots[sl];
+                if (!fi) return;
                 const re = this.remoteEats.get(msg.id);
-                if (re && re.camp === ex && !re.grabbed) { re.cancelled = true; this.endEat(re, true); }
-                if (ex.claimedBy === msg.id) ex.claimedBy = null;
-                if (ex.fish && !ex.dissolving && !this.eatOf(ex)) {
-                    ex.fish.taken = false;
-                    ex.fish.mesh.visible = true;
-                    if (ex.fish.rope) ex.fish.rope.visible = true;
+                if (re && re.fish === fi && !re.grabbed) { re.cancelled = true; this.endEat(re, true); }
+                if (fi.claimedBy === msg.id) fi.claimedBy = null;
+                if (!ex.dissolving && !this.eatOfFish(fi) && fi.mesh) {
+                    fi.taken = false;
+                    fi.mesh.visible = true;
+                    if (fi.rope) fi.rope.visible = true;
                 }
                 return;
             }
             if (ev === 'fceat') {
-                // Ikan di rak ini resmi dimakan pemain eid: animasi makan diputar di karakternya, lalu rak memudar
-                this.pending.delete(cid);
+                // Ikan di slot ini resmi dimakan / disimpan pemain eid
                 const eid = msg.eid || msg.id;
                 const ex = this.camps.find(c => c.id === cid);
-                if (!ex) return;
+                if (!ex) {
+                    const pend = this.pending.get(cid);
+                    if (pend) pend.f = this.optsFish(pend).filter(it => it[0] !== sl);
+                    return;
+                }
+                const fi = ex.slots[sl];
+                if (!fi) return;
                 if (window.PandoraNet && eid === PandoraNet.myId) {
                     // persetujuan untuk saya
-                    if (this.storeReq && this.storeReq.camp === ex) { ex.claimedBy = eid; this.doStore(ex, this.storeReq.ck); return; }
-                    if (this.eat && this.eat.camp === ex) this.eat.pending = false;
-                    ex.claimedBy = eid;
+                    if (this.storeReq && this.storeReq.fish === fi) { fi.claimedBy = eid; this.doStore(ex, fi, this.storeReq.ck); return; }
+                    if (this.eat && this.eat.fish === fi) this.eat.pending = false;
+                    fi.claimedBy = eid;
                     return;
                 }
                 // saya ikut meminta ikan yang sama tapi kalah cepat
-                if (this.storeReq && this.storeReq.camp === ex) {
+                if (this.storeReq && this.storeReq.fish === fi) {
                     this.storeReq = null;
                     const F = window.PandoraFishing;
                     if (F && F.toast) F.toast('Ikan sudah diambil', 'Ikan ini diambil ' + this.playerName(eid), 'warn');
                 }
                 const e = this.eat;
-                if (e && e.camp === ex) {
+                if (e && e.fish === fi) {
                     if (e.grabbed) return;      // (tidak terjadi dengan wasit; jaga-jaga)
                     e.denied = true;
                     this.endEat(e, true);
                     const F = window.PandoraFishing;
                     if (F && F.toast) F.toast('Ikan sudah diambil', 'Ikan ini dimakan ' + this.playerName(eid), 'warn');
                 }
-                this.applyRemoteEat(ex, eid, msg.ck, !!msg.store);
+                this.applyRemoteEat(ex, fi, eid, msg.ck, !!msg.store);
                 return;
             }
             if (ev === 'fcck' && Array.isArray(msg.list)) {
-                // kematangan dari pemilik rak (sumber kebenaran): semua pemain melihat bar & warna yang sama
+                // kematangan dari pemilik rak (sumber kebenaran): [cid, slot, done] (format lama: [cid, done])
                 for (const it of msg.list) {
                     if (!Array.isArray(it)) continue;
                     const c = this.camps.find(x => x.id === it[0]);
-                    if (!c || !c.fish || c.fish.taken || c.dissolving) continue;
-                    const v = +it[1];
-                    if (isFinite(v)) c.fish.doneNet = Math.min(COOK_BAR_MAX, v);
+                    if (!c || c.dissolving) continue;
+                    const slot = it.length >= 3 ? (+it[1] | 0) : 0;
+                    const v = +(it.length >= 3 ? it[2] : it[1]);
+                    const fi = c.slots[slot];
+                    if (!fi || fi.taken) continue;
+                    if (isFinite(v)) fi.doneNet = Math.min(COOK_BAR_MAX, v);
                 }
                 return;
             }
@@ -3034,26 +3388,22 @@
                 this.queueCamp({
                     id: cid,
                     x: +msg.x || 0, y: +msg.y || 0, z: +msg.z || 0, ry: +msg.ry || 0,
-                    sp: msg.sp || null, cm: +msg.cm || 35, kg: +msg.kg || 0, ck: +msg.ck || 0,
+                    f: msg.f, sp: msg.sp || null, cm: +msg.cm || 35, kg: +msg.kg || 0, ck: +msg.ck || 0,
                     owner: msg.id || 'remote'
                 });
             }
         },
 
-        // Rak ini dimakan pemain lain (eid): putar animasinya di karakter itu, lalu rak memudar
-        applyRemoteEat(ex, eid, ck, store) {
-            ex.claimedBy = eid;
-            if (this.eatOf(ex) || ex.dissolving) return;
-            if (ex.fish) {
-                if (ck != null && isFinite(+ck)) ex.fish.done = +ck;
-                ex.fish.taken = true;
-                // disimpan ke tas pemain itu: ikan langsung hilang dari rak (tanpa animasi makan)
-                if (!store && this.startRemoteEat(ex, eid)) return;
-                // karakter pemain itu tidak terlihat / jauh: ikan hilang saja
-                ex.fish.mesh.visible = false;
-                if (ex.fish.rope) ex.fish.rope.visible = false;
-            }
-            this.startDissolve(ex, 1.2);
+        // Ikan ini dimakan / disimpan pemain lain (eid): animasi diputar di karakter itu, ikan lepas dari tungku
+        applyRemoteEat(ex, fi, eid, ck, store) {
+            fi.claimedBy = eid;
+            if (this.eatOfFish(fi) || ex.dissolving) return;
+            if (ck != null && isFinite(+ck)) fi.done = +ck;
+            fi.taken = true;
+            // disimpan ke tas pemain itu: ikan langsung hilang dari rak (tanpa animasi makan)
+            if (!store && this.startRemoteEat(ex, fi, eid)) return;
+            // karakter pemain itu tidak terlihat / jauh: ikan hilang saja
+            this.releaseFish(ex, fi, 1.2);
         },
 
         // animasi makan (lokal / pemain lain) yang sedang memakai rak ini
@@ -3073,8 +3423,12 @@
                 // Material api, rak, tali & lilitan palang dibagi bersama: hanya milik rak ini yang dibuang
                 if (camp.fire && camp.fire.geos) camp.fire.geos.forEach(g => g.dispose());
                 if (camp.dissolving) camp.dissolving.mats.forEach(m => m.dispose());
-                const eatNow = this.eatOf(camp);
-                if (camp.fish && !(eatNow && eatNow.fish === camp.fish)) this.disposeFish(camp);
+                for (const fi of this.fishes(camp)) {
+                    const e = this.eatOfFish(fi);
+                    if (e && e.grabbed) continue;    // mesh di tangan pemain: dibuang animasi makan
+                    if (e) this.endEat(e, true);
+                    this.disposeFish(camp, fi);
+                }
                 if (camp.barEl) { camp.barEl.remove(); camp.barEl = null; }
             }
         },
@@ -3159,11 +3513,11 @@
             }
             const sr = this.storeReq;
             if (sr) {
-                if (this.camps.indexOf(sr.camp) < 0 || sr.camp.dissolving || !sr.camp.fish) this.storeReq = null;
+                if (this.camps.indexOf(sr.camp) < 0 || sr.camp.dissolving || sr.camp.slots[sr.fish.slot] !== sr.fish) this.storeReq = null;
                 else if (performance.now() - sr.at > 1600) {
-                    sr.camp.claimedBy = isOnline() ? PandoraNet.myId : null;
-                    if (isOnline()) PandoraNet.sendEvent('fceat', { cid: sr.camp.id, eid: PandoraNet.myId, ck: sr.ck, store: 1, st: window.currentStageId || null });
-                    this.doStore(sr.camp, sr.ck);
+                    sr.fish.claimedBy = isOnline() ? PandoraNet.myId : null;
+                    if (isOnline()) PandoraNet.sendEvent('fceat', { cid: sr.camp.id, sl: sr.fish.slot, eid: PandoraNet.myId, ck: sr.ck, store: 1, st: window.currentStageId || null });
+                    this.doStore(sr.camp, sr.fish, sr.ck);
                 }
             }
             const dt = Math.min(Math.max(delta || 0.016, 1e-4), 0.05);
@@ -3176,7 +3530,7 @@
             }
 
             this.updateEats(dt);
-            if (!this.camps.length) { this.updateEatPrompt(null); return; }
+            if (!this.camps.length) { this.updateEatPrompt(null); this.updatePanel(null); return; }
 
             // pemilik rak mengirim kematangan berkala, pemain lain menyamakan diri (koreksi halus, tanpa loncat)
             this.ckSendT = (this.ckSendT || 0) - dt;
@@ -3184,7 +3538,10 @@
                 this.ckSendT = 3;
                 if (isOnline()) {
                     const list = [];
-                    for (const c of this.camps) if (c.owner === 'local' && c.fish && !c.fish.taken && !c.dissolving) list.push([c.id, +c.fish.done.toFixed(3)]);
+                    for (const c of this.camps) {
+                        if (c.owner !== 'local' || c.dissolving) continue;
+                        for (const fi of this.liveFishes(c)) list.push([c.id, fi.slot, +fi.done.toFixed(3)]);
+                    }
                     if (list.length) PandoraNet.sendEvent('fcck', { list, st: window.currentStageId || null });
                 }
             }
@@ -3218,8 +3575,9 @@
                 }
 
                 // Ikan menggantung: ayunan halus, kematangan bertambah, warna matang -> gosong
-                const fi = c.fish;
-                if (fi && !fi.taken) {
+                for (let si = 0; si < COOK_SLOTS; si++) {
+                    const fi = c.slots[si];
+                    if (!fi || fi.taken || !fi.mesh) continue;
                     if (!c.dissolving) {
                         fi.done = Math.min(COOK_BAR_MAX, fi.done + dt / COOK_SECS);
                         if (fi.doneNet != null) {
@@ -3230,7 +3588,8 @@
                     }
                     fi.pivot.rotation.z = Math.sin(t * 1.7 + fi.swayPh) * 0.035;
                     fi.pivot.rotation.x = Math.cos(t * 1.3 + fi.swayPh) * 0.025;
-                    fi.pivot.rotation.y = Math.sin(t * 0.6 + fi.swayPh) * 0.22;
+                    // putaran kecil saja: ikan berjejer tidak saling menembus
+                    fi.pivot.rotation.y = Math.sin(t * 0.6 + fi.swayPh) * 0.12;
                     this.shadeFish(fi);
                     if (fi.mesh.material && fi.mesh.material.emissive) {
                         const g = FIRE_FX.uGlow.value * (1 - Math.min(1, Math.max(0, fi.done - COOK_PERFECT_END) * 2.2));
@@ -3240,6 +3599,7 @@
                 this.updateBar(c, play && !bagOpen ? cam : null, vw, vh);
             }
             this.updateEatPrompt(this.nearestEdible());
+            this.updatePanel(play && !bagOpen ? cam : null);
         }
     };
     PandoraFishCook.pending = new Map();
@@ -3362,7 +3722,8 @@
             let r = null;
             if (pb && getComputedStyle(pb).display !== 'none') {
                 r = pb.getBoundingClientRect();
-                if (!(r.width > 0)) r = null;
+                // ponsel: tombol jeda kini di bawah minimap (kiri), bar HP tetap di kanan atas lewat CSS
+                if (!(r.width > 0) || r.left < window.innerWidth / 2) r = null;
             }
             const key = r ? Math.round(r.left) + ',' + Math.round(r.top) + ',' + Math.round(r.height) + ',' + window.innerWidth + ',' + el.offsetHeight : '';
             if (key === this.dockKey) return;

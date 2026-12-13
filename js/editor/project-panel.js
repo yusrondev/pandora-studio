@@ -4,7 +4,7 @@
    Setiap stage adalah satu file di maps/; urutannya ada di config/project.json
    ========================================================= */
 const ProjectPanel = {
-    project: { name: 'Pandora Game', startStageId: '', stageOrder: [], playableStages: [], allowedDomains: '', titleBackground: '', titleBackgroundDim: 45, titleBackgroundPos: 'center', titleTheme: 'classic', titleLogo: '', studioLogo: '' },
+    project: { name: 'Pandora Game', startStageId: '', stageOrder: [], playableStages: [], allowedDomains: '', googleClientId: '', titleBackground: '', titleBackgroundDim: 45, titleBackgroundPos: 'center', titleTheme: 'classic', titleLogo: '', studioLogo: '' },
     stages: [],
     loaded: false,
 
@@ -22,6 +22,17 @@ const ProjectPanel = {
         this.domainsEl = document.getElementById('project-allowed-domains');
         this.domainsEl.addEventListener('change', () => {
             this.project.allowedDomains = this.domainsEl.value.trim();
+            this.saveProject();
+        });
+        this.clientIdEl = document.getElementById('project-google-client');
+        this.clientIdEl.addEventListener('change', () => {
+            const v = this.clientIdEl.value.trim();
+            if (v && !/^[0-9]+-[a-z0-9]+\.apps\.googleusercontent\.com$/.test(v)) {
+                if (typeof PandoraToast !== 'undefined') PandoraToast.show('Format Client ID tidak valid. Contoh: 1234-abcd.apps.googleusercontent.com', 'error');
+                this.clientIdEl.value = this.project.googleClientId || '';
+                return;
+            }
+            this.project.googleClientId = v;
             this.saveProject();
         });
         document.getElementById('btn-stage-new').addEventListener('click', () => this.promptNewStage());
@@ -54,6 +65,7 @@ const ProjectPanel = {
         }
         this.nameEl.value = this.project.name;
         this.domainsEl.value = this.project.allowedDomains || '';
+        this.clientIdEl.value = this.project.googleClientId || '';
         this.renderTitleBackground();
     },
 

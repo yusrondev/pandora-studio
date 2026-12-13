@@ -3,3 +3,6 @@ maps/.index/
 
 # Klip animasi Studio hasil panggang (api/clip.php)
 .cache/
+
+# Database akun relay multiplayer lokal (runtime/multiplayer/server.js)
+runtime/multiplayer/data/

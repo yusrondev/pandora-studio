@@ -27,6 +27,7 @@ if ($method === 'POST') {
     $rawTheme = array_key_exists('titleTheme', $payload) ? $payload['titleTheme'] : ($existing['titleTheme'] ?? 'classic');
     $rawTitleLogo = array_key_exists('titleLogo', $payload) ? (string) $payload['titleLogo'] : (string) ($existing['titleLogo'] ?? '');
     $rawStudioLogo = array_key_exists('studioLogo', $payload) ? (string) $payload['studioLogo'] : (string) ($existing['studioLogo'] ?? '');
+    $rawClientId = array_key_exists('googleClientId', $payload) ? trim((string) $payload['googleClientId']) : (string) ($existing['googleClientId'] ?? '');
 
     $project = [
         'name' => trim((string) ($payload['name'] ?? 'Pandora Game')) ?: 'Pandora Game',
@@ -43,7 +44,9 @@ if ($method === 'POST') {
         'titleTheme' => in_array($rawTheme, ['classic', 'wood'], true) ? $rawTheme : 'classic',
         // logo judul & logo studio (splash pembuka), gambar di assets/ui
         'titleLogo' => preg_match('#^assets/ui/[A-Za-z0-9_-]+\.(jpg|png|webp)$#', $rawTitleLogo) ? $rawTitleLogo : '',
-        'studioLogo' => preg_match('#^assets/ui/[A-Za-z0-9_-]+\.(jpg|png|webp)$#', $rawStudioLogo) ? $rawStudioLogo : ''
+        'studioLogo' => preg_match('#^assets/ui/[A-Za-z0-9_-]+\.(jpg|png|webp)$#', $rawStudioLogo) ? $rawStudioLogo : '',
+        // login akun pemain (Google): OAuth Client ID tipe "Web application" dari Google Cloud Console
+        'googleClientId' => preg_match('#^[0-9]+-[a-z0-9]+\.apps\.googleusercontent\.com$#', $rawClientId) ? $rawClientId : ''
     ];
     $saved = file_put_contents($projectFile, json_encode($project, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
     echo json_encode(['success' => $saved !== false, 'project' => $project], JSON_UNESCAPED_UNICODE);

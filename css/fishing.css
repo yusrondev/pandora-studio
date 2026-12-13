@@ -2483,18 +2483,19 @@ body.fishing-catch-cam #fishing-hud .fh-card { top: max(7%, calc(env(safe-area-i
    MASAK & MAKAN IKAN + BAR HP (senada HUD memancing: panel arang bersudut potong, huruf condensed kapital)
    ========================================================= */
 
-/* ---------- Bar kematangan di atas rak wood-cook ---------- */
+/* ---------- Penanda di atas tungku: satu bar tegak mungil per ikan ---------- */
 .fc-cook {
     position: fixed;
     left: 0;
     top: 0;
     z-index: 9988;
-    width: 138px;
-    padding: 5px 7px 6px;
+    display: flex;
+    align-items: flex-end;
+    gap: 3px;
+    padding: 4px 5px;
     background: var(--fish-char);
-    clip-path: polygon(6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%, 0 6px);
+    clip-path: polygon(4px 0, 100% 0, 100% calc(100% - 4px), calc(100% - 4px) 100%, 0 100%, 0 4px);
     box-shadow: inset 0 0 0 1px var(--ui-line);
-    color: var(--fish-cream);
     pointer-events: none;
     user-select: none;
     opacity: 0;
@@ -2504,61 +2505,153 @@ body.fishing-catch-cam #fishing-hud .fh-card { top: max(7%, calc(env(safe-area-i
     will-change: transform;
 }
 .fc-cook.on { opacity: 1; visibility: visible; transition: opacity 0.2s ease-out; }
-.fcc-lab {
-    display: flex;
-    justify-content: space-between;
-    align-items: baseline;
-    gap: 6px;
-    margin-bottom: 4px;
-    font: 700 10px/1 var(--ui-cond);
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    white-space: nowrap;
-}
-.fcc-name { color: var(--ui-dim); overflow: hidden; text-overflow: ellipsis; }
-.fcc-state { font-weight: 700; color: var(--fish-slate); }
-.fcc-track {
-    position: relative;
-    height: 6px;
-    background: rgba(0, 0, 0, 0.55);
-    box-shadow: inset 0 0 0 1px rgba(239, 230, 210, 0.1);
-    overflow: visible;
-}
-.fcc-zone {
-    position: absolute;
-    top: -2px;
-    bottom: -2px;
-    border-left: 1px solid rgba(125, 143, 94, 0.9);
-    border-right: 1px solid rgba(125, 143, 94, 0.9);
-    background: rgba(125, 143, 94, 0.22);
-}
-.fcc-fill {
-    position: absolute;
-    inset: 0;
-    transform-origin: 0 50%;
-    transform: scaleX(0);
-    background: linear-gradient(90deg, var(--fish-slate), var(--fish-amber));
-}
-.fcc-tick {
-    position: absolute;
-    top: -3px;
-    width: 2px;
-    height: 12px;
-    margin-left: -1px;
-    background: var(--fish-cream);
-    box-shadow: 0 0 4px rgba(0, 0, 0, 0.8);
-}
-.fc-cook[data-st="half"] .fcc-state { color: var(--fish-amber); }
-.fc-cook[data-st="done"] .fcc-state { color: #a9c57a; }
-.fc-cook[data-st="done"] .fcc-fill { background: linear-gradient(90deg, var(--fish-amber-deep), #a9c57a); }
-.fc-cook[data-st="over"] .fcc-state { color: #e98a6f; }
-.fc-cook[data-st="over"] .fcc-fill { background: linear-gradient(90deg, var(--fish-amber-deep), var(--fish-brick)); }
-.fc-cook[data-st="burnt"] .fcc-state { color: #e98a6f; }
-.fc-cook[data-st="burnt"] .fcc-fill { background: linear-gradient(90deg, #4a2a1c, #1d130e); }
-.fc-cook[data-st="burnt"] .fcc-tick { background: var(--fish-brick); }
+.fcc-pip { position: relative; width: 6px; height: 22px; background: rgba(0, 0, 0, 0.55); box-shadow: inset 0 0 0 1px rgba(239, 230, 210, 0.1); }
+.fcc-pz { position: absolute; left: -1px; right: -1px; background: rgba(125, 143, 94, 0.32); border-top: 1px solid rgba(125, 143, 94, 0.9); border-bottom: 1px solid rgba(125, 143, 94, 0.9); }
+.fcc-pf { position: absolute; inset: 0; transform-origin: 50% 100%; transform: scaleY(0); background: linear-gradient(0deg, var(--fish-slate), var(--fish-amber)); }
+.fcc-pip[data-st="done"] .fcc-pf { background: linear-gradient(0deg, var(--fish-amber-deep), #a9c57a); }
+.fcc-pip[data-st="over"] .fcc-pf { background: linear-gradient(0deg, var(--fish-amber-deep), var(--fish-brick)); }
+.fcc-pip[data-st="burnt"] .fcc-pf { background: linear-gradient(0deg, #4a2a1c, #1d130e); }
 body:not(.play-mode-active) .fc-cook,
 body.fish-bag-open .fc-cook,
 body.cinematic-playing .fc-cook { display: none; }
+
+/* ---------- Panel tungku: daftar ikan yang sedang dipanggang ----------
+   Gaya HUD game: papan arang bertepi emas tipis, slot per ikan, tombol ikon padat (tanpa teks panjang) */
+#fc-panel {
+    --u: 1;
+    position: fixed;
+    right: max(16px, env(safe-area-inset-right));
+    top: 50%;
+    z-index: 9989;
+    width: calc(212px * var(--u));
+    padding: calc(6px * var(--u));
+    background: linear-gradient(180deg, rgba(44, 32, 21, 0.94), rgba(20, 14, 9, 0.94));
+    border: 1px solid rgba(216, 170, 114, 0.42);
+    border-radius: calc(9px * var(--u));
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 226, 170, 0.1);
+    color: var(--fish-cream);
+    font: 700 calc(11px * var(--u))/1.15 var(--ui-cond);
+    letter-spacing: 0.05em;
+    user-select: none;
+    opacity: 0;
+    visibility: hidden;
+    transform: translate(8px, -50%);
+    transition: opacity 0.16s ease-out, transform 0.16s ease-out, visibility 0s linear 0.16s;
+    pointer-events: none;
+}
+#fc-panel.on { opacity: 1; visibility: visible; transform: translate(0, -50%); transition: opacity 0.16s ease-out, transform 0.16s ease-out; pointer-events: auto; }
+body:not(.play-mode-active) #fc-panel,
+body.fish-bag-open #fc-panel,
+body.cinematic-playing #fc-panel,
+body.world-map-open #fc-panel { display: none; }
+#fc-panel button { font: inherit; color: inherit; letter-spacing: inherit; -webkit-tap-highlight-color: transparent; cursor: pointer; }
+#fc-panel button:disabled { cursor: default; }
+#fc-panel svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+/* kepala: api + judul + 5 lampu slot */
+.fcp-head { display: flex; align-items: center; gap: calc(5px * var(--u)); height: calc(18px * var(--u)); padding: 0 calc(2px * var(--u)) calc(5px * var(--u)); text-transform: uppercase; letter-spacing: 0.14em; }
+.fcp-head > svg { width: calc(12px * var(--u)); height: calc(12px * var(--u)); fill: var(--fish-amber); stroke: none; flex: none; filter: drop-shadow(0 0 3px rgba(232, 150, 60, 0.6)); }
+.fcp-head > svg path + path { stroke: var(--fish-amber); }
+.fcp-title { color: var(--fish-amber); font-size: calc(11px * var(--u)); }
+.fcp-pips { display: flex; gap: calc(3px * var(--u)); margin-left: calc(2px * var(--u)); }
+.fcp-pips i { width: calc(5px * var(--u)); height: calc(5px * var(--u)); border-radius: 50%; background: rgba(239, 230, 210, 0.16); box-shadow: inset 0 0 0 1px rgba(239, 230, 210, 0.15); }
+.fcp-pips i.on { background: var(--fish-amber); box-shadow: 0 0 4px rgba(232, 184, 92, 0.7); }
+.fcp-keys { margin-left: auto; display: flex; align-items: center; gap: 2px; color: var(--ui-dim); }
+.fcp-keys kbd { min-width: 12px; height: 12px; padding: 0 2px; border-radius: 2px; background: rgba(239, 230, 210, 0.14); font: 700 8.5px/12px var(--ui-cond); color: var(--fish-cream); text-align: center; }
+.fcp-keys svg { width: 12px; height: 12px; margin-right: 4px; stroke-width: 1.8; }
+body.touch-ui .fcp-keys { display: none; }
+
+/* slot ikan */
+.fcp-list { display: flex; flex-direction: column; gap: calc(3px * var(--u)); }
+.fcp-row {
+    --st: var(--fish-slate);
+    position: relative;
+    display: grid;
+    grid-template-columns: calc(16px * var(--u)) minmax(0, 1fr) auto calc(25px * var(--u)) calc(25px * var(--u));
+    grid-template-rows: auto auto;
+    column-gap: calc(5px * var(--u));
+    row-gap: calc(3px * var(--u));
+    align-items: center;
+    padding: calc(4px * var(--u)) calc(4px * var(--u)) calc(4px * var(--u)) calc(5px * var(--u));
+    background: rgba(0, 0, 0, 0.32);
+    border-radius: calc(6px * var(--u));
+    box-shadow: inset 0 0 0 1px rgba(239, 230, 210, 0.06);
+}
+.fcp-fish { grid-column: 1; grid-row: 1 / 3; width: calc(16px * var(--u)); height: calc(16px * var(--u)); background: var(--st);
+    -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M2.5 12c2.8-3.9 6.3-5.8 10-5.8 2.6 0 4.8.9 6.5 2.6L22 6.5v11l-3-2.3c-1.7 1.7-3.9 2.6-6.5 2.6-3.7 0-7.2-1.9-10-5.8Z'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M2.5 12c2.8-3.9 6.3-5.8 10-5.8 2.6 0 4.8.9 6.5 2.6L22 6.5v11l-3-2.3c-1.7 1.7-3.9 2.6-6.5 2.6-3.7 0-7.2-1.9-10-5.8Z'/%3E%3C/svg%3E") center / contain no-repeat; }
+.fcp-name { grid-column: 2; grid-row: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-transform: uppercase; font-size: calc(11px * var(--u)); }
+.fcp-st { grid-column: 3; grid-row: 1; justify-self: end; font-style: normal; font-size: calc(8.5px * var(--u)); letter-spacing: 0.08em; text-transform: uppercase; color: var(--st); white-space: nowrap; }
+.fcp-bar { grid-column: 2 / 4; grid-row: 2; position: relative; height: calc(5px * var(--u)); border-radius: 3px; background: rgba(0, 0, 0, 0.6); box-shadow: inset 0 0 0 1px rgba(239, 230, 210, 0.08); overflow: hidden; }
+.fcp-zone { position: absolute; top: 0; bottom: 0; background: rgba(169, 197, 122, 0.28); box-shadow: inset 1px 0 0 rgba(169, 197, 122, 0.85), inset -1px 0 0 rgba(169, 197, 122, 0.85); }
+.fcp-fill { position: absolute; inset: 0; border-radius: 3px; transform-origin: 0 50%; transform: scaleX(0); background: linear-gradient(90deg, rgba(126, 203, 195, 0.7), var(--st)); }
+.fcp-btn {
+    grid-row: 1 / 3;
+    width: calc(25px * var(--u)); height: calc(25px * var(--u));
+    display: grid; place-items: center; padding: 0;
+    border-radius: calc(6px * var(--u));
+    transition: background 0.12s, opacity 0.12s, transform 0.08s, box-shadow 0.12s;
+}
+.fcp-btn svg { width: 66%; height: 66%; }
+.fcp-btn.eat { grid-column: 4; background: linear-gradient(180deg, #f0c674, #c98a47); border: 0; color: #2a1a0c; box-shadow: 0 1px 0 rgba(255, 236, 190, 0.5) inset, 0 2px 3px rgba(0, 0, 0, 0.35); }
+.fcp-btn.eat svg { stroke-width: 2.2; }
+.fcp-btn.store { grid-column: 5; background: rgba(126, 203, 195, 0.14); border: 1px solid rgba(126, 203, 195, 0.6); color: #bfeee8; }
+.fcp-btn:not(:disabled):active { transform: scale(0.88); }
+@media (hover: hover) { .fcp-btn.eat:not(:disabled):hover { filter: brightness(1.12); } .fcp-btn.store:not(:disabled):hover { background: rgba(126, 203, 195, 0.3); } }
+.fcp-btn:disabled { opacity: 1; background: rgba(239, 230, 210, 0.06); border: 1px solid rgba(239, 230, 210, 0.08); color: rgba(239, 230, 210, 0.22); box-shadow: none; }
+.fcp-row[data-st="half"] { --st: var(--fish-amber); }
+.fcp-row[data-st="done"] { --st: #b2d07f; background: rgba(120, 150, 80, 0.18); box-shadow: inset 0 0 0 1px rgba(178, 208, 127, 0.35); }
+.fcp-row[data-st="done"] .fcp-btn.eat:not(:disabled) { animation: fcp-ready 1.3s ease-in-out infinite; }
+.fcp-row[data-st="over"] { --st: #ec8b6c; }
+.fcp-row[data-st="burnt"] { --st: #8d6a58; }
+.fcp-row[data-st="burnt"] .fcp-name { color: rgba(239, 230, 210, 0.6); }
+.fcp-row.flash-add { animation: fcp-in 0.4s ease-out; }
+@keyframes fcp-in { from { transform: translateX(8px); background: rgba(232, 184, 92, 0.3); } to { transform: none; } }
+@keyframes fcp-ready { 50% { box-shadow: 0 0 0 2px rgba(178, 208, 127, 0.55), 0 2px 3px rgba(0, 0, 0, 0.35); } }
+#fc-panel.empty .fcp-list::before { content: 'Belum ada ikan'; display: block; padding: calc(7px * var(--u)) 4px; color: var(--ui-dim); font-size: calc(9.5px * var(--u)); letter-spacing: 0.12em; text-transform: uppercase; text-align: center; }
+
+/* tambah ikan */
+.fcp-foot:not(:empty) { margin-top: calc(4px * var(--u)); }
+.fcp-add {
+    width: 100%; height: calc(26px * var(--u)); display: flex; align-items: center; gap: calc(6px * var(--u)); padding: 0 calc(8px * var(--u)) 0 calc(4px * var(--u));
+    background: rgba(232, 184, 92, 0.1); border: 1px solid rgba(232, 184, 92, 0.45); border-radius: calc(6px * var(--u));
+    color: var(--fish-amber) !important; text-transform: uppercase; letter-spacing: 0.12em !important; font-size: calc(10px * var(--u)) !important;
+}
+.fcp-add b { display: grid; place-items: center; width: calc(18px * var(--u)); height: calc(18px * var(--u)); border-radius: calc(4px * var(--u)); background: var(--fish-amber); color: #2a1a0c; font-size: calc(14px * var(--u)); line-height: 1; }
+/* label ikut ukuran tombol (ada aturan span global lain yang memaksa 11px Inter) */
+.fcp-add span { font: inherit; letter-spacing: inherit; white-space: nowrap; }
+.fcp-add small { white-space: nowrap; margin-left: auto; color: var(--ui-dim); letter-spacing: 0.06em; font-size: calc(8.5px * var(--u)); }
+.fcp-add:disabled { opacity: 0.45; }
+.fcp-add:disabled b { background: rgba(239, 230, 210, 0.25); }
+@media (hover: hover) { .fcp-add:not(:disabled):hover { background: rgba(232, 184, 92, 0.2); } }
+.fcp-note { display: block; padding: calc(3px * var(--u)) 0; text-align: center; color: var(--ui-dim); font-size: calc(9px * var(--u)); letter-spacing: 0.16em; text-transform: uppercase; }
+
+/* pilih ikan mentah dari tas */
+#fc-panel.picking .fcp-list, #fc-panel.picking .fcp-foot, #fc-panel.picking .fcp-head { display: none; }
+.fcp-pick-head { display: flex; align-items: center; gap: calc(6px * var(--u)); height: calc(22px * var(--u)); margin-bottom: calc(4px * var(--u)); text-transform: uppercase; letter-spacing: 0.12em; font-size: calc(10.5px * var(--u)); color: var(--fish-amber); }
+.fcp-pick-head span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fcp-pick-head b { margin-left: auto; flex: none; white-space: nowrap; color: var(--ui-dim); font-size: calc(9px * var(--u)); }
+.fcp-back { flex: none; display: grid; place-items: center; width: calc(22px * var(--u)); height: calc(22px * var(--u)); padding: 0; background: rgba(0, 0, 0, 0.35); border: 1px solid rgba(216, 170, 114, 0.35); border-radius: calc(5px * var(--u)); }
+.fcp-back svg { width: 60%; height: 60%; stroke-width: 2.4; }
+.fcp-pick { max-height: 54vh; overflow-y: auto; scrollbar-width: none; display: flex; flex-direction: column; gap: calc(3px * var(--u)); }
+.fcp-pick::-webkit-scrollbar { display: none; }
+.fcp-prow { display: flex; align-items: center; gap: calc(6px * var(--u)); padding: calc(3px * var(--u)) calc(3px * var(--u)) calc(3px * var(--u)) calc(7px * var(--u)); background: rgba(0, 0, 0, 0.32); border-radius: calc(6px * var(--u)); }
+.fcp-prow .fcp-name { flex: 1; min-width: 0; }
+.fcp-prow small { color: var(--ui-dim); font-size: calc(9px * var(--u)); letter-spacing: 0.04em; }
+.fcp-cook { height: calc(22px * var(--u)); padding: 0 calc(9px * var(--u)); background: linear-gradient(180deg, #f0c674, #c98a47); border: 0; border-radius: calc(5px * var(--u)); color: #2a1a0c !important; text-transform: uppercase; letter-spacing: 0.1em !important; font-size: calc(9.5px * var(--u)) !important; }
+.fcp-cook:disabled { opacity: 0.35; }
+.fcp-empty { padding: 8px 4px; color: var(--ui-dim); font-size: calc(9.5px * var(--u)); letter-spacing: 0.08em; text-transform: uppercase; text-align: center; }
+
+/* ponsel landscape: lebih ringkas, di bawah bar HP kanan atas, jauh dari tombol aksi kanan bawah */
+@media (max-height: 500px), (pointer: coarse) {
+    /* tengah atas di bawah tombol tas: sisi kanan dipakai tombol aksi, kiri dipakai analog */
+    #fc-panel { --u: 0.8; top: max(36px, calc(env(safe-area-inset-top) + 30px)); right: auto; left: 50%; transform: translate(-50%, -6px); }
+    #fc-panel.on { transform: translate(-50%, 0); }
+    .fcp-keys { display: none; }
+    .fcp-pick { max-height: 48vh; }
+}
+@media (max-height: 380px) {
+    #fc-panel { --u: 0.74; }
+}
 
 /* ---------- Prompt makan ikan: senada dengan prompt ambil ikan ---------- */
 #fish-eat-prompt {
@@ -2681,13 +2774,15 @@ body.fishing-fighting #vital-hp { display: none; }
    Dipusatkan dengan margin auto, bukan transform, supaya angka HP tidak buram. bottom/height dikunci
    auto supaya kotaknya tidak pernah meregang setinggi layar. */
 @media (pointer: coarse) {
+    /* ponsel: kanan atas (tengah atas dipakai tombol tas, tombol jeda pindah ke bawah minimap) */
     #vital-hp {
-        top: max(10px, env(safe-area-inset-top));
+        top: max(8px, env(safe-area-inset-top));
         bottom: auto;
-        left: 0;
-        right: 0;
+        left: auto;
+        right: max(10px, env(safe-area-inset-right));
         height: auto;
-        margin: 0 auto;
+        margin: 0;
+        width: clamp(130px, 25vw, 190px);
     }
 }
 @media (prefers-reduced-motion: reduce) {

@@ -179,7 +179,7 @@
         _handle(msg) {
             switch (msg.t) {
                 case 'pong':
-                    if (typeof msg.at === 'number') this.rtt = Math.round(performance.now() - msg.at);
+                    if (typeof msg.at === 'number') { this.rtt = Math.round(performance.now() - msg.at); this.rttOk = true; }
                     this.emit('ping', this.rtt);
                     return;
                 case 'room':
@@ -199,10 +199,26 @@
                 case 'declined':
                     this.emit(msg.t, msg);
                     return;
+                case 'voice':
+                    // status obrolan suara anggota room (js/multiplayer/voice.js)
+                    if (this.room && this.room.players) {
+                        const p = this.room.players.find(x => x.id === msg.id);
+                        if (p) p.vc = msg.v;
+                    }
+                    this.emit('voice', msg);
+                    return;
+                case 'rtc':
+                case 'turn':
                 case 'joined':
                 case 'left':
                 case 'chat':
                 case 'error':
+                // akun pemain (js/core/account.js)
+                case 'auth':
+                case 'saved':
+                case 'profile':
+                case 'logged-out':
+                case 'account-error':
                     this.emit(msg.t, msg);
                     return;
                 case 'closed':

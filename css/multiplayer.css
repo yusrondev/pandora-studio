@@ -251,9 +251,50 @@ body:not(.play-mode-active) .mp-hud { display: none; }
 body.fish-bag-open .mp-party,
 body.gear-wheel-open .mp-party,
 body.cinematic-playing .mp-party,
-body.fishing-catch-cam .mp-party { visibility: hidden; }
+body.fishing-catch-cam .mp-party,
+body.fish-bag-open .mp-quick,
+body.gear-wheel-open .mp-quick,
+body.cinematic-playing .mp-quick,
+body.fishing-catch-cam .mp-quick { visibility: hidden; }
 
-.mp-party { position: absolute; top: calc(var(--mm-top) + var(--mm-size) + 28px); left: var(--mm-left); display: flex; flex-direction: column; gap: 5px; width: max(var(--mm-size), 190px); }
+/* ---------- Tombol cepat di bawah minimap: pesan (ponsel), voice room, mikrofon ---------- */
+:root { --qb-size: 36px; }
+.mp-quick { position: absolute; top: calc(var(--mm-top) + var(--mm-size) + 28px); left: var(--mm-left); display: flex; gap: 8px; pointer-events: none; }
+.mp-qbtn {
+    position: relative; flex: none; width: var(--qb-size); height: var(--qb-size); padding: 0; display: grid; place-items: center;
+    background: rgba(24, 18, 13, 0.62); border: 1.5px solid rgba(216, 170, 114, 0.5); border-radius: 50%;
+    color: rgba(244, 236, 220, 0.92); cursor: pointer; pointer-events: auto; -webkit-tap-highlight-color: transparent;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35); transition: background 0.15s, border-color 0.15s, transform 0.1s;
+}
+.mp-qbtn:active { transform: scale(0.92); }
+@media (hover: hover) { .mp-qbtn:hover { border-color: rgba(242, 198, 106, 0.9); background: rgba(36, 27, 18, 0.78); } }
+.mp-qbtn svg { width: 54%; height: 54%; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.mp-qbtn.chat svg path:first-child { fill: currentColor; fill-opacity: 0.16; }
+.mp-qbtn.chat { display: none; }
+.mp-hud.typing .mp-qbtn.chat { background: #58b5ac; border-color: #9fe3dc; color: #10201e; }
+/* voice aktif: hijau toska seperti aksen HUD */
+.mp-qbtn.voice.on { background: #2f7f77; border-color: #9fe3dc; color: #f4fffd; }
+.mp-qbtn.voice.busy svg { animation: mp-q-pulse 0.8s ease-in-out infinite alternate; }
+.mp-qcount { position: absolute; top: -4px; right: -5px; min-width: 15px; height: 15px; padding: 0 3px; display: none; place-items: center;
+    background: #f0c879; color: #1c140c; border-radius: 8px; font: 700 9.5px/15px 'Inter', 'Segoe UI', sans-serif !important; font-style: normal; box-shadow: 0 0 0 1.5px #16100a; }
+.mp-qcount.shown { display: grid; }
+.mp-qbtn.mic { display: none; }
+.mp-qbtn.mic.shown { display: grid; animation: mp-q-in 0.18s ease-out; }
+.mp-qbtn.mic.muted { background: rgba(120, 32, 28, 0.82); border-color: rgba(255, 140, 120, 0.7); }
+.mp-qbtn.mic .x { stroke: #ff9f8f; stroke-width: 2.3; }
+.mp-qbtn.mic.talking { border-color: #9fe3dc; box-shadow: 0 0 0 3px rgba(88, 181, 172, 0.45), 0 2px 6px rgba(0, 0, 0, 0.35); }
+@keyframes mp-q-pulse { from { opacity: 0.35; } to { opacity: 1; } }
+@keyframes mp-q-in { from { transform: scale(0.6); opacity: 0; } to { transform: none; opacity: 1; } }
+
+/* daftar pemain: ikon headset kecil untuk anggota voice, cincin menyala saat berbicara */
+.mp-member.vc .mp-member-name > span::after { content: ''; display: inline-block; width: 9px; height: 9px; margin-left: 5px; vertical-align: -1px; opacity: 0.85;
+    background: currentColor; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M3 14v-1.5a9 9 0 0 1 18 0V14h-2.5v-1.5a6.5 6.5 0 0 0-13 0V14z'/%3E%3Crect x='2' y='13' width='6' height='8' rx='2'/%3E%3Crect x='16' y='13' width='6' height='8' rx='2'/%3E%3C/svg%3E") center / contain no-repeat;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M3 14v-1.5a9 9 0 0 1 18 0V14h-2.5v-1.5a6.5 6.5 0 0 0-13 0V14z'/%3E%3Crect x='2' y='13' width='6' height='8' rx='2'/%3E%3Crect x='16' y='13' width='6' height='8' rx='2'/%3E%3C/svg%3E") center / contain no-repeat; color: #7ad2c9; }
+.mp-member.vc-mute .mp-member-name > span::after { color: #ff9f8f; opacity: 0.7; }
+.mp-member.talking .mp-bob { box-shadow: 0 0 0 2px #16100a, 0 0 0 4px #7ad2c9, 0 0 10px 2px rgba(122, 210, 201, 0.7); }
+#mp-nametags .mp-nt.talking .mp-bob { box-shadow: 0 0 0 2px #16100a, 0 0 0 4px #7ad2c9, 0 0 10px 2px rgba(122, 210, 201, 0.7); }
+
+.mp-party { position: absolute; top: calc(var(--mm-top) + var(--mm-size) + 28px + var(--qb-size) + 12px); left: var(--mm-left); display: flex; flex-direction: column; gap: 5px; width: max(var(--mm-size), 190px); }
 .mp-party-head { display: flex; align-items: flex-end; gap: 7px; height: 14px; margin-bottom: 1px; padding-left: 2px; font: 600 10px/1 'Inter', 'Segoe UI', sans-serif; letter-spacing: 0.22em; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9); }
 .mp-party-code { color: rgba(240, 200, 121, 0.92); font-weight: 700; }
 .mp-party-ms { color: rgba(242, 238, 230, 0.45); letter-spacing: 0.04em; font-weight: 500; }
@@ -265,6 +306,10 @@ body.fishing-catch-cam .mp-party { visibility: hidden; }
 .mp-signal.s3 i:nth-child(-n+3) { background: #7fd46b; }
 .mp-signal.s2 i:nth-child(-n+2) { background: #e6b84a; }
 .mp-signal.s1 i:nth-child(1) { background: #e05a45; }
+/* angka ping ikut warna sinyal */
+.mp-signal.s4 ~ .mp-party-ms, .mp-signal.s3 ~ .mp-party-ms { color: #9fe08f; }
+.mp-signal.s2 ~ .mp-party-ms { color: #efc35e; }
+.mp-signal.s1 ~ .mp-party-ms { color: #f07a64; }
 
 /* Lencana pelampung bernomor (daftar pemain & papan nama) */
 .mp-bob {
@@ -406,24 +451,46 @@ body.cinematic-playing #mp-nametags { display: none; }
     .hm-fish svg { width: 11px; height: 7px; }
     .hm-fish i { font-size: 9px; }
 
-    .mp-party { top: var(--mm-top); left: calc(var(--mm-left) + var(--mm-size) + 8px); width: 124px; gap: 3px; }
-    .mp-party-head { height: 11px; font-size: 8.5px; letter-spacing: 0.16em; }
+    .mp-party { top: var(--mm-top); left: calc(var(--mm-left) + var(--mm-size) + 7px); width: 92px; gap: 2px; }
+    .mp-party-head { height: 10px; font-size: 7.5px; letter-spacing: 0.12em; gap: 5px; }
+    .mp-party-ms { margin-left: auto; font-size: 9px; font-weight: 700; letter-spacing: 0.02em; font-variant-numeric: tabular-nums; color: rgba(242, 238, 230, 0.92); }
     .mp-party-head .mp-signal { transform: scale(0.85); transform-origin: 0 100%; }
-    .mp-member { gap: 6px; padding: 2px 5px 2px 3px; }
-    .mp-member .mp-bob { width: 15px; height: 15px; font-size: 10px !important; box-shadow: 0 0 0 1.5px #16100a; }
+    .mp-member { gap: 4px; padding: 1px 4px 1px 2px; }
+    .mp-member .mp-bob { width: 12px; height: 12px; font-size: 8px !important; box-shadow: 0 0 0 1px #16100a; }
     .mp-member .mp-bob::before { top: -4px; height: 3px; width: 1.5px; margin-left: -0.75px; }
     .mp-member-body { gap: 2px; }
-    .mp-member-name { font-size: 10.5px; gap: 4px; }
+    .mp-member-name { font-size: 9px; gap: 3px; line-height: 1.1; }
+    .mp-member-tag { display: none; }
+    .mp-member.vc .mp-member-name > span::after { width: 7px; height: 7px; margin-left: 3px; }
     .mp-member-crown { display: none; }
     .mp-member-tag { font-size: 8px !important; letter-spacing: 0.04em; }
-    .mp-member-hp { height: 3px; }
-    .mp-member-ring { left: 10.5px; width: 15px; height: 15px; margin: -7.5px 0 0 -7.5px; border-width: 1.5px; }
+    .mp-member-hp { height: 2px; }
+    .mp-member-ring { left: 8px; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-width: 1px; }
     .mp-member.strike .mp-member-tag { font-size: 8.5px !important; letter-spacing: 0.04em; }
     .mp-member-fish { height: 2px; }
     /* tarikan ikan: bar ikan di atas tengah butuh ruang */
     body.fishing-fighting .mp-party { visibility: hidden; }
 
-    .mp-hchat { top: calc(var(--mm-top) + var(--mm-size) + 10px); bottom: auto; left: var(--mm-left); width: min(240px, 36vw); font-size: 11.5px; }
+    /* tombol bawah minimap (jeda, pesan, voice) tepat selebar minimap: 3 tombol + 2 celah 4px */
+    :root { --qb-gap: 4px; --qb-size: calc((var(--mm-size) - var(--qb-gap) * 2) / 3); }
+    .mp-quick { top: calc(var(--mm-top) + var(--mm-size) + 7px); gap: var(--qb-gap); }
+    /* layar sentuh: slot pertama dipakai tombol jeda (#btn-game-pause) */
+    body.touch-ui .mp-quick { left: calc(var(--mm-left) + var(--qb-size) + var(--qb-gap)); }
+    .mp-qbtn { border-width: 1px; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4); }
+    .mp-qbtn svg { width: 58%; height: 58%; stroke-width: 2; }
+    /* area sentuh diperluas tanpa membesarkan tampilan */
+    .mp-qbtn::after { content: ''; position: absolute; inset: -3px; }
+    .mp-qbtn.chat { display: grid; }
+    /* ponsel: mic digabung ke tombol voice (ketuk = bisukan, tahan = keluar voice) */
+    .mp-qbtn.mic, .mp-qbtn.mic.shown { display: none; }
+    .mp-qbtn.voice.muted { background: rgba(120, 32, 28, 0.85); border-color: rgba(255, 140, 120, 0.75); }
+    .mp-qbtn.voice.talking { box-shadow: 0 0 0 2px rgba(122, 210, 201, 0.6), 0 1px 4px rgba(0, 0, 0, 0.4); }
+    .mp-qcount { top: -3px; right: -4px; min-width: 13px; height: 13px; font-size: 8.5px !important; line-height: 13px !important; }
+    .mp-hchat { top: calc(var(--mm-top) + var(--mm-size) + 8px + var(--qb-size) + 8px); bottom: auto; left: var(--mm-left); width: min(240px, 36vw); font-size: 11.5px; }
+    /* mengetik di ponsel: kolom pesan lebih tinggi & jelas, keyboard menutup separuh bawah layar */
+    .mp-hud.typing .mp-hchat-row { height: 34px; background: rgba(22, 16, 11, 0.9); border-radius: 0 6px 6px 0; }
+    .mp-hud.typing .mp-hchat-row kbd { display: none; }
+    .mp-hchat-input { font-size: 16px; }
 }
 
 

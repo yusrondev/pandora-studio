@@ -6,12 +6,22 @@
      dijalankan ulang oleh state machine lokal: bobot dan waktu tiap aksi
      disalin dari pengirim, jadi pukulan, tendangan, blok, kena hit, dodge,
      dan gugur terlihat persis seperti di layar pemiliknya.
-   - Posisi digambar sedikit di belakang paket terbaru dan diinterpolasi
-     supaya gerakan tetap mulus walau paket datang tidak rata.
+   - Gerak pemain lain (netcode "entity interpolation" + "dead reckoning"):
+     * paket diberi cap waktu pengirim, jadi naik-turunnya jeda jaringan (jitter) tidak ikut
+       terlihat sebagai gerak tersendat;
+     * posisi digambar sedikit di belakang paket terbaru dan diinterpolasi; jeda ini menyesuaikan
+       sendiri dengan kualitas koneksi masing-masing pemain;
+     * paket telat: posisi diprediksi dari kecepatan terakhir (maks. ~0,25 dtk) alih-alih berhenti;
+     * koreksi saat paket asli tiba dihaluskan sehingga tidak terlihat meloncat.
    ========================================================= */
 (function () {
     const SEND_HZ = 15;
-    const INTERP_DELAY_MS = 110;
+    const INTERP_DELAY_MS = 110;        // jeda awal; menyesuaikan jitter tiap pemain
+    const INTERP_DELAY_MIN = 75;
+    const INTERP_DELAY_MAX = 260;
+    const EXTRAP_MAX_MS = 250;          // batas prediksi saat paket terlambat
+    const TELEPORT_DIST = 4;            // lompatan sejauh ini = pindah tempat (respawn, portal): tanpa interpolasi
+    const VIS_SMOOTH = 16;              // kecepatan tampilan mengejar posisi hasil sampling
     const MAX_SNAPSHOTS = 24;
     const TIME_SNAP_THRESHOLD = 0.22;   // Detik: selisih waktu animasi yang langsung dikoreksi
     const WEIGHT_RATE = 18;             // Kecepatan bobot mengejar bobot pengirim
@@ -479,6 +489,10 @@
             this.char = char;
             this.name = name;
             this.snapshots = [];
+            this.clockOffset = null;     // waktu lokal - waktu pengirim (estimasi)
+            this.jitter = 12;            // ms, rata-rata keterlambatan tak menentu
+            this.delay = INTERP_DELAY_MS;
+            this.vis = null;             // posisi yang benar-benar digambar (dihaluskan)
             this.anim = {};          // key -> [weight, time, timeScale]
             this.animFresh = false;
             this.lastHeard = performance.now();
@@ -522,7 +536,28 @@
             const prevHadCrashAligned = !!(this.anim && this.anim.crashGetUpAligned);
             const prevSnapR = this.snapshots.length ? this.snapshots[this.snapshots.length - 1].r : (msg.r || 0);
             if (Array.isArray(msg.p)) {
-                this.snapshots.push({ at: now, x: msg.p[0], y: msg.p[1], z: msg.p[2], r: msg.r || 0 });
+                let at = now;
+                if (typeof msg.ts === 'number' && isFinite(msg.ts)) {
+                    // Cap waktu pengirim dipetakan ke jam lokal. Offset mengikuti paket tercepat (jeda terkecil)
+                    // dan bergeser pelan, sehingga paket yang tertahan di jaringan tetap ditempatkan di waktu kirimnya.
+                    const off = now - msg.ts;
+                    if (this.clockOffset === null || off < this.clockOffset) this.clockOffset = off;
+                    else this.clockOffset += (off - this.clockOffset) * 0.01;
+                    at = msg.ts + this.clockOffset;
+                    const late = now - at;
+                    this.jitter += (Math.min(late, 400) - this.jitter) * 0.08;
+                    const want = Math.min(INTERP_DELAY_MAX, Math.max(INTERP_DELAY_MIN, 1000 / SEND_HZ + this.jitter * 2 + 12));
+                    this.delay += (want - this.delay) * 0.05;
+                }
+                const last = this.snapshots[this.snapshots.length - 1];
+                if (last && at <= last.at) at = last.at + 1; // urutan waktu harus naik
+                const snap = { at, x: msg.p[0], y: msg.p[1], z: msg.p[2], r: msg.r || 0 };
+                // Pindah tempat (bangkit, portal, ganti stage): buang riwayat agar tidak terlihat meluncur
+                if (last && Math.hypot(snap.x - last.x, snap.z - last.z) > TELEPORT_DIST) {
+                    this.snapshots.length = 0;
+                    this.vis = null;
+                }
+                this.snapshots.push(snap);
                 if (this.snapshots.length > MAX_SNAPSHOTS) this.snapshots.shift();
             }
             if (Array.isArray(msg.a)) {
@@ -561,13 +596,29 @@
         sampleTransform(now) {
             const snaps = this.snapshots;
             if (snaps.length === 0) return null;
-            const renderAt = now - INTERP_DELAY_MS;
+            const renderAt = now - this.delay;
             if (snaps.length === 1 || renderAt <= snaps[0].at) return snaps[0];
             for (let i = snaps.length - 1; i > 0; i--) {
                 const a = snaps[i - 1];
                 const b = snaps[i];
                 if (renderAt >= a.at) {
-                    if (renderAt >= b.at) return b; // Paket terlambat: tahan di posisi terakhir
+                    if (renderAt >= b.at) {
+                        // Paket terlambat: lanjutkan gerak dengan kecepatan terakhir (dead reckoning), makin
+                        // lama makin direm supaya berhenti lembut bila pemain itu memang berhenti / putus
+                        const span = Math.max(1, b.at - a.at);
+                        const ahead = Math.min(renderAt - b.at, EXTRAP_MAX_MS);
+                        if (ahead <= 0 || span > 400 || this.dead) return b;
+                        const k = (ahead / span) * (1 - 0.5 * ahead / EXTRAP_MAX_MS);
+                        let dr = b.r - a.r;
+                        while (dr > Math.PI) dr -= Math.PI * 2;
+                        while (dr < -Math.PI) dr += Math.PI * 2;
+                        return {
+                            x: b.x + (b.x - a.x) * k,
+                            y: b.y + Math.max(-0.5, Math.min(0.5, (b.y - a.y) * k)),
+                            z: b.z + (b.z - a.z) * k,
+                            r: b.r + Math.max(-0.6, Math.min(0.6, dr * k))
+                        };
+                    }
                     const t = (renderAt - a.at) / Math.max(1, b.at - a.at);
                     return {
                         x: a.x + (b.x - a.x) * t,
@@ -678,8 +729,21 @@
                 if (this.pebbleMesh) this.pebbleMesh.visible = false;
                 return;
             }
-            inst.root.position.set(pose.x, pose.y, pose.z);
-            inst.root.rotation.y = pose.r;
+            // Tampilan mengejar hasil sampling secara halus: koreksi kecil saat paket asli menggantikan
+            // prediksi tidak terlihat meloncat. Selisih besar (pindah tempat) langsung disamakan.
+            const v = this.vis;
+            if (!v || Math.hypot(pose.x - v.x, pose.z - v.z) > TELEPORT_DIST) {
+                this.vis = { x: pose.x, y: pose.y, z: pose.z, r: pose.r };
+            } else {
+                const f = 1 - Math.exp(-VIS_SMOOTH * Math.min(dt, 0.1));
+                v.x += (pose.x - v.x) * f;
+                v.y += (pose.y - v.y) * f;
+                v.z += (pose.z - v.z) * f;
+                v.r = lerpAngle(v.r, pose.r, f);
+            }
+            const shown = this.vis;
+            inst.root.position.set(shown.x, shown.y, shown.z);
+            inst.root.rotation.y = shown.r;
             this.applyAnimation(dt);
             if (window.PandoraRockSeat) PandoraRockSeat.afterAnim(inst);
             this.fishing.update(dt, inst, visible && !this.dead);
@@ -716,6 +780,9 @@
             const info = window.PandoraNet ? PandoraNet.player(this.id) : null;
             const isHost = !!(PandoraNet.room && PandoraNet.room.hostId === this.id);
             drawNameTag(this.tag, (info && info.name) || this.name || 'Pemain', this.hp, isHost, this.dead, stale, this.id);
+            // cincin menyala di papan nama saat pemain ini berbicara di voice room
+            const talking = !!(window.PandoraVoice && PandoraVoice.talking.has(this.id));
+            if (talking !== this._talking) { this._talking = talking; this.tag.root.classList.toggle('talking', talking); }
             // Posisi papan nama mengikuti tulang kepala asli agar tetap dekat di atas topi baik saat berdiri maupun duduk
             if (this._headBoneOwner !== inst.modelMesh) {
                 this._headBoneOwner = inst.modelMesh;
@@ -730,7 +797,7 @@
                 this._headBone.getWorldPosition(_rv1);
                 this.tagPos = [_rv1.x, _rv1.y + 0.44, _rv1.z];
             } else {
-                this.tagPos = [pose.x, pose.y + TAG_HEIGHT, pose.z];
+                this.tagPos = [shown.x, shown.y + TAG_HEIGHT, shown.z];
             }
         }
 
@@ -1090,7 +1157,7 @@
             else if (msg.ev === 'bdive' && window.PandoraBirds && PandoraBirds.onNetDive) PandoraBirds.onNetDive(msg); // burung menukik ke sungai (dari host)
             else if (msg.ev === 'pthrow' && window.PandoraPebbleThrow && PandoraPebbleThrow.onNetThrow) PandoraPebbleThrow.onNetThrow(msg);
             else if (msg.ev === 'fnote' && window.PandoraFishing && PandoraFishing.onNetCatch) PandoraFishing.onNetCatch(msg);
-            else if ((msg.ev === 'fcook' || msg.ev === 'fcrm' || msg.ev === 'fceat' || msg.ev === 'fceatreq' || msg.ev === 'fceatno' || msg.ev === 'fceatx' || msg.ev === 'fcck' || msg.ev === 'fcreq' || msg.ev === 'fcsync' || msg.ev === 'fcbag') && window.PandoraFishCook && PandoraFishCook.onNetEvent) PandoraFishCook.onNetEvent(msg);
+            else if ((msg.ev === 'fcook' || msg.ev === 'fcrm' || msg.ev === 'fceat' || msg.ev === 'fceatreq' || msg.ev === 'fceatno' || msg.ev === 'fceatx' || msg.ev === 'fcck' || msg.ev === 'fcreq' || msg.ev === 'fcsync' || msg.ev === 'fcbag' || msg.ev === 'fcadd') && window.PandoraFishCook && PandoraFishCook.onNetEvent) PandoraFishCook.onNetEvent(msg);
         },
 
         remove(id) {
@@ -1125,6 +1192,7 @@
             const birdPerch = (window.PandoraBirds && PandoraBirds.perchSnapshot) ? (PandoraBirds.perchSnapshot() || undefined) : undefined;
             const seatSnap = (window.PandoraRockSeat && PandoraRockSeat.netSnapshot) ? (PandoraRockSeat.netSnapshot() || undefined) : undefined;
             net.sendState({
+                ts: Math.round(performance.now()),   // cap waktu kirim: penerima menghitung jitter dari sini
                 p: [r3(pos.x), r3(pos.y), r3(pos.z)],
                 r: r3(ch.root.rotation.y),
                 a: anim,

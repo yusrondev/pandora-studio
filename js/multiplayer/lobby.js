@@ -258,11 +258,14 @@
         // Pilihan menu jeda selama bermain online
         pauseActions() {
             const actions = [];
+            if (window.PandoraAccountUI) actions.push({ label: 'Profil', run: () => PandoraAccountUI.openProfile() });
             if (Net.isHost()) actions.push({ label: 'Kembali ke Lobby', run: () => Net.endGame() });
             actions.push({
                 label: 'Keluar Room', run: () => {
-                    Net.leaveRoom();
+                    // Permainan lokal diakhiri dulu (menutup menu jeda, HUD, dunia) selagi Net.inGame masih
+                    // true; Net.leaveRoom() langsung mematikan inGame sehingga leaveMatch() akan dilewati
                     this.leaveMatch();
+                    Net.leaveRoom();
                     PandoraLobby.chatLog = [];
                     PandoraLobby.open();
                 }
@@ -282,6 +285,8 @@
                 const input = el('input', 'mp-hchat-input');
                 input.maxLength = 160;
                 input.placeholder = 'Ketik pesan…';
+                input.enterKeyHint = 'send';
+                input.autocomplete = 'off';
                 input.addEventListener('keydown', e => {
                     e.stopPropagation();
                     if (e.key === 'Enter') {
@@ -299,9 +304,10 @@
                 const inputRow = el('label', 'mp-hchat-row');
                 inputRow.append(el('kbd', null, 'Enter'), input);
                 chat.append(feed, inputRow);
-                hud.append(roster, chat);
+                const quick = this.buildQuickBar(hud, input);
+                hud.append(roster, quick.bar, chat);
                 document.body.appendChild(hud);
-                this._chatHud = { hud, roster, feed, input, members: new Map() };
+                this._chatHud = { hud, roster, feed, input, quick, members: new Map() };
                 Net.on('room', () => this.renderRoster());
                 Net.on('ping', () => this.updateParty());
             }
@@ -325,6 +331,125 @@
             this._partyTimer = setInterval(() => this.updateParty(), 200);
         },
 
+        // Tombol bulat di bawah minimap: pesan (ponsel), voice room, dan mic (saat voice aktif)
+        buildQuickBar(hud, input) {
+            const svg = (d) => '<svg viewBox="0 0 24 24" aria-hidden="true">' + d + '</svg>';
+            const ICON = {
+                chat: svg('<path d="M4 5.5h16v10H9.5L5.5 19v-3.5H4z"/><path class="ln" d="M8 9.5h8M8 12.5h5"/>'),
+                voice: svg('<path d="M4 13.5v-1a8 8 0 0 1 16 0v1"/><rect x="3" y="13" width="4.5" height="6.5" rx="1.6"/><rect x="16.5" y="13" width="4.5" height="6.5" rx="1.6"/>'),
+                mic: svg('<rect x="9" y="3" width="6" height="11" rx="3"/><path class="ln" d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7"/>'),
+                micOff: svg('<rect x="9" y="3" width="6" height="11" rx="3"/><path class="ln" d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7"/><path class="x" d="M4 4l16 16"/>')
+            };
+            const bar = el('div', 'mp-quick');
+            const mk = (cls, label, icon) => {
+                const b = el('button', 'mp-qbtn ' + cls);
+                b.type = 'button';
+                b.setAttribute('aria-label', label);
+                b.title = label;
+                b.innerHTML = icon;
+                // tombol tidak mengambil fokus / menggerakkan kamera
+                b.addEventListener('pointerdown', e => { e.stopPropagation(); });
+                b.addEventListener('touchstart', e => { e.stopPropagation(); }, { passive: true });
+                bar.appendChild(b);
+                return b;
+            };
+            const chatBtn = mk('chat', 'Kirim pesan', ICON.chat);
+            const voiceBtn = mk('voice', 'Voice room', ICON.voice);
+            const micBtn = mk('mic', 'Bisukan mikrofon', ICON.mic);
+            const count = el('i', 'mp-qcount');
+            voiceBtn.appendChild(count);
+
+            chatBtn.addEventListener('click', e => {
+                e.preventDefault();
+                if (hud.classList.contains('typing')) { input.blur(); return; }
+                if (typeof keys !== 'undefined') Object.keys(keys).forEach(k => { if (typeof keys[k] === 'boolean') keys[k] = false; });
+                hud.classList.add('typing');
+                input.focus();
+            });
+            const V = () => window.PandoraVoice;
+            // Ponsel: tombol mic digabung ke tombol voice (baris bawah minimap hanya muat 3 tombol).
+            // Ketuk = gabung / bisukan / nyalakan mic, tahan 0,6 detik = keluar dari voice.
+            const compact = () => matchMedia('(pointer: coarse), (max-height: 500px)').matches;
+            let holdTimer = 0, held = false;
+            const clearHold = () => { clearTimeout(holdTimer); holdTimer = 0; };
+            voiceBtn.addEventListener('pointerdown', () => {
+                held = false;
+                const v = V();
+                if (!v || !v.on || !compact()) return;
+                clearHold();
+                holdTimer = setTimeout(() => {
+                    held = true;
+                    v.leave();
+                    if (navigator.vibrate) navigator.vibrate(18);
+                    toast('Keluar dari voice room', 'info');
+                }, 600);
+            });
+            ['pointerup', 'pointerleave', 'pointercancel'].forEach(t => voiceBtn.addEventListener(t, clearHold));
+            voiceBtn.addEventListener('contextmenu', e => e.preventDefault());
+            voiceBtn.addEventListener('click', e => {
+                e.preventDefault();
+                if (held) { held = false; return; }
+                const v = V();
+                if (!v) return;
+                if (v.on && compact()) { v.toggleMute(); return; }
+                const wasOn = v.on;
+                Promise.resolve(v.toggle()).then(ok => {
+                    if (!wasOn && ok && compact() && !this._voiceHinted) {
+                        this._voiceHinted = true;
+                        toast('Voice aktif · ketuk untuk bisukan, tahan untuk keluar', 'info');
+                    }
+                });
+            });
+            micBtn.addEventListener('click', e => { e.preventDefault(); if (V()) V().toggleMute(); });
+
+            const render = () => {
+                const v = V();
+                const on = !!(v && v.on);
+                const muted = !!(v && v.muted);
+                voiceBtn.classList.toggle('on', on);
+                voiceBtn.classList.toggle('muted', on && muted);
+                voiceBtn.classList.toggle('busy', !!(v && v.joining));
+                voiceBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
+                voiceBtn.title = on ? 'Keluar dari voice' : 'Gabung voice room';
+                // ponsel: ikon tombol voice ikut menunjukkan status mic
+                const vIcon = on && compact() ? (muted ? ICON.micOff : ICON.mic) : ICON.voice;
+                if (voiceBtn._icon !== vIcon) { voiceBtn._icon = vIcon; voiceBtn.innerHTML = vIcon; voiceBtn.appendChild(count); }
+                micBtn.classList.toggle('shown', on);
+                micBtn.classList.toggle('muted', muted);
+                micBtn.innerHTML = muted ? ICON.micOff : ICON.mic;
+                micBtn.title = muted ? 'Nyalakan mikrofon' : 'Bisukan mikrofon';
+                // jumlah pemain lain yang sedang di voice
+                let n = 0;
+                if (Net.room && Net.room.players) Net.room.players.forEach(p => { if (p.vc && p.id !== Net.myId) n++; });
+                count.textContent = n ? String(n) : '';
+                count.classList.toggle('shown', n > 0);
+            };
+            const talking = () => {
+                const v = V();
+                micBtn.classList.toggle('talking', !!(v && v.on && v.isTalking(Net.myId)));
+                voiceBtn.classList.toggle('talking', !!(v && v.on && !v.muted && v.isTalking(Net.myId)));
+                if (!this._chatHud) return;
+                this._chatHud.members.forEach((m, id) => m.row.classList.toggle('talking', !!(v && v.isTalking(id))));
+            };
+            if (V()) { V().onChange(() => { render(); this.updateVoiceMarks(); }); V().onTalking(talking); }
+            Net.on('voice', render);
+            Net.on('room', render);
+            render();
+            return { bar, render, talking };
+        },
+
+        // ikon kecil di daftar pemain: siapa yang sedang di voice / dibisukan
+        updateVoiceMarks() {
+            if (!this._chatHud || !Net.room) return;
+            const players = Net.room.players || [];
+            this._chatHud.members.forEach((m, id) => {
+                const p = players.find(x => x.id === id);
+                const vc = p ? p.vc || 0 : 0;
+                m.row.classList.toggle('vc', vc > 0);
+                m.row.classList.toggle('vc-mute', vc === 2);
+            });
+        },
+
         hideHud() {
             clearInterval(this._partyTimer);
             this._partyTimer = null;
@@ -333,7 +458,7 @@
 
         // Kekuatan sinyal dari ping: 4 bar seperti di game online, angka ms kecil di sampingnya
         signalLevel(rtt) {
-            if (!rtt) return 0;
+            if (!rtt && !Net.rttOk) return 0;
             return rtt < 80 ? 4 : rtt < 150 ? 3 : rtt < 260 ? 2 : 1;
         },
 
@@ -384,6 +509,8 @@
                 party.appendChild(row);
                 H.members.set(p.id, { row, fill, lag, tag, fishFill, hp: -1, stage: 0, strikeUntil: 0, me: p.me });
             });
+            this.updateVoiceMarks();
+            if (H.quick) { H.quick.render(); H.quick.talking(); }
             this.updateParty();
         },
 
@@ -394,7 +521,9 @@
             const lvl = Net.status === 'online' ? this.signalLevel(Net.rtt) : 0;
             if (H.signal) {
                 H.signal.className = 'mp-signal s' + lvl;
-                H.ms.textContent = Net.rtt ? Net.rtt + 'ms' : '';
+                // ping 0 (server lokal) tetap ditampilkan, kosong hanya sebelum pong pertama / saat offline
+                const msTxt = Net.status === 'online' && (Net.rtt || Net.rttOk) ? Math.max(1, Net.rtt) + 'ms' : '';
+                if (H.ms.textContent !== msTxt) H.ms.textContent = msTxt;
             }
             const RP = window.PandoraRemotePlayers;
             const now = performance.now();

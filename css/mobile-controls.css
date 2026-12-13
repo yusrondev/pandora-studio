@@ -187,3 +187,53 @@ body.player-crash-fall #btn-ultimate {
     opacity: 0.32 !important;
     pointer-events: none !important;
 }
+
+/* =========================================================
+   HUD ponsel (layar sentuh)
+   - tombol jeda kecil di bawah minimap (sejajar tombol pesan & voice, total selebar minimap)
+   - tombol tas di tengah atas: ikon saja tanpa latar
+   - bar HP di kanan atas (lihat css/fishing.css)
+   - zona analog mulai di bawah baris tombol, supaya tombol-tombol itu tidak tertutup ibu jari analog
+   ========================================================= */
+@media (pointer: coarse), (max-height: 500px) {
+    body.touch-ui #btn-game-pause {
+        top: calc(var(--mm-top) + var(--mm-size) + 7px);
+        right: auto;
+        left: var(--mm-left);
+        width: var(--qb-size);
+        height: var(--qb-size);
+        gap: 3px;
+        border-width: 1px;
+        background: rgba(24, 18, 13, 0.62);
+        box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
+    }
+    body.touch-ui #btn-game-pause::after { content: ''; position: absolute; inset: -3px; }
+    body.touch-ui #btn-game-pause i { width: 2.5px; height: 38%; }
+
+    body.touch-ui #btn-ultimate {
+        left: 0;
+        right: 0;
+        margin: 0 auto;
+        top: max(6px, env(safe-area-inset-top));
+        width: 30px;
+        height: 28px;
+        background: none;
+        border: 0;
+        border-radius: 0;
+        filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.9)) drop-shadow(0 0 6px rgba(0, 0, 0, 0.45));
+    }
+    body.touch-ui #btn-ultimate svg { width: 19px; height: 19px; }
+    body.touch-ui #btn-ultimate::after { content: ''; position: absolute; inset: -6px; }
+    body.touch-ui #btn-ultimate:active { background: none; border: 0; transform: scale(0.88); }
+    body.touch-ui.fish-bag-open #btn-ultimate { color: #7ad2c9; }
+
+    body.touch-ui #mobile-joystick-zone {
+        top: max(31vh, calc(var(--mm-top) + var(--mm-size) + var(--qb-size) + 20px)) !important;
+        height: auto !important;
+        bottom: 0 !important;
+    }
+}
+
+/* tombol inventory disembunyikan saat tarik-menarik dengan ikan & kamera tangkapan */
+body.fishing-fighting #btn-ultimate,
+body.fishing-catch-cam #btn-ultimate { display: none !important; }

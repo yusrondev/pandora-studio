@@ -237,7 +237,8 @@
             if (window.PandoraNet && PandoraNet.inGame && window.PandoraMultiplayer) return PandoraMultiplayer.pauseActions();
             const resume = { label: 'Lanjutkan', primary: true, run: () => SettingsPanel.close() };
             if (window.PANDORA_RUNTIME) {
-                return [{ label: 'Keluar ke Judul', run: () => this.backToTitle() }, resume];
+                const profile = window.PandoraAccountUI ? [{ label: 'Profil', run: () => PandoraAccountUI.openProfile() }] : [];
+                return profile.concat([{ label: 'Keluar ke Judul', run: () => this.backToTitle() }, resume]);
             }
             return [{ label: 'Keluar dari Demo', run: () => this.exitDemo() }, resume];
         },

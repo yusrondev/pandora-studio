@@ -46,4 +46,6 @@ html, body.pandora-game-runtime {
     touch-action: none;
     -webkit-touch-callout: none;
     -webkit-text-size-adjust: 100%;
+    /* Chrome Android memperbesar teks otomatis (font boosting / ukuran teks sistem): dikunci agar UI tetap ringkas */
+    text-size-adjust: 100%;
 }

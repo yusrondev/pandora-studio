@@ -179,6 +179,9 @@
 }
 
 #hl-minimap { position: fixed; top: var(--mm-top); left: var(--mm-left); z-index: 9001; display: none; width: var(--mm-size); pointer-events: none; user-select: none; }
+/* minimap bisa diklik / diketuk: membuka peta besar */
+#hl-minimap .hm-frame { pointer-events: auto; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+#hl-minimap .hm-frame:hover { box-shadow: 0 3px 10px rgba(0, 0, 0, 0.55), inset 0 0 0 1px rgba(255, 222, 168, 0.5), 0 0 0 2px rgba(242, 198, 106, 0.35); }
 #hl-minimap.on { display: block; animation: hm-in 0.35s ease-out; }
 @keyframes hm-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
 body.fish-bag-open #hl-minimap,
@@ -226,6 +229,17 @@ body.fishing-catch-cam #hl-minimap { display: none; }
 }
 .hm-label { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; margin-top: 5px; padding: 0 3px; color: #f4ecdc; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.95), 0 0 4px rgba(0, 0, 0, 0.6); white-space: nowrap; }
 .hm-label b { overflow: hidden; text-overflow: ellipsis; font: 400 13px/1 'Hookland', 'Inter', sans-serif; letter-spacing: 0.06em; text-transform: uppercase; }
+/* jumlah ikan tersisa di map */
+.hm-fish { flex: none; display: inline-flex; align-items: center; gap: 4px; margin-right: auto; padding: 2px 6px 2px 5px; border-radius: 9px; background: rgba(16, 30, 30, 0.72); box-shadow: inset 0 0 0 1px rgba(111, 208, 219, 0.35), 0 1px 3px rgba(0, 0, 0, 0.5); font-style: normal; transform: translateY(-1px); }
+.hm-fish[hidden] { display: none; }
+.hm-fish svg { width: 14px; height: 9px; fill: #8fdde6; filter: drop-shadow(0 0 2px rgba(111, 208, 219, 0.6)); }
+.hm-fish circle { fill: #10201f; }
+.hm-fish i { font: 700 11px/1 'Inter', 'Segoe UI', sans-serif; font-style: normal; color: #dff6f8; font-variant-numeric: tabular-nums; }
+.hm-fish.empty { box-shadow: inset 0 0 0 1px rgba(224, 106, 82, 0.5); }
+.hm-fish.empty svg { fill: #e08a74; filter: none; }
+.hm-fish.empty i { color: #f0a48f; }
+.hm-fish.bump { animation: hm-fish-bump 0.5s cubic-bezier(0.2, 1.6, 0.4, 1); }
+@keyframes hm-fish-bump { 0% { transform: translateY(-1px) scale(1.35); background: rgba(111, 208, 219, 0.5); } 100% { transform: translateY(-1px) scale(1); } }
 .hm-label span { flex: none; font: 600 10px/1 'Inter', 'Segoe UI', sans-serif; letter-spacing: 0.04em; color: rgba(244, 236, 220, 0.6); font-variant-numeric: tabular-nums; }
 
 /* ---------- HUD dalam permainan: daftar pemain + chat ---------- */
@@ -298,6 +312,56 @@ body.fishing-catch-cam .mp-party { visibility: hidden; }
 .mp-member-hp .fill { background: linear-gradient(180deg, #c3dd96, #8fb064); transition: width 0.15s ease-out; }
 .mp-member.low .mp-member-hp .fill { background: #e0564a; }
 .mp-member.dead { opacity: 0.55; }
+
+/* ---- Strike & menarik ikan ---- */
+.mp-member-fish { display: none; position: relative; width: 100%; height: 3px; margin-top: -1px; background: rgba(0, 0, 0, 0.55); overflow: hidden; }
+.mp-member-fish i { position: absolute; left: 0; top: 0; bottom: 0; width: 100%; background: linear-gradient(90deg, #4fb6c9, #9be3ec); transition: width 0.25s ease-out; }
+.mp-member-ring { position: absolute; left: 15px; top: 50%; width: 21px; height: 21px; margin: -10.5px 0 0 -10.5px; border-radius: 50%; border: 2px solid #ffd26a; opacity: 0; pointer-events: none; }
+
+.mp-member.strike,
+.mp-member.fight { border-left-color: #ffcf5c; }
+.mp-member.strike {
+    background: linear-gradient(90deg, rgba(120, 82, 18, 0.78) 0%, rgba(70, 48, 12, 0.42) 65%, rgba(22, 16, 11, 0) 100%);
+    animation: mp-strike-in 0.45s cubic-bezier(0.2, 1.6, 0.4, 1) both;
+}
+.mp-member.strike .mp-member-tag {
+    color: #ffd76a;
+    font-size: 11px !important;
+    font-weight: 800;
+    letter-spacing: 0.1em;
+    text-shadow: 0 0 6px rgba(255, 190, 60, 0.85), 0 1px 2px rgba(0, 0, 0, 0.9);
+    animation: mp-strike-tag 0.5s ease-in-out infinite alternate;
+}
+/* pelampung tersentak ke bawah lalu bergoyang, cincin riak menyebar */
+.mp-member.strike .mp-bob { animation: mp-bob-dip 0.7s ease-in-out infinite; }
+.mp-member.strike .mp-member-ring { animation: mp-ring 0.9s ease-out infinite; }
+
+.mp-member.fight { background: linear-gradient(90deg, rgba(40, 70, 74, 0.78) 0%, rgba(24, 40, 42, 0.4) 65%, rgba(22, 16, 11, 0) 100%); border-left-color: #6fd0db; }
+.mp-member.fight .mp-member-tag { color: #9be3ec; font-weight: 700; }
+.mp-member.fight .mp-member-fish { display: block; }
+.mp-member.fight .mp-bob { animation: mp-bob-tug 0.36s ease-in-out infinite alternate; }
+.mp-member.danger { border-left-color: #ff6a4d; animation: mp-danger 0.4s steps(2) infinite; }
+.mp-member.danger .mp-member-tag { color: #ff8a6b; text-shadow: 0 0 5px rgba(255, 80, 50, 0.8), 0 1px 2px rgba(0, 0, 0, 0.9); }
+.mp-member.danger .mp-member-fish i { background: linear-gradient(90deg, #ff6a4d, #ffb08f); }
+
+@keyframes mp-strike-in {
+    0% { transform: translateX(-10px) scale(0.96); filter: brightness(2.2); }
+    100% { transform: none; filter: none; }
+}
+@keyframes mp-strike-tag { from { opacity: 0.75; transform: scale(1); } to { opacity: 1; transform: scale(1.1); } }
+@keyframes mp-bob-dip {
+    0%, 100% { transform: translateY(0) rotate(0); }
+    18% { transform: translateY(5px) rotate(-14deg); }
+    40% { transform: translateY(-1px) rotate(8deg); }
+    62% { transform: translateY(2px) rotate(-5deg); }
+}
+@keyframes mp-bob-tug { from { transform: rotate(-9deg) translateY(1px); } to { transform: rotate(9deg) translateY(-1px); } }
+@keyframes mp-ring { 0% { transform: scale(0.8); opacity: 0.9; } 100% { transform: scale(2.1); opacity: 0; } }
+@keyframes mp-danger { 0% { box-shadow: inset 2px 0 0 #ff6a4d; } 50% { box-shadow: inset 2px 0 0 transparent; } }
+@media (prefers-reduced-motion: reduce) {
+    .mp-member.strike, .mp-member.strike .mp-bob, .mp-member.strike .mp-member-ring, .mp-member.strike .mp-member-tag,
+    .mp-member.fight .mp-bob, .mp-member.danger { animation: none; }
+}
 .mp-member.dead .mp-bob { --pc: #8b867c !important; filter: grayscale(1); }
 .mp-member.dead .mp-member-tag { color: #e0564a; }
 .mp-member.lost { opacity: 0.45; }
@@ -335,7 +399,12 @@ body.cinematic-playing #mp-nametags { display: none; }
     .hm-frame canvas, .hm-frame::after { border-radius: 8px 8px 8px 2px; }
     .hm-frame::after { inset: 2px; }
     .hm-n { top: -4px; width: 15px; height: 12px; margin-left: -7.5px; font-size: 8.5px; }
-    .hm-label { display: none; }
+    /* label disembunyikan; hanya jumlah ikan yang tetap tampil, menempel di pojok kiri bawah minimap */
+    .hm-label { position: absolute; left: 3px; bottom: 4px; margin: 0; padding: 0; }
+    .hm-label b, .hm-label span { display: none; }
+    .hm-fish { padding: 1px 4px 1px 3px; gap: 3px; transform: none; }
+    .hm-fish svg { width: 11px; height: 7px; }
+    .hm-fish i { font-size: 9px; }
 
     .mp-party { top: var(--mm-top); left: calc(var(--mm-left) + var(--mm-size) + 8px); width: 124px; gap: 3px; }
     .mp-party-head { height: 11px; font-size: 8.5px; letter-spacing: 0.16em; }
@@ -348,8 +417,145 @@ body.cinematic-playing #mp-nametags { display: none; }
     .mp-member-crown { display: none; }
     .mp-member-tag { font-size: 8px !important; letter-spacing: 0.04em; }
     .mp-member-hp { height: 3px; }
+    .mp-member-ring { left: 10.5px; width: 15px; height: 15px; margin: -7.5px 0 0 -7.5px; border-width: 1.5px; }
+    .mp-member.strike .mp-member-tag { font-size: 8.5px !important; letter-spacing: 0.04em; }
+    .mp-member-fish { height: 2px; }
     /* tarikan ikan: bar ikan di atas tengah butuh ruang */
     body.fishing-fighting .mp-party { visibility: hidden; }
 
     .mp-hchat { top: calc(var(--mm-top) + var(--mm-size) + 10px); bottom: auto; left: var(--mm-left); width: min(240px, 36vw); font-size: 11.5px; }
+}
+
+
+/* =========================================================
+   PETA BESAR (M / ketuk minimap): papan kayu seperti minimap, tombol bulat seperti tombol jeda
+   ========================================================= */
+body.world-map-open #hl-minimap,
+body.world-map-open #fishing-hud,
+body.world-map-open #mobile-play-controls,
+body.world-map-open #btn-ultimate,
+body.world-map-open #btn-hud-bag,
+body.world-map-open #btn-game-pause,
+body.world-map-open #fish-catch-feed,
+body.world-map-open #player-combat-hud,
+body.world-map-open #stamina-gauge,
+body.world-map-open #vital-hp,
+body.world-map-open #mp-hud,
+body.world-map-open #mp-nametags,
+body.world-map-open #seat-prompt,
+body.world-map-open #pebble-prompt,
+body.world-map-open #fish-drop-prompt,
+body.world-map-open #fish-cook-prompt,
+body.world-map-open #fish-eat-prompt { visibility: hidden !important; pointer-events: none !important; }
+
+#hl-worldmap {
+    --wm: min(calc(100vh - 92px), calc(100vw - 150px));
+    position: fixed;
+    inset: 0;
+    z-index: 10002;
+    display: none;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    background: radial-gradient(ellipse at center, rgba(16, 11, 7, 0.7) 0%, rgba(8, 6, 3, 0.9) 75%);
+    user-select: none;
+    -webkit-user-select: none;
+    touch-action: none;
+    -webkit-tap-highlight-color: transparent;
+}
+body.world-map-open #hl-worldmap { display: flex; animation: wm-in 0.2s ease-out; }
+@keyframes wm-in { from { opacity: 0; } to { opacity: 1; } }
+body.world-map-open .wm-frame { animation: wm-pop 0.24s cubic-bezier(0.2, 1.2, 0.4, 1); }
+@keyframes wm-pop { from { transform: scale(0.96); } to { transform: none; } }
+
+.wm-body { display: flex; align-items: stretch; gap: 12px; }
+.wm-frame {
+    position: relative;
+    width: var(--wm);
+    height: var(--wm);
+    padding: 4px;
+    box-sizing: border-box;
+    border-radius: 16px 16px 16px 5px;
+    background: linear-gradient(155deg, #8a6236 0%, #4b301a 48%, #2c1c0f 100%);
+    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.6), inset 0 0 0 1px rgba(255, 222, 168, 0.3);
+}
+.wm-frame canvas { display: block; width: 100%; height: 100%; border-radius: 12px 12px 12px 3px; cursor: crosshair; touch-action: none; }
+.wm-frame::after {
+    content: '';
+    position: absolute;
+    inset: 4px;
+    border-radius: 12px 12px 12px 3px;
+    box-shadow: inset 0 0 26px rgba(10, 6, 2, 0.6), inset 0 0 0 1px rgba(0, 0, 0, 0.45);
+    pointer-events: none;
+}
+.wm-frame .hm-n { top: -7px; width: 22px; height: 18px; margin-left: -11px; font-size: 12px; pointer-events: none; }
+
+.wm-head { position: absolute; top: 14px; left: 16px; z-index: 2; display: flex; align-items: center; gap: 8px; pointer-events: none; }
+.wm-name { font: 400 18px/1 'Hookland', 'Inter', sans-serif; letter-spacing: 0.08em; text-transform: uppercase; color: #f4ecdc; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9), 0 0 10px rgba(0, 0, 0, 0.5); }
+.wm-head .hm-fish { margin: 0; transform: none; }
+
+.wm-scale { position: absolute; left: 16px; bottom: 14px; z-index: 2; display: flex; align-items: flex-end; gap: 6px; pointer-events: none; }
+.wm-scale i { display: block; height: 5px; border: 2px solid #fff4dc; border-top: 0; filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.9)); }
+.wm-scale span { font: 700 11px/1 'Inter', 'Segoe UI', sans-serif; color: #fff4dc; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.95); }
+
+.wm-side { display: flex; flex-direction: column; align-items: center; gap: 9px; }
+.wm-gap { flex: 1; }
+.wm-btn {
+    width: 44px;
+    height: 44px;
+    display: grid;
+    place-items: center;
+    padding: 0;
+    border-radius: 50%;
+    background: rgba(24, 18, 13, 0.74);
+    border: 1.5px solid rgba(216, 170, 114, 0.55);
+    color: rgba(244, 236, 220, 0.92);
+    cursor: pointer;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+    transition: transform 0.08s, background 0.12s, border-color 0.12s, color 0.12s;
+}
+.wm-btn svg { width: 20px; height: 20px; pointer-events: none; }
+.wm-btn:hover { background: rgba(52, 37, 24, 0.9); border-color: #f2c66a; color: #fff; }
+.wm-btn:active { transform: scale(0.9); }
+.wm-btn[hidden] { display: none; }
+.wm-unpin { color: #f0a48f; border-color: rgba(239, 127, 98, 0.55); }
+.wm-unpin:hover { border-color: #ef7f62; color: #ffc1ae; }
+
+.wm-hint { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 18px; font: 500 12px/1 'Inter', 'Segoe UI', sans-serif; color: rgba(244, 236, 220, 0.66); }
+.wm-hint kbd { display: inline-block; margin-right: 6px; padding: 3px 6px; border-radius: 3px; background: rgba(244, 236, 220, 0.1); box-shadow: inset 0 0 0 1px rgba(244, 236, 220, 0.24); font: 700 10px/1 'Inter', 'Segoe UI', sans-serif; letter-spacing: 0.04em; color: #fff4dc; }
+.wm-hint b { margin-right: 4px; font-weight: 700; color: #fff4dc; }
+
+/* Ponsel landscape: peta setinggi layar, tombol di kanan, petunjuk kecil menempel di bawah peta */
+@media (max-height: 500px), (pointer: coarse) {
+    #hl-worldmap { --wm: min(calc(100vh - 20px), calc(100vw - 150px)); gap: 0; }
+    .wm-body { gap: 10px; }
+    .wm-frame { padding: 3px; border-radius: 12px 12px 12px 4px; }
+    .wm-frame canvas, .wm-frame::after { border-radius: 9px 9px 9px 2px; }
+    .wm-frame::after { inset: 3px; }
+    .wm-frame .hm-n { top: -5px; width: 18px; height: 15px; margin-left: -9px; font-size: 10px; }
+    .wm-head { top: 10px; left: 12px; gap: 6px; }
+    .wm-name { font-size: 13px; }
+    .wm-scale { left: 12px; bottom: 10px; }
+    .wm-scale span { font-size: 10px; }
+    .wm-side { gap: 8px; padding: 2px 0; }
+    .wm-btn { width: 42px; height: 42px; }
+    .wm-btn svg { width: 19px; height: 19px; }
+    .wm-hint {
+        position: absolute;
+        left: 50%;
+        bottom: max(8px, env(safe-area-inset-bottom));
+        transform: translateX(-50%);
+        margin-left: -26px;
+        gap: 10px;
+        padding: 5px 10px;
+        border-radius: 12px;
+        background: rgba(14, 10, 6, 0.72);
+        font-size: 10px;
+        white-space: nowrap;
+        pointer-events: none;
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    body.world-map-open #hl-worldmap, body.world-map-open .wm-frame { animation: none; }
 }

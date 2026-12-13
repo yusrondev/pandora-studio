@@ -12,20 +12,20 @@ const PHONE_LOWEST = { grassFar: 22, shadowTreeFar: 10, leafFraction: 0.22, maxD
 // Di ponsel: matikan multi-pass PostFX (4 FBO switch/frame) agar render 100% single-pass langsung ke layar — jauh lebih dingin & tetap tajam!
 const PHONE_POST_FX = PANDORA_IS_PHONE ? false : true;
 const GRAPHICS_PRESETS = {
-    low:    { label: 'Rendah', lite: true, shadowDynamicEvery: 1, grassFar: 36, shadowTreeFar: 24, leafFraction: 0.55, shafts: 0.3, maxDpr: 0.9, shadowSize: 1024, shadowEvery: 4, cloudFraction: 0.25, grassFraction: 0.4,  waterDepthEvery: 12, antialias: false, gpu: 'default', ...(PANDORA_IS_PHONE ? PHONE_LOW : {}) },
-    medium: { label: 'Sedang', shadowDynamicEvery: 1, grassFar: 54, shadowTreeFar: 38, postFx: false, leafFraction: 0.8, shafts: 0.6, maxDpr: PANDORA_IS_PHONE ? 1.1 : 1.15,  shadowSize: 1024, shadowEvery: 3, cloudFraction: 0.65, grassFraction: 0.7,  waterDepthEvery: 6, antialias: false, gpu: 'default' },
-    high:   { label: 'Tinggi', shadowDynamicEvery: 1, grassFar: 90, shadowTreeFar: 60, postFx: PHONE_POST_FX, leafFraction: 1, shafts: 1, maxDpr: PANDORA_IS_PHONE ? 1.2 : 1.35, shadowSize: PANDORA_IS_PHONE ? 1024 : 2048, shadowEvery: PANDORA_IS_PHONE ? 3 : 2, cloudFraction: 1.0,  grassFraction: 1,  waterDepthEvery: 6, antialias: true,  gpu: 'default' },
-    ultra:  { label: 'Ultra',  shadowDynamicEvery: 1, grassFar: 140, shadowTreeFar: 90,  postFx: PHONE_POST_FX, leafFraction: 1, shafts: 1, maxDpr: 1.75, shadowSize: 2048, shadowEvery: 2, cloudFraction: 1.0,  grassFraction: 1,  waterDepthEvery: 4, antialias: true,  gpu: 'high-performance' },
+    low:    { label: 'Rendah', lite: true, pixelBudget: 1.7, shadowDynamicEvery: 1, grassFar: 36, shadowTreeFar: 24, leafFraction: 0.55, shafts: 0.3, maxDpr: 0.9, shadowSize: 1024, shadowEvery: 4, cloudFraction: 0.25, grassFraction: 0.4,  waterDepthEvery: 12, antialias: false, gpu: 'default', ...(PANDORA_IS_PHONE ? PHONE_LOW : {}) },
+    medium: { label: 'Sedang', pixelBudget: 2.1, shadowDynamicEvery: 1, grassFar: 54, shadowTreeFar: 38, postFx: false, leafFraction: 0.8, shafts: 0.6, maxDpr: PANDORA_IS_PHONE ? 1.1 : 1.15,  shadowSize: 1024, shadowEvery: 3, cloudFraction: 0.65, grassFraction: 0.7,  waterDepthEvery: 6, antialias: false, gpu: 'default' },
+    high:   { label: 'Tinggi', pixelBudget: 3.0, shadowDynamicEvery: 1, grassFar: 90, shadowTreeFar: 60, postFx: PHONE_POST_FX, leafFraction: 1, shafts: 1, maxDpr: PANDORA_IS_PHONE ? 1.2 : 1.35, shadowSize: PANDORA_IS_PHONE ? 1024 : 2048, shadowEvery: PANDORA_IS_PHONE ? 3 : 2, cloudFraction: 1.0,  grassFraction: 1,  waterDepthEvery: 6, antialias: true,  gpu: 'default' },
+    ultra:  { label: 'Ultra', pixelBudget: 5.0, shadowDynamicEvery: 1, grassFar: 140, shadowTreeFar: 90,  postFx: PHONE_POST_FX, leafFraction: 1, shafts: 1, maxDpr: 1.75, shadowSize: 2048, shadowEvery: 2, cloudFraction: 1.0,  grassFraction: 1,  waterDepthEvery: 4, antialias: true,  gpu: 'high-performance' },
     auto:   { label: 'Rekomendasi' } // Isinya salah satu tingkat AUTO_QUALITY_LEVELS, dipilih dari FPS perangkat
 };
 
 // Tingkat kualitas Rekomendasi, dari yang paling ringan
 const AUTO_QUALITY_LEVELS = [
-    { label: 'Sangat rendah', lite: true, shadowDynamicEvery: 1, grassFar: 28, shadowTreeFar: 18, leafFraction: 0.4, shafts: 0, maxDpr: 0.8, shadowSize: 512, shadowEvery: 6, cloudFraction: 0.12, grassFraction: 0.25, waterDepthEvery: 24, antialias: false, gpu: 'default', ...(PANDORA_IS_PHONE ? PHONE_LOWEST : {}) },
+    { label: 'Sangat rendah', lite: true, pixelBudget: 1.35, shadowDynamicEvery: 1, grassFar: 28, shadowTreeFar: 18, leafFraction: 0.4, shafts: 0, maxDpr: 0.8, shadowSize: 512, shadowEvery: 6, cloudFraction: 0.12, grassFraction: 0.25, waterDepthEvery: 24, antialias: false, gpu: 'default', ...(PANDORA_IS_PHONE ? PHONE_LOWEST : {}) },
     GRAPHICS_PRESETS.low,
-    { label: 'Rendah+', lite: true, shadowDynamicEvery: 1, grassFar: 44, shadowTreeFar: 30, leafFraction: 0.7, shafts: 0.45, maxDpr: 1.0, shadowSize: 1024, shadowEvery: 4, cloudFraction: 0.5, grassFraction: 0.55, waterDepthEvery: 6, antialias: false, gpu: 'default' },
+    { label: 'Rendah+', lite: true, pixelBudget: 2.1, shadowDynamicEvery: 1, grassFar: 44, shadowTreeFar: 30, leafFraction: 0.7, shafts: 0.45, maxDpr: 1.0, shadowSize: 1024, shadowEvery: 4, cloudFraction: 0.5, grassFraction: 0.55, waterDepthEvery: 6, antialias: false, gpu: 'default' },
     GRAPHICS_PRESETS.medium,
-    { label: 'Sedang+', shadowDynamicEvery: 1, grassFar: 68, shadowTreeFar: 45, postFx: false, leafFraction: 0.9, shafts: 0.8, maxDpr: 1.2, shadowSize: PANDORA_IS_PHONE ? 1024 : 2048, shadowEvery: 3, cloudFraction: 0.85, grassFraction: 0.85, waterDepthEvery: 5, antialias: true, gpu: 'default' },
+    { label: 'Sedang+', pixelBudget: 2.3, shadowDynamicEvery: 1, grassFar: 68, shadowTreeFar: 45, postFx: false, leafFraction: 0.9, shafts: 0.8, maxDpr: 1.2, shadowSize: PANDORA_IS_PHONE ? 1024 : 2048, shadowEvery: 3, cloudFraction: 0.85, grassFraction: 0.85, waterDepthEvery: 5, antialias: true, gpu: 'default' },
     GRAPHICS_PRESETS.high,
     GRAPHICS_PRESETS.ultra
 ];
@@ -78,12 +78,31 @@ const PandoraSettings = {
         return this.presetFor(this.values.graphics);
     },
 
+    // Batas resolusi render: DPR preset, dibatasi lagi oleh "anggaran piksel" (juta piksel perangkat) agar layar besar
+    // (monitor 1440p/4K, tablet) tidak menggambar jutaan piksel lebih banyak daripada layar biasa di tingkat yang sama
+    maxPixelRatio(width, height) {
+        const preset = this.preset();
+        let dpr = Math.min(window.devicePixelRatio || 1, preset.maxDpr);
+        const area = Math.max(1, width) * Math.max(1, height);
+        if (preset.pixelBudget) dpr = Math.min(dpr, Math.sqrt(preset.pixelBudget * 1e6 / area));
+        return Math.max(0.5, Math.round(dpr * 100) / 100);
+    },
+
     presetFor(key) {
         return key === 'auto' ? AUTO_QUALITY_LEVELS[PandoraAutoQuality.level] : GRAPHICS_PRESETS[key];
     },
 
     set(key, value) {
         this.values[key] = value;
+        // Pemain memilih batas FPS / tingkat grafis sendiri: buang "kunci 30" & batas layar hasil ukur auto sebelumnya
+        // (tersimpan 24 jam), supaya pilihan 60 FPS benar-benar dicoba lagi, bukan tetap terkunci 30
+        if ((key === 'fpsLimit' || key === 'graphics') && typeof PandoraAutoQuality !== 'undefined') {
+            PandoraAutoQuality.capped = false;
+            PandoraAutoQuality.refreshCap = 0;
+            PandoraAutoQuality.dropFrom = null;
+            PandoraAutoQuality.windowStart = 0;
+            PandoraAutoQuality.persist();
+        }
         this.persist();
         this.listeners.forEach(fn => fn(key, value));
     },
@@ -108,6 +127,7 @@ const PandoraAutoQuality = {
     slowWindows: 0,
     stableSince: 0,
     raisedAt: -Infinity,
+    raisedLevel: -1,    // tingkat terakhir yang dicapai dengan naik sendiri
     dropFrom: null,     // { level, fps }: tingkat & FPS sebelum turun, untuk menguji apakah turun memang membantu
     refreshCap: 0,      // >0: browser/layar hanya memberi FPS sebesar ini (Mode Daya Rendah iOS, panas, 30 Hz)
 
@@ -199,7 +219,9 @@ const PandoraAutoQuality = {
                 }
                 return;
             }
-            if (now - this.raisedAt < AUTO_FAILED_RAISE_MS) {
+            // Tingkat ini dicapai dengan menaikkan sendiri lalu tidak sanggup (kapan pun turunnya): jadikan batas,
+            // supaya tidak naik-turun berulang (tiap ganti tingkat = rumput dibangun ulang & resolusi berganti = sentakan)
+            if (now - this.raisedAt < AUTO_FAILED_RAISE_MS || this.raisedLevel === this.level) {
                 this.ceiling = this.level - 1;
                 this.ceilingAt = Date.now();
             }
@@ -212,6 +234,7 @@ const PandoraAutoQuality = {
             this.stableSince = now;
         } else if (!this.capped && now - this.stableSince >= AUTO_RAISE_AFTER_MS && this.level < Math.min(this.ceiling, AUTO_MAX_LEVEL)) {
             this.raisedAt = now;
+            this.raisedLevel = this.level + 1;
             this.setLevel(this.level + 1, now);
         }
     }
@@ -237,8 +260,8 @@ function foliageCoverage(fraction) {
 function applyGraphicsPreset() {
     if (typeof renderer === 'undefined') return;
     const preset = PandoraSettings.preset();
-    const dpr = Math.min(window.devicePixelRatio || 1, preset.maxDpr);
-    renderer.setPixelRatio(dpr);
+    const size = renderer.getSize(new THREE.Vector2());
+    renderer.setPixelRatio(PandoraSettings.maxPixelRatio(size.x, size.y));
     if (typeof updateViewportSize === 'function') updateViewportSize();
 
     if (typeof sunLight !== 'undefined' && sunLight.shadow.mapSize.x !== preset.shadowSize) {
@@ -467,6 +490,8 @@ const SettingsPanel = {
 
         const overlay = document.createElement('div');
         overlay.id = 'pset-overlay';
+        // Dunia masih berjalan di belakang (online / editor): blur layar penuh dihitung ulang tiap frame, berat di HP
+        if (!window.PandoraGamePaused) overlay.classList.add('live');
         const panel = document.createElement('div');
         panel.className = 'pset-panel';
 
@@ -553,7 +578,8 @@ const FpsCounter = {
         }
         this.el.style.display = 'block';
         this.frames++;
-        if (now - this.since >= 500) {
+        // Rata-rata 1 detik: jendela 0,5 detik membuat angka melompat 58/62 walau frame sebenarnya stabil
+        if (now - this.since >= 1000) {
             const auto = ' | ' + PandoraSettings.preset().label + (PandoraSettings.values.graphics === 'auto' ? ' (auto)' : '');
             const info = renderer.info.render;
             this.el.textContent = Math.round(this.frames * 1000 / (now - this.since)) + ' FPS' + auto

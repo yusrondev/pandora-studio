@@ -361,10 +361,15 @@
                 const lag = el('i', 'lag');
                 const fill = el('i', 'fill');
                 bar.append(lag, fill);
-                body.append(name, bar);
+                // tenaga ikan yang sedang ditarik (tampil hanya saat menarik)
+                const fishBar = el('div', 'mp-member-fish');
+                const fishFill = el('i');
+                fishBar.appendChild(fishFill);
+                body.append(name, bar, fishBar);
                 row.append(bob, body);
+                row.appendChild(el('span', 'mp-member-ring'));
                 party.appendChild(row);
-                H.members.set(p.id, { row, fill, lag, tag, hp: -1, me: p.me });
+                H.members.set(p.id, { row, fill, lag, tag, fishFill, hp: -1, stage: 0, strikeUntil: 0, me: p.me });
             });
             this.updateParty();
         },
@@ -382,20 +387,25 @@
             const now = performance.now();
             const myStage = window.currentStageId || null;
             H.members.forEach((m, id) => {
-                let hp, dead, lost, fishing, away;
+                let hp, dead, lost, fishing, away, stage = 0, fishSt = 1;
                 if (m.me) {
                     const P = typeof PlayerHealthState !== 'undefined' ? PlayerHealthState : null;
                     hp = P && P.max > 0 ? P.current / P.max : 1;
                     dead = !!(P && P.isDead);
                     lost = false;
                     away = false;
-                    fishing = !!(window.PandoraFishing && /^(cast|flight|settle|wait|strike|fight|reelin|land|trophy)$/.test(PandoraFishing.state || ''));
+                    const F = window.PandoraFishing;
+                    fishing = !!(F && /^(cast|flight|settle|wait|strike|fight|reelin|land|trophy)$/.test(F.state || ''));
+                    if (F && F.state === 'strike') stage = 1;
+                    else if (F && F.state === 'fight') { stage = F.fightCue === 'danger' ? 3 : 2; fishSt = F.fish ? F.fish.stamina : 1; }
                 } else {
                     const remote = RP && RP.players ? RP.players.get(id) : null;
                     hp = remote ? remote.hp : 1;
                     dead = !!(remote && remote.dead);
                     lost = !remote || now - remote.lastHeard > 6000;
-                    fishing = !!(remote && remote.fishing && remote.fishing.data);
+                    const fd = remote && remote.fishing && remote.fishing.data;
+                    fishing = !!fd;
+                    if (fd) { stage = fd.st || 0; if (fd.fs != null) fishSt = fd.fs; }
                     away = !!(remote && !lost && (remote.stage || null) !== myStage);
                 }
                 hp = Math.max(0, Math.min(1, hp));
@@ -407,8 +417,25 @@
                 m.row.classList.toggle('low', hp > 0 && hp <= 0.3);
                 m.row.classList.toggle('dead', dead);
                 m.row.classList.toggle('lost', lost && !dead);
-                const tag = dead ? 'Gugur' : lost ? 'Terputus' : away ? 'Map lain' : fishing ? 'Mancing' : '';
+                // Strike singkat (±1 dtk) & data datang ~5x/dtk: tahan tampilannya minimal 1,6 dtk agar terlihat
+                if (dead || lost || away) stage = 0;
+                if (stage === 1) m.strikeUntil = now + 1600;
+                else if (!stage && m.strikeUntil > now) stage = 1;
+                const tag = dead ? 'Gugur' : lost ? 'Terputus' : away ? 'Map lain'
+                    : stage === 1 ? 'Strike!' : stage === 3 ? 'Awas putus!' : stage === 2 ? 'Menarik' : fishing ? 'Mancing' : '';
                 if (m.tag.textContent !== tag) m.tag.textContent = tag;
+                if (m.stage !== stage) {
+                    m.row.classList.toggle('strike', stage === 1);
+                    m.row.classList.toggle('fight', stage >= 2);
+                    m.row.classList.toggle('danger', stage === 3);
+                    // animasi masuk diputar ulang tiap kali strike baru
+                    if (stage === 1) { m.row.classList.remove('strike'); void m.row.offsetWidth; m.row.classList.add('strike'); }
+                    m.stage = stage;
+                }
+                if (stage >= 2) {
+                    const w = (Math.max(0, Math.min(1, fishSt)) * 100).toFixed(0) + '%';
+                    if (m.fishW !== w) { m.fishFill.style.width = w; m.fishW = w; }
+                }
             });
         },
 

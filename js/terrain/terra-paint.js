@@ -2926,7 +2926,7 @@ vec3 impN(vec4 n, float a, float th){ vec3 d = n.rgb / max(a, 1e-3) * 2. - 1.; r
         REFL.cubeCam.position.set(cx, lvl + 1.8, cz);
 
         // Sembunyikan air, ikan, objek dinamis pemain/AI agar hanya lingkungan statis yang ter-burn ke pantulan
-        const hide = [rvMesh, litterSc.group, pebbleSc.group, ...fishMeshes];
+        const hide = [rvMesh, shMesh, litterSc.group, pebbleSc.group, ...fishMeshes];
         for (const m of grassSc.live.values()) if (m.visible && !chunkNearWater(m)) hide.push(m);
         for (const n of ['fallingLeavesMesh']) { const o = pandoraGlobal(n); if (o && o.isObject3D) hide.push(o); }
         if (typeof wolfCharacter !== 'undefined' && wolfCharacter && wolfCharacter.root) hide.push(wolfCharacter.root);
@@ -3087,15 +3087,153 @@ vec3 impN(vec4 n, float a, float th){ vec3 d = n.rgb / max(a, 1e-3) * 2. - 1.; r
         const ac = renderer.autoClear; renderer.autoClear = true;
         renderer.setRenderTarget(RAYS.rt); renderer.render(rayScene, compCam); renderer.setRenderTarget(null); renderer.autoClear = ac;
     }
+    /* ---------- BIBIR AIR: sapuan ombak, busa renda, pasir basah (dipakai shader air & mesh tepi TerraShore) ----------
+     * s = kedalaman air di titik itu (+ di air, - tinggi di atas muka air di darat). Satu fungsi swash() menentukan posisi
+     * depan sapuan dalam satuan s untuk tiap titik & waktu, jadi air (s > 0) dan lapisan air tipis di darat (s < 0) selalu
+     * selaras: puncak ombak datang di air -> pecah -> menyapu naik ke pasir -> surut meninggalkan pasir basah mengilap.
+     * K = kekuatan ombak per titik (danau luas & tenang besar, sungai sempit / berarus deras kecil), dihitung saat air dibangun. */
+    const SHORE_U = { uSwK: { value: 1 }, uSwP: { value: 6.5 }, uSObj: { value: Array.from({ length: 4 }, () => new THREE.Vector4()) }, uSObjV: { value: Array.from({ length: 4 }, () => new THREE.Vector4()) } };
+    // Ponsel / mode ringan: satu lapis pola sel (separuh biaya per piksel), garis depan memakai renda yang sama
+    const swLite = () => (MOBILE || (Q && Q.lite) ? '#define SW_LITE\n' : '');
+    const SW_GLSL = `uniform float uSwK; uniform float uSwP;
+vec2 swH2(vec2 p){ p = vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3))); return fract(sin(p)*43758.5453); }
+float swCell(vec2 p, float t){ vec2 i = floor(p), f = fract(p); float d1 = 8., d2 = 8.;
+ for(int y = -1; y <= 1; y++) for(int x = -1; x <= 1; x++){ vec2 g = vec2(float(x), float(y)), o = swH2(i + g); o = .5 + .42*sin(t + 6.2831*o); vec2 r = g + o - f; float d = dot(r, r); if(d < d1){ d2 = d1; d1 = d; } else if(d < d2) d2 = d; }
+ return sqrt(d2) - sqrt(d1); }
+// renda busa: jaring gelembung yang tidak beraturan. Koordinat dibelokkan noise (tidak ada sel seragam), tebal tepi
+// sel bervariasi, skala halus hanya mengisi skala kasar (tanpa titik silang berkilau), lalu dibatasi bercak besar
+float swLace(vec2 p, float t){
+ vec2 w = texture(uWN, p*.11 + vec2(.23, .61)).xy - .5; p += w*1.1;
+ float wd = mix(.06, .26, texture(uWN, p*.21 + vec2(.71, .19)).b);
+ float a = 1. - smoothstep(0., wd, swCell(p*3.4, t*.45));
+#ifdef SW_LITE
+ float b = texture(uWN, p*.9 + vec2(.3, .8)).b;
+#else
+ float b = 1. - smoothstep(0., wd*.6, swCell(p*8.1 + 3.1, t*.8));
+#endif
+ float m = texture(uWN, p*.07 + vec2(.41, .07)).b, m2 = texture(uWN, p*.23 + vec2(.13, .37)).b;
+ // serat busa tipis bergradasi (bukan jaring rata), sebagian sel pecah membentuk bercak & lubang besar
+ float lace = a*(.45 + .55*b)*smoothstep(.2, .65, m2 + .1) + b*.16;
+ return clamp(lace, 0., 1.)*smoothstep(.28, .72, m + .12); }
+// x = posisi depan sapuan (satuan s), y = 1 saat naik, z = detik sejak mulai surut, w = jangkauan siklus ini; ph = fase 0..1
+// g = 0..1: apakah titik ini kebagian sapuan pada siklus ini (acak per bentang tepi & per siklus)
+vec4 swash(vec2 P, float K, out float ph, out float g){
+ float n1 = texture(uWN, P*.019 + vec2(.13, .71)).b, n2 = texture(uWN, P*.051 + vec2(.61, .29)).b;
+ float pr = uTime/uSwP + n1*2.6 + n2*.7, cyc = floor(pr); ph = fract(pr);
+ // riak sungai/danau: naik hanya 1-6 cm (bukan ombak laut), jadi di tepian landai pun tidak menjalar jauh ke darat
+ float R = K*uSwK*(.012 + .045*texture(uWN, P*.011 + vec2(cyc*.173, cyc*.291)).b);
+ // hanya sebagian tepi yang disapu tiap siklus: bercak acak ±3-6 m, berpindah tiap gelombang
+ float gn = texture(uWN, P*.047 + vec2(cyc*.379 + .21, cyc*.217 + .63)).b*.75 + texture(uWN, P*.13 + vec2(cyc*.11, .37)).b*.25;
+ g = smoothstep(.47, .6, gn); R *= g;
+ float a = .36, s0 = .05, f;
+ if(ph < a){ float u = ph/a; f = mix(s0, -R, 1. - (1. - u)*(1. - u)); } // naik: cepat lalu melambat (gravitasi)
+ else { float u = (ph - a)/(1. - a); f = mix(-R, s0, pow(u, 1.7)); }     // surut: mula-mula pelan, lalu mengalir turun
+ return vec4(f, ph < a ? 1. : 0., ph < a ? 0. : (ph - a)*uSwP, R); }`;
+    let shoreMat = null, shMesh = null, SHS = null, SHK = null;
+    function getShoreMat() {
+        if (shoreMat) return shoreMat;
+        shoreMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, metalness: 0, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -6 });
+        shoreMat.onBeforeCompile = sh => {
+            Object.assign(sh.uniforms, { uTime: GU.uTime, uWN: WU.uWN, uSkyCol: WU.uSkyCol, uWake: WAKE_U.uWake, uSplash: WAKE_U.uSplash, uSObj: SHORE_U.uSObj, uSObjV: SHORE_U.uSObjV, uSwK: SHORE_U.uSwK, uSwP: SHORE_U.uSwP });
+            sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aS; attribute float aK; attribute vec2 aF; varying float vS; varying float vK; varying vec2 vFl; varying vec2 vWP; varying float vNy;')
+                .replace('#include <begin_vertex>', '#include <begin_vertex>\nvS = aS; vK = aK; vFl = aF; vWP = (modelMatrix*vec4(position, 1.)).xz; vNy = normalize(mat3(modelMatrix)*objectNormal).y;');
+            sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+uniform float uTime; uniform sampler2D uWN; uniform vec3 uSkyCol; uniform vec4 uWake[16]; uniform vec4 uSplash[2]; uniform vec4 uSObj[4]; uniform vec4 uSObjV[4];
+varying float vS; varying float vK; varying vec2 vFl; varying vec2 vWP; varying float vNy;
+${swLite()}${SW_GLSL}`)
+                .replace('#include <color_fragment>', `#include <color_fragment>
+ float swFade = 1. - smoothstep(40., 75., length(vViewPosition));
+ float sS = vS, sK = vK*swFade, sPh, sG; vec4 sw = swash(vWP, sK, sPh, sG);
+ float sF = sw.x, sR = sw.w, sRm = sK*uSwK*.06 + .008;
+ float sE = sS + (texture(uWN, vWP*.31 + vec2(.17, .53)).b - .5)*.02;   // tepi sapuan tidak lurus
+ float cov = smoothstep(sF - .003, sF + .008, sE), thick = clamp((sE - sF)/.06, 0., 1.);
+ float lc = swLace(vWP - vFl*uTime*.04, uTime);
+ float foamA = 0.; // busa bibir air dimatikan; hanya busa dari objek/karakter di bawah
+ float wet = smoothstep(-sRm - .012, -sRm*.6, sE);                         // pasir basah sampai jangkauan terjauh
+ float gloss = (1. - cov)*(1. - sw.y)*clamp((sE + sR)/max(sF + sR, .002), 0., 1.); // baru ditinggal air: mengilap
+ gloss = max(gloss*.9, wet*.22);
+ vec2 swGr = vec2(0.);
+ for(int i = 0; i < 4; i++){ vec4 O = uSObj[i]; if(O.z <= 0.) continue; vec2 dv = vWP - O.xy; float d = length(dv) + 1e-3;
+  // kaki di lapisan air tipis: hanya riak kecil (tanpa busa / bercak bundar; bekas kaki basah: wet-footprints.js)
+  swGr += dv/d*sin((d - O.z)*40. - uTime*9.)*exp(-max(d - O.z, 0.)*5.)*cov*.15; }
+ for(int i = 0; i < 16; i++){ vec4 W = uWake[i]; float age = uTime - W.z; if(age < 0. || age > 2.) continue; vec2 dv = vWP - W.xy; float d = length(dv) + 1e-3, x = d - (.1 + age*.8);
+  float rim = exp(-x*x/(.01 + age*.05))*(1. - age*.5)*W.w; foamA = max(foamA, rim*cov*.6*lc); swGr += dv/d*sin(x*30.)*rim*cov*.4; }
+ for(int i = 0; i < 2; i++){ vec4 S2 = uSplash[i]; float age = uTime - S2.z; if(age < 0. || age > 3.) continue; float d = length(vWP - S2.xy), r = .2 + (.3 + age*.5)*S2.w, k = 1. - age/3.;
+  foamA = max(foamA, smoothstep(r, r*.3, d)*k*k*.7*lc); wet = max(wet, smoothstep(r*1.4, r*.6, d)*k); }
+ swGr += (texture(uWN, vWP*.6 + uTime*vec2(.03, .02)).xy*2. - 1.)*.12*thick*cov;           // riak halus di lapisan air
+ foamA *= smoothstep(.5, .85, vNy); // tebing curam: pola dari atas memanjang tegak, jadi busa diredam
+ float filmA = cov*(.12 + .22*thick);
+ float wa = wet*(.5 + .12*gloss), la = filmA, fa = foamA*.93;
+ float sA = fa + la*(1. - fa) + wa*(1. - fa)*(1. - la);
+ vec3 sC = vec3(.9, .92, .9)*fa + vec3(.035, .05, .045)*la*(1. - fa) + vec3(.012, .01, .008)*wa*(1. - fa)*(1. - la);
+ float swRough = mix(mix(.85, .07, max(cov, gloss)), .9, foamA), swRefl = max(filmA*1.6, gloss*.45)*(1. - foamA);
+ diffuseColor = vec4(sC/max(sA, 1e-4), sA*smoothstep(.025, .0, sS)*swFade); // di bawah air: busa digambar shader air`)
+                .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = swRough;')
+                .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n normal = normalize(normal + (viewMatrix*vec4(swGr.x, 0., swGr.y, 0.)).xyz);')
+                .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+ { vec3 wV = normalize(vViewPosition); float fr = .02 + .98*pow(1. - clamp(dot(normal, wV), 0., 1.), 5.);
+   vec3 rW = inverseTransformDirection(reflect(-wV, normal), viewMatrix);
+   totalEmissiveRadiance += uSkyCol*(.55 + .45*clamp(rW.y, 0., 1.))*fr*swRefl/max(diffuseColor.a, .08); }`);
+        };
+        return shoreMat;
+    }
+    // Lapisan tepi: grid terrain di pita bibir air. Muka air diperpanjang beberapa sel ke darat (rata-rata tetangga),
+    // s = muka air - tanah tiap titik, K dari luas air terbuka di sekitar (jumlah sel air dalam radius ~8 m) & arus.
+    function buildShore(i0, j0, bw, bh, LV, FX, FZ, org) {
+        if (shMesh) { scene.remove(shMesh); shMesh.geometry.dispose(); shMesh = null; }
+        const seg = SEG(), vn = seg + 1, size = SIZE(), cell = size / seg, Hp = HA();
+        SHS = new Float32Array(vn * vn).fill(NaN); SHK = new Float32Array(vn * vn);
+        const M = Math.max(3, Math.ceil(3 / cell)), a0 = Math.max(0, i0 - M), b0 = Math.max(0, j0 - M), a1 = Math.min(seg, i0 + bw - 1 + M), b1 = Math.min(seg, j0 + bh - 1 + M);
+        const W = a1 - a0 + 1, H = b1 - b0 + 1, N = W * H, L = new Float32Array(N).fill(NaN), K = new Float32Array(N), SX = new Float32Array(N), SZ = new Float32Array(N), wet = new Uint8Array(N);
+        for (let j = 0; j < bh; j++) for (let i = 0; i < bw; i++) { const k = j * bw + i, q = (j + j0 - b0) * W + (i + i0 - a0); if (LV[k] === LV[k]) { L[q] = LV[k]; SX[q] = FX[k]; SZ[q] = FZ[k]; wet[q] = org[k]; } }
+        // luas air terbuka: tabel jumlah kumulatif sel air, dibaca dalam kotak radius ~8 m
+        const sat = new Float32Array((W + 1) * (H + 1)), rr = Math.max(3, Math.round(8 / cell));
+        for (let j = 0; j < H; j++) { let row = 0; for (let i = 0; i < W; i++) { row += wet[j * W + i]; sat[(j + 1) * (W + 1) + i + 1] = sat[j * (W + 1) + i + 1] + row; } }
+        for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
+            const q = j * W + i; if (L[q] !== L[q]) continue;
+            const x0 = Math.max(0, i - rr), x1 = Math.min(W, i + rr + 1), y0 = Math.max(0, j - rr), y1 = Math.min(H, j + rr + 1);
+            const n = sat[y1 * (W + 1) + x1] - sat[y0 * (W + 1) + x1] - sat[y1 * (W + 1) + x0] + sat[y0 * (W + 1) + x0], frac = n / ((x1 - x0) * (y1 - y0));
+            K[q] = (0.3 + 0.7 * sstep(0.15, 0.5, frac)) * (1 - 0.55 * sstep(0.35, 1.3, Math.hypot(SX[q], SZ[q])));
+        }
+        for (let it = 0; it < M; it++) { // perpanjang muka air, K & arus ke darat
+            const T = L.slice(), TK = K.slice(), TX = SX.slice(), TZ = SZ.slice();
+            for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
+                const q = j * W + i; if (L[q] === L[q]) continue; let sl = 0, sk = 0, sx = 0, sz = 0, n = 0;
+                for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) { const ii = i + a, jj = j + b; if (ii < 0 || jj < 0 || ii >= W || jj >= H) continue; const r = jj * W + ii; if (L[r] === L[r]) { sl += L[r]; sk += K[r]; sx += SX[r]; sz += SZ[r]; n++; } }
+                if (n) { T[q] = sl / n; TK[q] = sk / n; TX[q] = sx / n; TZ[q] = sz / n; }
+            }
+            L.set(T); K.set(TK); SX.set(TX); SZ.set(TZ);
+        }
+        const S = new Float32Array(N).fill(NaN);
+        for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { const q = j * W + i; if (L[q] !== L[q]) continue; const o = (j + b0) * vn + i + a0; S[q] = L[q] - 0.02 - Hp[o * 3 + 1]; SHS[o] = S[q]; SHK[o] = K[q]; }
+        const pos = [], aS = [], aK = [], aF = [], ix = [], vi = new Int32Array(N).fill(-1); let nv = 0;
+        const vert = q => { if (vi[q] >= 0) return vi[q]; const i = q % W, j = (q - i) / W, o = (j + b0) * vn + i + a0; pos.push(((i + a0) / seg - 0.5) * size, Hp[o * 3 + 1] + 0.012, ((j + b0) / seg - 0.5) * size); aS.push(S[q]); aK.push(K[q]); aF.push(SX[q], SZ[q]); return vi[q] = nv++; };
+        for (let j = 0; j < H - 1; j++) for (let i = 0; i < W - 1; i++) {
+            const a = j * W + i, b = a + 1, c = a + W, d = c + 1, sa = S[a], sb = S[b], sc = S[c], sd = S[d];
+            if (sa !== sa || sb !== sb || sc !== sc || sd !== sd) continue;
+            const mn = Math.min(sa, sb, sc, sd), mx = Math.max(sa, sb, sc, sd);
+            if (mn > 0.05 || mx < -0.15) continue; // terendam (digambar air) atau terlalu tinggi dari air (sapuan maks. ±7 cm)
+            const A = vert(a), B = vert(b), C = vert(c), D = vert(d); ix.push(A, C, B, B, C, D);
+        }
+        if (!ix.length) return;
+        const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('aS', new THREE.Float32BufferAttribute(aS, 1)); g.setAttribute('aK', new THREE.Float32BufferAttribute(aK, 1)); g.setAttribute('aF', new THREE.Float32BufferAttribute(aF, 2));
+        g.setIndex(ix); g.computeVertexNormals(); g.computeBoundingSphere();
+        shMesh = new THREE.Mesh(g, getShoreMat()); shMesh.name = 'TerraShore'; shMesh.raycast = noRay; shMesh.receiveShadow = true; shMesh.renderOrder = 9; scene.add(shMesh);
+    }
+    // s di titik dunia (muka air - tanah, diperpanjang ke darat); NaN bila jauh dari air
+    const shoreAt = (x, z) => { if (!SHS) return NaN; const seg = SEG(), size = SIZE(), i = Math.round((x / size + 0.5) * seg), j = Math.round((z / size + 0.5) * seg); if (i < 0 || j < 0 || i > seg || j > seg) return NaN; return SHS[j * (seg + 1) + i]; };
+    TP.shore = SHORE_U; TP.shoreAt = shoreAt; TP.timeU = GU.uTime;
     waterMat.onBeforeCompile = sh => {
-        Object.assign(sh.uniforms, { uTime: GU.uTime, uWN: WU.uWN, uSkyCol: WU.uSkyCol, uFoamT: FOAMU.uFoamT, uFoamB: FOAMU.uFoamB, uReflCube: REFL.uCube, uReflOn: REFL.uOn, uRise: LIFE_U.uRise, uWake: WAKE_U.uWake, uTrail: WAKE_U.uTrail, uUWCol: UW.uCol, uCamUW: UW.uOn, uWader: WAKE_U.uWader, uWaderV: WAKE_U.uWaderV, uSplash: WAKE_U.uSplash, uSceneC: VOL.uCp, uSceneZ: VOL.uZ, uZPack: VOL.uZP, uDS: VOL.uDS, uResInv: VOL.uRI, uNear: VOL.uN, uFar: VOL.uF, uSceneSRGB: VOL.uSRGB });
-        sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aR; attribute vec2 aF; varying vec3 vRU; varying vec2 vRF; varying vec2 vWP; varying vec3 vWP3;')
-            .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRU = aR; vRF = aF; vec4 wp4 = modelMatrix*vec4(position,1.); vWP = wp4.xz; vWP3 = wp4.xyz;');
+        Object.assign(sh.uniforms, { uSwK: SHORE_U.uSwK, uSwP: SHORE_U.uSwP, uTime: GU.uTime, uWN: WU.uWN, uSkyCol: WU.uSkyCol, uFoamT: FOAMU.uFoamT, uFoamB: FOAMU.uFoamB, uReflCube: REFL.uCube, uReflOn: REFL.uOn, uRise: LIFE_U.uRise, uWake: WAKE_U.uWake, uTrail: WAKE_U.uTrail, uUWCol: UW.uCol, uCamUW: UW.uOn, uWader: WAKE_U.uWader, uWaderV: WAKE_U.uWaderV, uSplash: WAKE_U.uSplash, uSceneC: VOL.uCp, uSceneZ: VOL.uZ, uZPack: VOL.uZP, uDS: VOL.uDS, uResInv: VOL.uRI, uNear: VOL.uN, uFar: VOL.uF, uSceneSRGB: VOL.uSRGB });
+        sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aR; attribute vec2 aF; attribute float aK; varying float vK; varying vec3 vRU; varying vec2 vRF; varying vec2 vWP; varying vec3 vWP3;')
+            .replace('#include <begin_vertex>', '#include <begin_vertex>\nvK = aK; vRU = aR; vRF = aF; vec4 wp4 = modelMatrix*vec4(position,1.); vWP = wp4.xz; vWP3 = wp4.xyz;');
         sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
 uniform float uTime; uniform sampler2D uWN; uniform vec3 uSkyCol; uniform sampler2D uFoamT; uniform vec4 uFoamB; uniform vec4 uRise[4]; uniform vec4 uWake[16]; uniform vec4 uTrail[64]; uniform vec3 uUWCol; uniform float uCamUW; uniform vec4 uWader[2]; uniform vec4 uWaderV[2]; uniform vec4 uSplash[2]; uniform samplerCube uReflCube; uniform float uReflOn; varying vec3 vWP3;
 uniform sampler2D uSceneC; uniform sampler2D uSceneZ; uniform float uZPack; uniform float uDS; uniform vec2 uResInv; uniform float uNear; uniform float uFar; uniform float uSceneSRGB; varying vec3 vRU; varying vec2 vRF; varying vec2 vWP;
 vec2 wnt(vec2 uv){ return texture(uWN, uv).xy*2.-1.; }
-vec3 tpDec(vec4 c){ return uSceneSRGB > .5 ? sRGBToLinear(c).rgb : c.rgb; }`)
+vec3 tpDec(vec4 c){ return uSceneSRGB > .5 ? sRGBToLinear(c).rgb : c.rgb; }
+varying float vK;
+${swLite()}${SW_GLSL}`)
             .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
  float wd = vRU.x, sl = min(vRU.y, 1.), absb = 1. - exp(-max(wd,0.)*1.25);
  vec2 fl = vRF*(.3 + min(sl, .8)*1.1);
@@ -3267,6 +3405,7 @@ vec3 tpDec(vec4 c){ return uSceneSRGB > .5 ? sRGBToLinear(c).rgb : c.rgb; }`)
     function buildWater() {
         waterT = performance.now(); REFUGE.ver++;
         if (rvMesh) { scene.remove(rvMesh); rvMesh.geometry.dispose(); rvMesh = null; }
+        if (shMesh) { scene.remove(shMesh); shMesh.geometry.dispose(); shMesh = null; } SHS = null;
         if (!TP.ready) return;
         ensureWL();
         if (!wlBox) { fishSync(); return; }
@@ -3307,11 +3446,12 @@ vec3 tpDec(vec4 c){ return uSceneSRGB > .5 ? sRGBToLinear(c).rgb : c.rgb; }`)
         }
         for (let it = 0; it < 2; it++) { const T2 = FMa.slice(); for (let j = 1; j < bh - 1; j++) for (let i = 1; i < bw - 1; i++) { const k = j * bw + i; FMa[k] = (T2[k] * 4 + T2[k - 1] + T2[k + 1] + T2[k - bw] + T2[k + bw]) / 8; } }
         buildFoamTex(i0, j0, bw, bh, LV, FX, FZ);
-        const pos = [], aR = [], aF = [], ix = []; let nv = 0;
+        buildShore(i0, j0, bw, bh, LV, FX, FZ, org);
+        const pos = [], aR = [], aF = [], aKw = [], ix = []; let nv = 0;
         const vert = k => {
             if (vi[k] >= 0) return vi[k]; const i = k % bw, j = (k - i) / bw, gi = i + i0, gj = j + j0, y = LV[k] - 0.02;
             const L = i > 0 && LV[k - 1] === LV[k - 1] ? LV[k - 1] : LV[k], R = i < bw - 1 && LV[k + 1] === LV[k + 1] ? LV[k + 1] : LV[k], Dn = j > 0 && LV[k - bw] === LV[k - bw] ? LV[k - bw] : LV[k], U = j < bh - 1 && LV[k + bw] === LV[k + bw] ? LV[k + bw] : LV[k];
-            pos.push((gi / seg - 0.5) * size, y, (gj / seg - 0.5) * size); aR.push(y - Hp[(gj * vn + gi) * 3 + 1], Math.hypot(R - L, U - Dn) / (2 * cell), FMa[k]); aF.push(FX[k], FZ[k]); return vi[k] = nv++;
+            pos.push((gi / seg - 0.5) * size, y, (gj / seg - 0.5) * size); aR.push(y - Hp[(gj * vn + gi) * 3 + 1], Math.hypot(R - L, U - Dn) / (2 * cell), FMa[k]); aF.push(FX[k], FZ[k]); aKw.push(SHK ? SHK[gj * vn + gi] || 0 : 0); return vi[k] = nv++;
         };
         for (let j = 0; j < bh - 1; j++) for (let i = 0; i < bw - 1; i++) {
             const a = j * bw + i, b = a + 1, c = a + bw, d = c + 1;
@@ -3320,7 +3460,7 @@ vec3 tpDec(vec4 c){ return uSceneSRGB > .5 ? sRGBToLinear(c).rgb : c.rgb; }`)
         }
         setTimeout(fishSync, 0);
         if (!ix.length) return;
-        const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('aR', new THREE.Float32BufferAttribute(aR, 3)); g.setAttribute('aF', new THREE.Float32BufferAttribute(aF, 2));
+        const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('aR', new THREE.Float32BufferAttribute(aR, 3)); g.setAttribute('aF', new THREE.Float32BufferAttribute(aF, 2)); g.setAttribute('aK', new THREE.Float32BufferAttribute(aKw, 1));
         g.setIndex(ix); g.computeVertexNormals(); g.computeBoundingSphere();
         rvMesh = new THREE.Mesh(g, waterMat); rvMesh.name = 'TerraRiverWater'; rvMesh.raycast = noRay;
         rvMesh.layers.set(1); rvMesh.receiveShadow = true; rvMesh.frustumCulled = false; rvMesh.renderOrder = 10; scene.add(rvMesh);
@@ -3766,6 +3906,7 @@ float wetK(){ float sub = smoothstep(uWetW + .05, uWetW - .01, vWetY); // terend
     function updateWake(dt) {
         THREATS.length = 0; updateDrops(Math.min(dt, 0.05));
         const U = WAKE_U.uWader.value, UV = WAKE_U.uWaderV.value; U[0].w = U[1].w = 0; UV[0].w = UV[1].w = 0;
+        const SO = SHORE_U.uSObj.value, SOV = SHORE_U.uSObjV.value; for (const v of SO) v.z = 0; let soI = 0;
         if (!rvMesh || !WL.length) { WADERS.clear(); return; }
         dt = Math.max(1e-3, Math.min(dt, 0.1));
         const list = [], w = window.wolfCharacter, play = typeof isPlayMode !== 'undefined' && isPlayMode;
@@ -3789,6 +3930,10 @@ float wetK(){ float sub = smoothstep(uWetW + .05, uWetW - .01, vWetY); // terend
             s.x = p.x; s.y = p.y; s.z = p.z;
             const lvl = wlAt(p.x, p.z), dep = lvl === lvl ? lvl - heightAt(p.x, p.z) : -1, sp = Math.hypot(s.vx, s.vz), sc = s.sc;
             const inW = dep > 0.03 && p.y < lvl + 0.2;
+            if (soI < 4) { // di pita bibir air (darat basah / air dangkal): busa di kaki, jejak busa, pasir basah
+                const ss = shoreAt(p.x, p.z);
+                if (ss > -0.08 && ss < 0.3 && p.y < heightAt(p.x, p.z) + 0.6) { SOV[soI].set(sp > 0.1 ? s.vx / sp : 0, sp > 0.1 ? s.vz / sp : 0, sp, 0); SO[soI++].set(p.x, p.z, 0.11 * Math.min(1.6, s.sc / 1.85) + 0.04, Math.min(3, sp)); }
+            }
             THREATS.push({ x: p.x, z: p.z, vx: s.vx, vz: s.vz, sp, inW });
             updateWet(root, s, inW ? lvl : NaN, sp, dt);
             const R = 0.24 * sc;
@@ -3997,6 +4142,23 @@ float wetK(){ float sub = smoothstep(uWetW + .05, uWetW - .01, vWetY); // terend
             if (!f.id && TP.fishNetRole !== 'client') f.id = fishSeq++;
             // ikan milik pemain lain (multiplayer): posisi dari jaringan, tanpa otak lokal
             if (f.net) { fishNetStep(f, dt, L); continue; }
+            // ikan yang lepas di air dangkal / darat (senar putus di tepian): menggelepar lurus kembali ke air dalam,
+            // tanpa aturan "harus cukup dalam" yang membuatnya terkunci di tempat
+            if (f.free > 0) {
+                f.free -= dt;
+                const gx = f.gx - f.x, gz = f.gz - f.z, gd = Math.hypot(gx, gz) + 1e-3, st = Math.min(gd, 2.4 * dt);
+                f.x += gx / gd * st; f.z += gz / gd * st;
+                f.h = Math.atan2(gz, gx) + Math.sin(f.free * 26) * 0.35; f.turn = 0;
+                const lv = WL[gIdx(f.x, f.z)], bed = heightAt(f.x, f.z), wet = lv === lv && lv - bed > L * 0.35;
+                const hop = wet ? 0 : Math.abs(Math.sin(f.free * 11)) * (0.05 + L * 0.25); // di darat: loncat-loncat
+                const ty = wet ? Math.max(bed + L * 0.15, lv - L * 0.2) : bed + L * 0.12 + hop;
+                f.y = f.y === f.y ? f.y + (ty - f.y) * Math.min(1, dt * 12) : ty; f.vy = 0;
+                f.pitch = wet ? 0 : Math.sin(f.free * 11) * 0.35; f.bd = Math.sin(f.free * 26) * 0.4;
+                f.sp = 1.5; f.ak = 1; f.ph += dt * 32;
+                if (gd < 0.2 || f.free <= 0) { f.free = 0; f.st = 'flee'; f.t = 2.5; f.scare = Math.max(f.scare || 0, 1.5); f.stuck = 0; f.ck = 0; }
+                if (lv === lv && f.free > 0 && Math.random() < dt * 6 && TP.waterRing) TP.waterRing(f.x, f.z, 0.2); // cipratan saat menggelepar di air dangkal
+                continue;
+            }
             // --- mesin keadaan: jelajah / istirahat / melesat / makan, dipilih per jenis
             f.t -= dt; if (f.alert > 0) f.alert = Math.max(0, f.alert - dt * 0.035);
             if (f.t < 0 && f.st === 'flee' && f.esc > 0 && f.gt > 0 && Math.hypot(f.gx - f.x, f.gz - f.z) > 2) { f.st = 'cruise'; f.t = 2; } // belum sampai tempat berlindung: terus berenang

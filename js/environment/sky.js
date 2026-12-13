@@ -1067,16 +1067,28 @@ const TERRA_CLOUD_T = (() => {
     }
     const t = new THREE.DataTexture(d, N, N, THREE.RGBAFormat); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.needsUpdate = true; return t;
 })();
+// Pencahayaan awan Terra (semua dari 1 tekstur 256², tanpa raymarch):
+// - Bentuk: sebaran besar (b) x bentuk (r), lalu tepinya digerus 2 oktaf detail (g) -> tepi bergumpal
+//   ala kumulus, bagian dalam tetap padat. Detail bergeser lebih cepat dari bentuk (awan "bergolak").
+// - Dilihat dari bawah: bagian tipis tembus cahaya (terang), bagian tebal = perut awan kelabu. Bayangan
+//   dari massa awan ke arah matahari diambil 2-3 sampel (Beer + multiple scattering murah).
+// - Fase Henyey-Greenstein: tepi tipis dekat matahari berpendar (silver lining).
+// - Perspektif udara: awan jauh larut ke warna cakrawala langit. Lapisan sirus tipis di atasnya.
+const TERRA_CLOUD_LSTEPS = (typeof SKY_IS_PHONE !== 'undefined' && SKY_IS_PHONE) ? 2 : 3;
 const terraCloudMat = keepSkyAlpha(new THREE.ShaderMaterial({
     uniforms: {
         uCT: { value: TERRA_CLOUD_T }, uTime: { value: 0 }, uSunDir: { value: new THREE.Vector3(0, 1, 0) },
-        uSunCol: { value: new THREE.Color() }, uAmb: { value: new THREE.Color() }, uCov: { value: 0.55 }, uExpo: { value: 0.5 }
+        uSunCol: { value: new THREE.Color() }, uAmb: { value: new THREE.Color() }, uCov: { value: 0.55 }, uExpo: { value: 0.5 },
+        uSkyLow: { value: new THREE.Color(0xcfe2ef) }, uSkyMid: { value: new THREE.Color(0x6fa8e6) }, uCirrus: { value: 0.4 }
     },
     transparent: true, depthWrite: false, fog: false, toneMapped: false, side: THREE.BackSide,
     vertexShader: 'varying vec3 vW; void main(){ vec4 w = modelMatrix*vec4(position,1.); vW = w.xyz; gl_Position = projectionMatrix*viewMatrix*w; }',
-    fragmentShader: `uniform sampler2D uCT; uniform float uTime; uniform vec3 uSunDir; uniform vec3 uSunCol; uniform vec3 uAmb; uniform float uCov; uniform float uExpo; varying vec3 vW;
-    float dens(vec2 p, float det){ float c = texture2D(uCT, p*.21 + vec2(.13,.71)).b; float b = texture2D(uCT, p).r - det*.22;
-     float th = 1. - uCov*(.62 + c*.7); return smoothstep(th, th + .22, b); }
+    fragmentShader: `#define LSTEPS ${TERRA_CLOUD_LSTEPS}
+    uniform sampler2D uCT; uniform float uTime; uniform vec3 uSunDir; uniform vec3 uSunCol; uniform vec3 uAmb; uniform float uCov; uniform float uExpo;
+    uniform vec3 uSkyLow, uSkyMid; uniform float uCirrus; varying vec3 vW;
+    float thrAt(vec2 p){ float c = texture2D(uCT, p*.21 + vec2(.13,.71)).b; return 1. - uCov*(.66 + c*.72); }
+    float shapeAt(vec2 p, float th){ return clamp((texture2D(uCT, p).r - th - .1)/.26, 0., 1.); }
+    float hg(float c, float g){ float g2 = g*g; return (1. - g2)/pow(1. + g2 - 2.*g*c, 1.5); } // x 4pi: rata-rata 1
     vec3 rrtOdt(vec3 v){ vec3 a = v*(v + .0245786) - .000090537; vec3 b = v*(.983729*v + .4329510) + .238081; return a/b; }
     vec3 aces(vec3 c){ // ACES filmic three.js dengan eksposur Terra Paint (bukan eksposur renderer Pandora)
      const mat3 I = mat3(vec3(.59719,.07600,.02840), vec3(.35458,.90834,.13383), vec3(.04823,.01566,.83777));
@@ -1086,17 +1098,69 @@ const terraCloudMat = keepSkyAlpha(new THREE.ShaderMaterial({
     void main(){
      vec3 V = normalize(vW - cameraPosition);
      if(V.y < .012) discard;
+     vec3 S = normalize(uSunDir);
+     float mu = dot(V, S);
+     vec2 wind = vec2(uTime*.0022, uTime*.0009);
+     float fadeH = smoothstep(.015, .16, V.y);
+     // warna cakrawala di arah pandang (sama seperti gradasi shader langit)
+     vec3 skyHere = mix(uSkyLow, uSkyMid, smoothstep(-.06, .28, V.y));
+
+     // ---- Sirus: lapisan tipis berserat di 1100 m (di belakang kumulus) ----
+     vec4 cir = vec4(0.);
+     if(uCirrus > .01){
+      vec3 Wc = cameraPosition + V*((1100. - cameraPosition.y)/V.y);
+      vec2 pc = mat2(.8, .6, -.6, .8)*Wc.xz;
+      pc = vec2(pc.x*.00042, pc.y*.0019) + wind*.5;
+      float st = texture2D(uCT, pc).g, cv = texture2D(uCT, pc*vec2(.35, .08) + .19).b;
+      float ca = smoothstep(.5, .78, st)*smoothstep(.42, .68, cv)*uCirrus;
+      ca *= fadeH*(1. - smoothstep(2500., 5200., length(Wc.xz - cameraPosition.xz)));
+      vec3 cc = toSRGB(aces(uAmb*1.05 + uSunCol*(.45 + .35*hg(mu, .6)*.25)));
+      cir = vec4(mix(cc, skyHere, .35), ca*.55);
+     }
+
+     // ---- Kumulus di 480 m ----
      vec3 W = cameraPosition + V*((480. - cameraPosition.y)/V.y);
-     vec2 wind = vec2(uTime*.0022, uTime*.0009), p = W.xz/1500. + wind;
-     float det = texture2D(uCT, p*5.3 + wind*2.1 + .37).g, d = dens(p, det);
-     if(d < .004) discard;
-     vec2 so = normalize(uSunDir.xz + 1e-4)*.018*(1. - .6*clamp(uSunDir.y, 0., 1.));
-     float d2 = dens(p + so, det);
-     float lit = clamp(1. - d2*.8 + (d - d2)*.7, 0., 1.);
-     float mu = max(dot(V, normalize(uSunDir)), 0.);
-     vec3 col = mix(uAmb*.9 + uSunCol*.18, uAmb*.6 + uSunCol*1.05, lit) * mix(1., .78, d*d2) + uSunCol*pow(mu, 10.)*(1. - d)*1.6;
-     float hd = length(W.xz - cameraPosition.xz), fade = smoothstep(.015, .16, V.y)*(1. - smoothstep(2200., 3500., hd));
-     gl_FragColor = vec4(toSRGB(aces(col)), sqrt(d)*fade*.97);
+     vec2 p = W.xz/1500. + wind;
+     float th = thrAt(p);
+     // sh = tutupan (tepi tajam), tk = ketebalan kolom (gradasi lebar: perut awan besar lebih gelap)
+     float rr = texture2D(uCT, p).r, sh = clamp((rr - th - .1)/.26, 0., 1.), tk = clamp((rr - th - .1)/.6, 0., 1.);
+     vec4 cum = vec4(0.);
+     if(sh > .002){
+      float hd = length(W.xz - cameraPosition.xz);
+      // gerusan tepi: 2 oktaf detail, bergerak lebih cepat & berlawanan (bergolak), memudar di kejauhan
+      float near = 1. - smoothstep(1800., 3600., hd);
+      float det = texture2D(uCT, p*5.3 + wind*2.6 + .37).g*.62 + texture2D(uCT, p*14.1 - wind*3.4 + .61).g*.38;
+      det += (texture2D(uCT, p*36.7 - wind*6.1 + .23).g - .5)*.34*(1. - smoothstep(500., 1500., hd)); // oktaf halus awan dekat
+      float e = sh - (1. - sh*.85)*(det - .5*(1. - near))*.62;
+      float d = smoothstep(0., .42, e);
+      if(d > .003){
+       // massa awan ke arah matahari (bayangan diri): langkah makin jauh bila matahari rendah
+       vec2 sxz = normalize(S.xz + 1e-4);
+       float stepL = .0055 + .011*min(length(S.xz)/max(S.y, .08), 3.);
+       float od = 0.;
+       for(int i = 1; i <= LSTEPS; i++) od += shapeAt(p + sxz*stepL*float(i), th);
+       od /= float(LSTEPS);
+       // tepi menghadap matahari lebih terang (gradien ketebalan)
+       // gumpalan dalam: detail lebih tinggi daripada sampelnya ke arah matahari = sisi menghadap matahari
+       float detS = texture2D(uCT, p*5.3 + wind*2.6 + .37 + sxz*.012).g, bil = clamp((det - detS)*3.5, -1., 1.);
+       float side = clamp((sh - od)*1.2, -.6, .6) + bil*.35*smoothstep(0., .5, tk);
+       float ph = mix(1., hg(mu, .72), .3) + .15*hg(mu, -.25);
+       float tL = tk*.8 + d*.2 + (det - .5)*.25*tk;
+       float beer = exp(-(tL*3.2 + od*2.2));
+       float ms = .3*exp(-(tL + od)*1.3);                         // hamburan berlapis: perut tidak hitam
+       vec3 amb = mix(uAmb*1.15, uAmb*vec3(.55, .58, .66), smoothstep(.05, .9, tL)); // perut tebal kelabu kebiruan
+       vec3 col = amb + uSunCol*(beer*ph + ms)*(.95 + side*.35);
+       col = toSRGB(aces(col));
+       // perspektif udara
+       float haze = 1. - exp(-hd/2700.);
+       col = mix(col, skyHere, haze*.6);
+       float a = (1. - exp(-d*5.5))*fadeH*(1. - smoothstep(2400., 3600., hd))*(1. - haze*.2);
+       cum = vec4(col, a*.98);
+      }
+     }
+     float A = cum.a + cir.a*(1. - cum.a);
+     if(A < .004) discard;
+     gl_FragColor = vec4((cum.rgb*cum.a + cir.rgb*cir.a*(1. - cum.a))/A, A);
     }`
 }));
 const terraCloudMesh = new THREE.Mesh(new THREE.SphereGeometry(500, 48, 16, 0, Math.PI * 2, 0, Math.PI * 0.5), terraCloudMat);
@@ -1116,6 +1180,8 @@ function updateTerraClouds(dt) {
     u.uSunCol.value.copy(sunLight.color).multiplyScalar(sunLight.intensity * (4.2 / 1.1) * 0.3 * Math.pow(0.5, -1.6) * PandoraClouds.nightDim);
     TERRA_FOG.copy(scene.fog ? scene.fog.color : skyMat.uniforms.uBottomColor.value).convertSRGBToLinear();
     u.uAmb.value.copy(TERRA_FOG).multiplyScalar(1.1 * k + 0.05).lerp(TERRA_COL.copy(TERRA_SKYTINT).multiplyScalar(k), 0.4);
+    u.uSkyLow.value.copy(skyMat.uniforms.uBottomColor.value);
+    u.uSkyMid.value.copy(skyMat.uniforms.uMidColor.value);
 }
 
 const PandoraClouds = {

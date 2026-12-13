@@ -112,6 +112,25 @@
                     await tick();
                 }
 
+                if (window.PandoraCharPreview && PandoraCharPreview.warm) {
+                    try { PandoraCharPreview.warm(); } catch (err) { console.warn('[Warmup] pratinjau gear:', err.message); }
+                }
+                // DOM inventory disiapkan sekarang juga: membangunnya saat tombol tas pertama ditekan membuat game tersendat
+                if (window.PandoraFishBag && PandoraFishBag.build) {
+                    try { PandoraFishBag.build(); } catch (err) { console.warn('[Warmup] inventory:', err.message); }
+                }
+                // Ikon ikan, umpan & joran (render 3D + baca piksel) dibuat sekarang, bukan saat tab Koleksi/Toko pertama dibuka
+                {
+                    const jobs = [];
+                    if (window.PandoraFishThumbs && window.TerraPaint && Array.isArray(TerraPaint.fishSpecies)) TerraPaint.fishSpecies.forEach(sp => sp && sp.n && jobs.push(() => PandoraFishThumbs.get(sp.n)));
+                    if (window.PandoraBaitThumbs && window.PandoraFishBag && PandoraFishBag.baitIds) PandoraFishBag.baitIds().forEach(id => jobs.push(() => PandoraBaitThumbs.get(id)));
+                    if (window.PandoraRodThumbs && window.PandoraFishBag && PandoraFishBag.rodIds) PandoraFishBag.rodIds().forEach(id => jobs.push(() => PandoraRodThumbs.get(id)));
+                    let start = performance.now();
+                    for (const job of jobs) {
+                        try { job(); } catch (err) { console.warn('[Warmup] ikon:', err.message); }
+                        if (performance.now() - start > BATCH_MS) { await tick(); start = performance.now(); }
+                    }
+                }
                 // Frame penuh lewat jalur permainan. Dua kali: berkas cahaya butuh peta bayangan dari frame pertama.
                 for (let pass = 0; pass < 2; pass++) {
                     renderer.shadowMap.needsUpdate = true;

@@ -164,12 +164,14 @@ function fishingOwnsMouse() {
 function isHudTarget(e) {
     const t = e.target;
     return !!(t && t.closest && (t.closest('button') || t.closest('input') || t.closest('.play-hud') || t.closest('#play-hud') ||
-        t.closest('.mobile-joystick') || t.closest('#mobile-play-controls') || t.closest('.fh-creel') || t.closest('#fish-bag') || t.closest('#gear-wheel')));
+        t.closest('.mobile-joystick') || t.closest('#mobile-play-controls') || t.closest('.fh-creel') || t.closest('#fish-bag') || t.closest('#gear-wheel') ||
+        t.closest('#hl-worldmap') || t.closest('#hl-minimap')));
 }
 // Roda L1 / tas ikan terbuka: klik milik panel itu, bukan aksi karakter
 function overlayOwnsPointer() {
     return !!((window.PandoraGearWheel && PandoraGearWheel.isOpen) ||
-        (window.PandoraFishBag && PandoraFishBag.isOpen));
+        (window.PandoraFishBag && PandoraFishBag.isOpen) ||
+        (window.PandoraWorldMap && PandoraWorldMap.isOpen));
 }
 function clearFishingPending() {
     if (fishingMousePending) clearTimeout(fishingMousePending.timer);

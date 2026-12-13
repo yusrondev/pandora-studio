@@ -931,7 +931,7 @@
                 if (f.id) {
                     // tetap berenang kabur dengan otak lokal sebentar, lalu ikut siaran host lagi
                     this.tomb.delete(f.id);
-                    f.own = true; f.ownUntil = performance.now() + 2500;
+                    f.own = true; f.ownUntil = performance.now() + Math.max(2500, (f.free || 0) * 1000 + 600); // termasuk waktu menggelepar kembali ke air dalam
                     this.owned.set(f.id, f);
                 } else {
                     TP.fish.splice(i, 1); // ikan baru: host memberi nomor & menyiarkannya

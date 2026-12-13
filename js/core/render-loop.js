@@ -40,8 +40,7 @@ const VSYNC_SAMPLE_COUNT = 30;
 const vsyncSamples = [];
 let vsyncMs = 1000 / 60;
 let lastVsyncTime = 0;
-let vsyncsSinceRender = 0;
-let vsyncFrameBudget = 0;       // Jatah frame pecahan untuk batas FPS yang bukan pembagi refresh layar (mis. 45 di 60Hz)
+let limiterLastTs = 0;          // Jadwal frame terakhir pembatas FPS (timestamp rAF)
 const lastValidCameraPosition = new THREE.Vector3(0, 16, 32);
 let frameCounter = 0;
 
@@ -60,7 +59,8 @@ function updateAdaptiveResolution(now, frameLimit) {
     adaptiveSince = now;
     adaptiveFrames = 0;
     const target = frameLimit > 0 ? Math.min(frameLimit, ADAPTIVE_MAX_TARGET_FPS) : ADAPTIVE_MAX_TARGET_FPS;
-    const maxDpr = Math.min(window.devicePixelRatio || 1, PandoraSettings.preset().maxDpr);
+    const size = renderer.getSize(new THREE.Vector2());
+    const maxDpr = PandoraSettings.maxPixelRatio(size.x, size.y);
     const current = renderer.getPixelRatio();
     let next = current;
     if (fps < target * 0.75) next = Math.max(ADAPTIVE_MIN_DPR, current - 0.1);
@@ -297,37 +297,34 @@ function animate(rafTs) {
         ? gameplayLimit
         : (settings.fpsLimit > 0 ? Math.min(settings.fpsLimit, settings.editorFps) : settings.editorFps);
     sampleVsync(frameNow);
+    const tsNow = typeof rafTs === 'number' ? rafTs : frameNow;
     if (frameLimit > 0) {
-        // Gambar tiap N refresh layar agar jeda antar frame selalu sama. Membatasi dengan jam membuat
-        // jeda bergantian panjang-pendek (terlihat patah-patah) bila refresh rate bukan kelipatan batas,
-        // misalnya batas 60 di monitor 144Hz menjadi 72 FPS yang merata.
-        const vsyncsPerFrame = Math.max(1, Math.floor(1000 / frameLimit / vsyncMs + 0.1));
-        const refreshHz = 1000 / Math.max(1, vsyncMs);
-        if (refreshHz / vsyncsPerFrame > frameLimit * 1.25) {
-            // Pembagian bulat melampaui batas terlalu jauh (mis. 45 di layar 60Hz jadi 60, di 120Hz jadi 60):
-            // frame dijatah pecahan per refresh (45/60 = 3 dari 4 refresh) supaya rata-ratanya tepat di batas.
-            vsyncFrameBudget = Math.min(1.5, vsyncFrameBudget + frameLimit / refreshHz);
-            if (vsyncFrameBudget < 1) return;
-            vsyncFrameBudget -= 1;
-        } else {
-            vsyncsSinceRender++;
-            if (vsyncsSinceRender < vsyncsPerFrame) return;
-        }
+        // Kunci tepat di batas FPS: frame digambar tiap 1000/batas ms (dibulatkan ke refresh terdekat).
+        // Layar 144 Hz dengan batas 60 tetap 60 FPS (bukan 72); layar 60 Hz menggambar tiap refresh.
+        const interval = 1000 / frameLimit;
+        const tolerance = Math.min(vsyncMs * 0.5, interval * 0.25);
+        if (limiterLastTs && tsNow - limiterLastTs < interval - tolerance) return;
+        // Terlambat sedikit: jadwal tetap (rata-rata tepat di batas). Tertinggal jauh (frame berat, tab kembali): mulai ulang.
+        limiterLastTs = (limiterLastTs && tsNow - limiterLastTs < interval * 2) ? limiterLastTs + interval : tsNow;
+    } else {
+        limiterLastTs = 0;
     }
-    vsyncsSinceRender = 0;
     frameCounter++;
     // Delta rata: jeda antar frame yang digambar, dibulatkan ke kelipatan vsync bila dekat (jitter JS tidak ikut)
-    const tsNow = typeof rafTs === 'number' ? rafTs : frameNow;
     let smoothMs = lastFrameTs ? tsNow - lastFrameTs : 1000 / 60;
     lastFrameTs = tsNow;
     if (vsyncMs > 2) { const n = Math.max(1, Math.round(smoothMs / vsyncMs)); if (Math.abs(smoothMs - n * vsyncMs) < vsyncMs * 0.35) smoothMs = n * vsyncMs; }
     FpsCounter.tick(frameNow);
+    // Menu yang menutupi layar (inventory, panel jeda saat online): dunia tetap berjalan, tetapi frame-nya bukan
+    // beban permainan biasa. Kalau ikut dinilai, kualitas/resolusi otomatis naik selama menu terbuka lalu game
+    // tersendat begitu menu ditutup.
+    const menuOpen = !!((window.PandoraFishBag && PandoraFishBag.isOpen) || (typeof SettingsPanel !== 'undefined' && SettingsPanel.isOpen));
     if (settings.graphics === 'auto') {
         // Menu jeda, loading, dan kamera bokeh L1 bukan beban permainan biasa, jadi tidak ikut dinilai
-        const measuring = isPlayMode && !window.PandoraGamePaused && !document.hidden && !BossKillCam.active;
+        const measuring = isPlayMode && !window.PandoraGamePaused && !menuOpen && !document.hidden && !BossKillCam.active;
         if (measuring) PandoraAutoQuality.update(frameNow, gameplayLimit);
         else PandoraAutoQuality.windowStart = 0;
-    } else if (isGameplay && settings.dynamicResolution) {
+    } else if (isGameplay && settings.dynamicResolution && !menuOpen) {
         updateAdaptiveResolution(frameNow, settings.fpsLimit);
     }
 
@@ -417,6 +414,7 @@ function animate(rafTs) {
     }
     // pemain lain & siaran ikan mengikuti waktu nyata: waktu lambat lokal (roda L1, hit-stop) tidak boleh membekukan mereka
     if (window.PandoraRemotePlayers) PandoraRemotePlayers.update(realDelta);
+    if (window.PandoraWetFootprints) PandoraWetFootprints.update(realDelta); // bekas kaki basah setelah keluar dari air
 
     if (typeof SelectionOutlineManager !== 'undefined') {
         SelectionOutlineManager.updateAnimation(elapsedTime, delta);
@@ -557,6 +555,16 @@ function animate(rafTs) {
     PandoraLightShafts.update(realDelta);
     const updatesDone = performance.now();
 
+    // Tas/Koleksi/Toko berlatar buram penuh: dunia tidak terlihat, jadi tidak perlu digambar (simulasi tetap jalan).
+    // Panel jeda saat online: dunia hanya samar di balik panel, cukup digambar tiap 3 frame.
+    const bagCovers = !!(window.PandoraFishBag && PandoraFishBag.isOpen && PandoraFishBag.tab !== 'gear' && frameNow - (PandoraFishBag.openedAt || 0) > 250);
+    const pauseLive = isPlayMode && typeof SettingsPanel !== 'undefined' && SettingsPanel.isOpen && frameCounter % 3 !== 0;
+    if (bagCovers || pauseLive) {
+        if (window.PandoraMotionBlur) PandoraMotionBlur.reset();
+        FpsCounter.note(updatesDone - frameNow, performance.now() - updatesDone);
+        return;
+    }
+
     // Render scene depth pass untuk perpotongan fisika air 100% presisi mengikuti bentuk 3D mesh (batu, pohon, rumput)
     if (typeof renderWaterDepthPass === 'function') {
         renderWaterDepthPass(renderer, scene, camera);
@@ -616,6 +624,10 @@ function updateViewportSize() {
 
     const currentSize = renderer.getSize(new THREE.Vector2());
     if (currentSize.x === width && currentSize.y === height) return;
+    // Ukuran berubah (rotasi, layar penuh, jendela diperbesar): patuhi lagi anggaran piksel tingkat grafis
+    const cap = PandoraSettings.maxPixelRatio(width, height);
+    const dynamic = PandoraSettings.values.dynamicResolution;
+    if (renderer.getPixelRatio() > cap + 0.001 || (!dynamic && Math.abs(renderer.getPixelRatio() - cap) > 0.001)) renderer.setPixelRatio(cap);
 
     if (camera.aspect !== width / height) {
         camera.aspect = width / height;

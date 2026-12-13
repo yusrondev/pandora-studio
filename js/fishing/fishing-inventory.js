@@ -273,6 +273,27 @@ const PandoraCharPreview = {
         this.group = g;
     },
 
+    // Kompilasi shader karakter untuk cahaya studio di awal (layar loading). Tanpa ini, membuka tab Gear
+    // pertama kali tersendat ±0,2 s di PC (lebih lama di HP) karena semua material karakter dikompilasi ulang.
+    warm() {
+        const w = window.wolfCharacter;
+        if (typeof renderer === 'undefined' || typeof scene === 'undefined' || !w || !w.root) return;
+        this.ensureStudio();
+        const children = scene.children.slice(), prev = children.map(c => c.visible), rootVis = w.root.visible, fog = scene.fog;
+        children.forEach(c => { if (c !== w.root) c.visible = false; });
+        w.root.visible = true;
+        scene.add(this.group);
+        scene.fog = null;
+        this.group.updateMatrixWorld(true);
+        try { renderer.compile(scene, this.cam); }
+        finally {
+            scene.remove(this.group);
+            children.forEach((c, i) => { c.visible = prev[i]; });
+            w.root.visible = rootVis;
+            scene.fog = fog;
+        }
+    },
+
     bone(w, name) {
         const H = window.PandoraHitboxSystem;
         return H && H.resolveBone ? H.resolveBone(w, name) : null;
@@ -1157,6 +1178,7 @@ const PandoraFishBag = {
         if (window.PandoraFishing) PandoraFishing.buildHud();
         this.build();
         this.isOpen = true;
+        this.openedAt = performance.now();
         this.armed = '';
         this.tipRod = null;
         this.tab = tab || 'bag';

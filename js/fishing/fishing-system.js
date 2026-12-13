@@ -1582,12 +1582,48 @@ const PandoraFishing = {
         if (!TP || !TP.fish || fish.k == null || !TP.fishSpecies[fish.k]) return;
         const root = wolfCharacter.root.position;
         const P = TP.fishSpecies[fish.k];
-        TP.fish.push({
+        if (!Number.isFinite(fish.x) || !Number.isFinite(fish.z)) return;
+        const f = {
             id: fish.id, k: fish.k, x: fish.x, z: fish.z, y: fish.y, vy: 0, h: fish.h, sp: P.spd[1], tsp: P.spd[1], turn: 0,
             ph: fish.ph || 0, s: fish.s, dz: Math.random(), t: 2.5, st: scare ? 'flee' : 'cruise', wan: Math.random() * 6.28,
             pitch: 0, scare: scare ? 2.5 : 0, fx: root.x, fz: root.z, alert: scare ? 2 : 0.5
-        });
+        };
+        // Lepas di air dangkal / tepian (tarikan sering berakhir dekat darat): kawanan tidak bisa berenang di sana,
+        // jadi ikan menggelepar lurus ke air dalam terdekat dulu (lihat f.free di TerraPaint), lalu kabur seperti biasa.
+        const need = Math.max(P.min, 0.22) + 0.06;
+        if (!(TP.waterDepthAt(f.x, f.z) >= need)) {
+            const deep = this.nearestDeepWater(f.x, f.z, need, root);
+            if (deep) {
+                f.gx = deep[0]; f.gz = deep[1];
+                f.free = Math.min(3, 0.4 + Math.hypot(deep[0] - f.x, deep[1] - f.z) / 2.2);
+                f.h = Math.atan2(deep[1] - f.z, deep[0] - f.x);
+                if (!Number.isFinite(f.y)) f.y = this.groundAt(f.x, f.z);
+            } else if (!(TP.waterDepthAt(f.x, f.z) > 0.02)) {
+                return; // tidak ada air dalam di sekitar (sangat jarang): lebih baik tidak dikembalikan daripada nyangkut
+            }
+        }
+        TP.fish.push(f);
         if (scare && TP.waterRing) TP.waterRing(fish.x, fish.z, 0.45);
+    },
+
+    // Titik air yang cukup dalam terdekat dari (x, z); bila jaraknya mirip, pilih yang menjauhi pemain
+    nearestDeepWater(x, z, need, from) {
+        const TP = window.TerraPaint;
+        let best = null, bestScore = Infinity;
+        for (let r = 0.4; r <= 9; r += r < 3 ? 0.3 : 0.75) {
+            for (let a = 0; a < 24; a++) {
+                const ang = a / 24 * Math.PI * 2, px = x + Math.cos(ang) * r, pz = z + Math.sin(ang) * r;
+                if (!(TP.waterDepthAt(px, pz) >= need)) continue;
+                // sedikit masuk lagi supaya tidak berhenti tepat di bibir air dalam
+                const qx = px + Math.cos(ang) * 0.5, qz = pz + Math.sin(ang) * 0.5;
+                const tx = TP.waterDepthAt(qx, qz) >= need ? qx : px, tz = tx === qx ? qz : pz;
+                const away = from ? Math.hypot(tx - from.x, tz - from.z) : 0;
+                const score = r - Math.min(away, 6) * 0.08;
+                if (score < bestScore) { bestScore = score; best = [tx, tz]; }
+            }
+            if (best) return best;
+        }
+        return null;
     },
 
     updateFish(dt) {
@@ -2569,8 +2605,11 @@ const PandoraFishing = {
             b: [r2(this.bend.x), r2(this.bend.z), r2(this.crank % (Math.PI * 2))],
             cs: r2(this.crankSpeed),
             l,
-            fl: (this.snapped ? 1 : 0) | (bobUp ? 2 : 0) | (hookHidden ? 4 : 0) | (anchored ? 8 : 0)
+            fl: (this.snapped ? 1 : 0) | (bobUp ? 2 : 0) | (hookHidden ? 4 : 0) | (anchored ? 8 : 0),
+            // tahap untuk daftar pemain: 1 = strike, 2 = menarik ikan, 3 = menarik & senar hampir putus
+            st: s === 'strike' ? 1 : s === 'fight' ? (this.fightCue === 'danger' ? 3 : 2) : 0
         };
+        if (s === 'fight' && this.fish) out.fs = r2(this.fish.stamina || 0); // sisa tenaga ikan
         const fm = this.fishMesh;
         if (fm && fm.visible && this.fishMeshInfo) {
             const ph = fm.userData.ph;

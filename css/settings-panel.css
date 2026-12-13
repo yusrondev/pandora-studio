@@ -19,6 +19,12 @@
     padding: max(8px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
     background: rgba(10, 8, 5, 0.78);
     backdrop-filter: blur(6px);
+}
+#pset-overlay.live {
+    background: rgba(10, 8, 5, 0.86);
+    backdrop-filter: none;
+}
+#pset-overlay {
     font-family: 'Inter', 'Segoe UI', Roboto, sans-serif;
     user-select: none;
     -webkit-user-select: none;

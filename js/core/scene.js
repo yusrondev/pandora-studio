@@ -36,7 +36,7 @@ camera.position.set(0, 16, 32);
 const isMobileDevice = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || ('ontouchstart' in window && window.innerWidth <= 1024);
 const startGraphics = PandoraSettings.preset();
 const maxDPR = startGraphics.maxDpr;
-const initialDPR = Math.min(window.devicePixelRatio || 1, maxDPR);
+const initialDPR = PandoraSettings.maxPixelRatio(initW, initH);
 
 const renderer = new THREE.WebGLRenderer({ antialias: startGraphics.antialias, powerPreference: startGraphics.gpu });
 renderer.setSize(initW, initH);

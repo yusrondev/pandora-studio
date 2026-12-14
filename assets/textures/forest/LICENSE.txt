@@ -1,0 +1,9 @@
+All textures in this folder are CC0 (public domain).
+bark_*   : bark_brown_02     - Poly Haven  https://polyhaven.com/a/bark_brown_02
+ground_* : forest_leaves_02  - Poly Haven  https://polyhaven.com/a/forest_leaves_02
+moss_*   : Moss002           - ambientCG   https://ambientcg.com/view?id=Moss002
+leafset_*: LeafSet024        - ambientCG   https://ambientcg.com/view?id=LeafSet024
+fern_*   : fern_02 (model textures) - Poly Haven https://polyhaven.com/a/fern_02
+water_nrm*: Water_1_M_Normal / Water_2_M_Normal - three.js r128 examples (MIT) https://github.com/mrdoob/three.js
+grass1_* : Foliage001        - ambientCG   https://ambientcg.com/view?id=Foliage001
+grass2_* : Foliage006        - ambientCG   https://ambientcg.com/view?id=Foliage006

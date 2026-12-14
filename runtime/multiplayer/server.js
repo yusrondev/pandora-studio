@@ -975,6 +975,11 @@ function serveStatic(req, res) {
     const file = path.resolve(staticRoot, rel);
     if (!file.startsWith(staticRoot + path.sep)) return send(404, 'Tidak ditemukan');
     fs.stat(file, (err, stat) => {
+        if (!err && stat.isDirectory()) {
+            // /games -> /games/ agar alamat relatif di halaman tersebut benar
+            res.writeHead(301, { Location: String(req.url).replace(/^([^?#]*)/, '$1/'), 'Cache-Control': 'no-cache' });
+            return res.end();
+        }
         if (err || !stat.isFile()) return send(404, 'Tidak ditemukan');
         res.writeHead(200, {
             'Content-Type': MIME[path.extname(file).toLowerCase()] || 'application/octet-stream',

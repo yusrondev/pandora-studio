@@ -170,6 +170,11 @@ function buildAndroidApk($root, $dest, $gameName, $buildsRoot, $progress) {
     if (is_dir($assets)) removeTree($assets);
     mkdir($assets, 0777, true);
     copyTree($dest, $assets, ANDROID_EXCLUDED_FILES);
+    // APK langsung membuka game (bukan situs studio): halaman play/<slug>/ dipasang sebagai index.html tanpa <base>
+    $gamePage = $dest . '/play/' . $slug . '/index.html';
+    if (is_file($gamePage)) {
+        file_put_contents($assets . '/index.html', str_replace('<base href="../../">' . "\n", '', (string) file_get_contents($gamePage)));
+    }
 
     $applicationId = androidApplicationId($slug);
     $versionCode = (int) floor((time() - 1700000000) / 60); // Naik setiap menit, jadi APK baru selalu bisa menimpa yang lama

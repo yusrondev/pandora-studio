@@ -64,7 +64,8 @@ $serveClient = {
 
         if ($parts.Length -ge 2 -and ($method -eq 'GET' -or $method -eq 'HEAD')) {
             $relative = [System.Uri]::UnescapeDataString(($parts[1] -split '\?')[0]).TrimStart('/')
-            if ($relative -eq '') { $relative = 'index.html' }
+            if ($relative -eq '' -or $relative.EndsWith('/')) { $relative += 'index.html' }
+            elseif (Test-Path -LiteralPath (Join-Path $root $relative) -PathType Container) { $relative += '/index.html' }
             # Folder deploy (rahasia VPS), launcher, dan file tersembunyi tidak dikirim lewat tunnel
             $segments = $relative -split '[\\/]'
             $blocked = ($segments[0] -ieq 'deploy') -or ($relative -match '(^|[\\/])\.') -or ($relative -match '[.\s]($|[\\/])') -or ($relative -match '[:~]') -or (($segments.Length -eq 1) -and ($relative -match '\.(bat|cmd|ps1|sh|exe)$'))

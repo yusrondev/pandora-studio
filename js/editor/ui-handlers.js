@@ -278,6 +278,9 @@ function updateActiveModeHUD() {
         const text = selectFogBrush.options[selectFogBrush.selectedIndex] ? selectFogBrush.options[selectFogBrush.selectedIndex].text : selectFogBrush.value;
         modeLabel = `Kuas Kabut: ${text}`;
         modeIcon = '🌫️';
+    } else if (window.ForestKit && ForestKit.modeLabel()) {
+        modeLabel = ForestKit.modeLabel();
+        modeIcon = '🌲';
     } else if (window.TerraPaint && TerraPaint.modeLabel()) {
         modeLabel = TerraPaint.modeLabel();
         modeIcon = TerraPaint.S.mode === 'foliage' ? '🌿' : '🎨';
@@ -443,6 +446,7 @@ function cancelAllSelections() {
         selectTerrainMode.dispatchEvent(new Event('change'));
     }
     if (window.TerraPaint) TerraPaint.setMode('off');
+    if (window.ForestKit) ForestKit.setTool('off');
 
     if (window.isItemBoxSpawnerActive && window.itemBoxManagerInstance) {
         window.itemBoxManagerInstance.toggleSpawnerMode(false);
@@ -683,6 +687,7 @@ allBrushTabs.forEach(tab => {
 // Mutual exclusivity helper across all tool modes
 function unsetOtherTools(activeToolName) {
     if (activeToolName !== 'terra' && window.TerraPaint && TerraPaint.S.mode !== 'off') TerraPaint.setMode('off');
+    if (activeToolName !== 'forest' && window.ForestKit && ForestKit.tool !== 'off') ForestKit.setTool('off');
     if (activeToolName !== 'rock' && typeof selectRockBrush !== 'undefined' && selectRockBrush && selectRockBrush.value !== 'none') {
         selectRockBrush.value = 'none';
         selectRockBrush.dispatchEvent(new Event('change'));

@@ -24,6 +24,9 @@ if (stripos($_SERVER['CONTENT_TYPE'] ?? '', 'application/json') !== 0) {
 set_time_limit(0);
 
 const BUILD_MARKER = 'pandora-build.json';
+// Akar build (/) berisi situs studio; game sendiri dibuka dari play/<slug>/
+const GAME_PAGE_DIR = 'play';
+const GAME_PAGE_BASE = '../../';
 
 // Baris JSON dikirim bertahap selama proses; baris terakhir adalah hasilnya
 function reportProgress($value, $label) {
@@ -269,9 +272,11 @@ function buildGameHtml($html, $gameName, $vaultFile, $vendorScripts, $scripts, $
     $gsi = $googleLogin ? ['script' => ' https://accounts.google.com/gsi/client', 'style' => ' https://accounts.google.com/gsi/style',
         'img' => ' https://*.googleusercontent.com', 'connect' => ' https://accounts.google.com/gsi/', 'frame' => ' frame-src https://accounts.google.com/gsi/;']
         : ['script' => '', 'style' => '', 'img' => '', 'connect' => '', 'frame' => ''];
-    $policy = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'{$gsi['script']}; style-src 'self' 'unsafe-inline'{$gsi['style']}; img-src 'self' data: blob:{$gsi['img']}; font-src 'self' data:; connect-src 'self' data: blob: ws: wss:{$gsi['connect']};{$gsi['frame']} worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'";
+    $policy = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'{$gsi['script']}; style-src 'self' 'unsafe-inline'{$gsi['style']}; img-src 'self' data: blob:{$gsi['img']}; font-src 'self' data:; connect-src 'self' data: blob: ws: wss:{$gsi['connect']};{$gsi['frame']} worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'none'";
 
     return "<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"UTF-8\">\n"
+        // Halaman game ada di play/<slug>/: semua alamat relatif (skrip, data, fetch, worker) tetap menunjuk akar build
+        . '<base href="' . GAME_PAGE_BASE . '">' . "\n"
         . '<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">' . "\n"
         . '<meta name="apple-mobile-web-app-capable" content="yes">' . "\n"
         . '<meta name="mobile-web-app-capable" content="yes">' . "\n"
@@ -287,10 +292,63 @@ function buildGameHtml($html, $gameName, $vaultFile, $vendorScripts, $scripts, $
 }
 
 /**
+ * Situs studio dari runtime/site: index.html (landing) di akar build, games/index.html (katalog), aset di site/.
+ * Halaman situs statis (hanya site.js untuk menu HP); tombol Play mengarah ke $playDir (play/<slug>/).
+ */
+function writeStudioSite($root, $dest, $gameName, $slug, $playDir, $logoRel, $studioLogoRel = '') {
+    $src = $root . '/runtime/site';
+    $parts = [];
+    if (preg_match_all('/^===([A-Z]+)===\R(.*?)(?=^===)/ms', (string) file_get_contents($src . '/partials.txt'), $m, PREG_SET_ORDER)) {
+        foreach ($m as $block) $parts[$block[1]] = rtrim($block[2]);
+    }
+    if (!is_dir($dest . '/site')) mkdir($dest . '/site', 0777, true);
+    copy($src . '/site.css', $dest . '/site/site.css');
+    copy($src . '/favicon.svg', $dest . '/site/favicon.svg');
+    copy($src . '/site.js', $dest . '/site/site.js');
+    copy($src . '/brush-demo.js', $dest . '/site/brush-demo.js');
+    // Screenshot in-game (Terania, tanpa HUD) untuk galeri kecil di landing & katalog
+    if (is_dir($src . '/shots')) copyTree($src . '/shots', $dest . '/site/shots');
+
+    $esc = function ($text) { return htmlspecialchars($text, ENT_QUOTES); };
+    $logoTag = '<span class="logo-fallback">' . $esc($gameName) . '</span>';
+    if ($logoRel !== '' && is_file($root . '/' . $logoRel)) {
+        $logoName = $slug . '-logo.' . strtolower(pathinfo($logoRel, PATHINFO_EXTENSION));
+        copy($root . '/' . $logoRel, $dest . '/site/' . $logoName);
+        $size = @getimagesize($root . '/' . $logoRel);
+        $dims = $size ? ' width="' . $size[0] . '" height="' . $size[1] . '"' : '';
+        $logoTag = '<img src="{{ROOT}}site/' . $logoName . '"' . $dims . ' alt="' . $esc($gameName) . '" draggable="false">';
+    }
+
+    // Logo studio (project.json studioLogo) di navbar & footer; tanpa logo dipakai ikon SVG + teks
+    $brandTag = ($parts['LOGO'] ?? '') . '<span class="wordmark">Pandora<b>Studio</b></span>';
+    if ($studioLogoRel !== '' && is_file($root . '/' . $studioLogoRel)) {
+        $studioName = 'studio-logo.' . strtolower(pathinfo($studioLogoRel, PATHINFO_EXTENSION));
+        copy($root . '/' . $studioLogoRel, $dest . '/site/' . $studioName);
+        $size = @getimagesize($root . '/' . $studioLogoRel);
+        $dims = $size ? ' width="' . $size[0] . '" height="' . $size[1] . '"' : '';
+        $brandTag = '<img class="brand-logo" src="{{ROOT}}site/' . $studioName . '"' . $dims . ' alt="PandoraStudio" draggable="false">';
+    }
+
+    $pages = ['index.html' => ['index.html', './'], 'games.html' => ['games/index.html', '../']];
+    foreach ($pages as $from => [$to, $rootRel]) {
+        $html = str_replace(['{{NAV}}', '{{FOOTER}}', '{{SHOTS}}'], [$parts['NAV'] ?? '', $parts['FOOTER'] ?? '', $parts['SHOTS'] ?? ''], (string) file_get_contents($src . '/' . $from));
+        $html = str_replace(['{{BRAND}}', '{{LOGO}}', '{{GAME_LOGO}}'], [$brandTag, $parts['LOGO'] ?? '', $logoTag], $html);
+        $html = str_replace(
+            ['{{ROOT}}', '{{PLAY}}', '{{SLUG}}', '{{GAME}}', '{{YEAR}}', '{{V}}'],
+            [$rootRel, $playDir, $esc($slug), $esc($gameName), date('Y'), date('YmdHis')],
+            $html
+        );
+        if (!is_dir(dirname($dest . '/' . $to))) mkdir(dirname($dest . '/' . $to), 0777, true);
+        if (file_put_contents($dest . '/' . $to, $html) === false) return false;
+    }
+    return true;
+}
+
+/**
  * manifest.json + ikon: membuat game bisa dipasang ke layar utama HP (PWA). Hanya di sana gestur Back
  * sampai ke game sambil tetap layar penuh; di tab browser, Back keluar dari fullscreen lebih dulu.
  */
-function writeWebManifest($root, $dest, $gameName, $logoRel) {
+function writeWebManifest($root, $dest, $gameName, $logoRel, $startUrl = './') {
     $icons = [];
     if (function_exists('imagecreatetruecolor')) {
         $logo = $logoRel !== '' && is_file($root . '/' . $logoRel) ? @imagecreatefromstring((string) file_get_contents($root . '/' . $logoRel)) : false;
@@ -311,7 +369,7 @@ function writeWebManifest($root, $dest, $gameName, $logoRel) {
     file_put_contents($dest . '/manifest.json', json_encode([
         'name' => $gameName,
         'short_name' => $gameName,
-        'start_url' => './',
+        'start_url' => $startUrl,
         'scope' => './',
         'display' => 'fullscreen',
         'orientation' => 'landscape',
@@ -582,7 +640,7 @@ $gameScripts = [
     'js/character/fox-stats.js', 'js/character/fox-physics.js', 'js/character/fox-spawner.js',
     'js/items/plasma-weapon.js', 'js/items/item-box-manager.js', 'js/items/item-system.js', 'js/character/fox-ai.js',
     'js/character/combat-hud.js', 'js/character/hit-feedback.js', 'js/character/soul-absorb.js', 'js/character/mobile-controls.js', 'js/character/player-spawn.js',
-    'js/character/play-mode.js', 'js/character/backflip.js', 'js/character/dodge.js', 'js/character/pad-moves.js', 'js/character/rock-seat.js', 'js/character/barrier.js', 'js/character/ultimate-system.js', 'js/fishing/fishing-gear.js', 'js/fishing/fishing-rig.js', 'js/fishing/fishing-thrash.js', 'js/fishing/fishing-system.js', 'js/fishing/fishing-wheel.js', 'js/fishing/fishing-inventory.js', 'js/fishing/fishing-showoff.js', 'js/audio/sfx-bank.js', 'js/core/shader-warmup.js', 'js/core/render-loop.js', 'js/environment/portal-manager.js', 'js/environment/trigger-manager.js',
+    'js/character/play-mode.js', 'js/character/backflip.js', 'js/character/dodge.js', 'js/character/pad-moves.js', 'js/character/rock-seat.js', 'js/character/barrier.js', 'js/character/ultimate-system.js', 'js/fishing/fishing-gear.js', 'js/fishing/fishing-rig.js', 'js/fishing/fishing-thrash.js', 'js/fishing/fishing-system.js', 'js/fishing/fishing-wheel.js', 'js/fishing/fishing-inventory.js', 'js/fishing/fishing-showoff.js', 'js/audio/sfx-bank.js', 'js/core/shader-warmup.js', 'js/core/render-loop.js', 'js/forest/forest-core.js', 'js/forest/forest-kit.js', 'js/environment/portal-manager.js', 'js/environment/trigger-manager.js',
     'js/core/stage-loader.js', 'js/core/game-session.js', 'js/core/leave-guard.js', 'js/multiplayer/net-client.js', 'js/multiplayer/voice.js', 'js/core/account.js', 'js/multiplayer/remote-players.js', 'js/terrain/wet-footprints.js', 'js/multiplayer/map-preview.js', 'js/multiplayer/char-stage.js', 'js/multiplayer/map-picker.js', 'js/multiplayer/lobby.js', 'js/multiplayer/minimap.js', 'js/multiplayer/resume.js', 'js/runtime/splash-preload.js', 'js/runtime/account-ui.js', 'js/runtime/title-screen.js', 'js/runtime/game-runtime.js'
 ];
 $gameStyles = ['css/base.css', 'css/icons.css', 'css/play-hud.css', 'css/items.css', 'css/cinematic-fx.css', 'css/settings-panel.css', 'css/mobile-controls.css', 'css/fishing.css', 'css/game-session.css', 'css/multiplayer.css', 'css/game-runtime.css', 'css/title-screen.css', 'css/hub-account.css', 'css/theme-wood.css'];
@@ -619,6 +677,8 @@ copy($root . '/runtime/launcher/play.sh', $dest . '/play.sh');
 
 // --- Data game ---
 mkdir($dest . '/data/maps', 0777, true);
+$usesForestKit = false;
+$forestKitFiles = [];
 foreach ($stages as $id => $stage) {
     $data = loadStageData($stage['file']);
     if (!is_array($data)) fail('Gagal membaca stage ' . $stage['name']);
@@ -626,6 +686,13 @@ foreach ($stages as $id => $stage) {
     $data['importedObjects'] = array_values(array_filter((array) ($data['importedObjects'] ?? []), function ($object) use ($importedModelFiles) {
         return isset($importedModelFiles[$object['file'] ?? '']);
     }));
+    // Forest Kit: aset scan hutan ikut build hanya bila ada stage yang memakainya
+    if (!empty($data['forestKit'])) {
+        $usesForestKit = true;
+        foreach ((array) ($data['forestKit']['style']['textures'] ?? []) as $texUrl) {
+            if (is_string($texUrl) && preg_match('#^assets/textures/forest/custom/[a-z]+-[a-f0-9]+\.(jpg|jpeg|png|webp)$#', $texUrl) && is_file($root . '/' . $texUrl)) $forestKitFiles[$texUrl] = true;
+        }
+    }
     if (!stageUsesCinematic($data)) {
         unset($data['cinematic']);
     } elseif (!empty($data['cinematic']['scenes'])) {
@@ -725,6 +792,11 @@ if (is_file($root . '/config/hitboxes.json')) copy($root . '/config/hitboxes.jso
 
 copyTree($root . '/hero/general', $dest . '/hero/general');
 copyTree($root . '/assets/rocks', $dest . '/assets/rocks');
+if ($usesForestKit) {
+    foreach (glob($root . '/assets/textures/forest/*.{jpg,txt}', GLOB_BRACE) as $forestFile) copyFiles($root, $dest, ['assets/textures/forest/' . basename($forestFile)]);
+    copyTree($root . '/assets/models/forest', $dest . '/assets/models/forest');
+    copyFiles($root, $dest, array_keys($forestKitFiles));
+}
 if (is_dir($root . '/assets/sfx')) copyTree($root . '/assets/sfx', $dest . '/assets/sfx'); // suara rekaman (bank SFX)
 copyFiles($root, $dest, ['hero/red-mature/backflip.fbx']);
 foreach ($bundled as $id) {
@@ -740,6 +812,7 @@ foreach (array_keys($attachmentFiles) as $rel) {
     }
 }
 
+$slugForReadme = slugify($gameName);
 file_put_contents($dest . '/README.txt', str_replace("\n", "\r\n", <<<TXT
 {$gameName}
 
@@ -748,6 +821,11 @@ MAIN DI KOMPUTER INI
   macOS/Linux: jalankan ./play.sh
   Dengan Node.js (nodejs.org) terpasang, launcher juga menjalankan relay multiplayer.
   Tanpa Node.js game tetap jalan, tetapi "Main Online" tidak tersedia.
+
+ALAMAT
+  /                  situs PandoraStudio (landing)
+  /games/            katalog game
+  /play/{$slugForReadme}/    game {$gameName} (dibuka dari tombol Play)
 
 KREDIT ASET
   Model batu: "Free Pack - Rocks Stylized" oleh PolyOne Studio (sketchfab.com/polyone), CC-BY-4.0.
@@ -918,12 +996,18 @@ removeTree($workDir);
 
 $html = (string) file_get_contents($root . '/index.html');
 // Wajib berhasil: tanpa index.html build tidak bisa dibuka (Windows bisa mengunci file yang sedang dibaca server lain)
-if (file_put_contents($dest . '/index.html', buildGameHtml($html, $gameName, $vaultFile, $vendorScripts, [$engineFile], $gameStyles, $studioLogo, $titleLogo, $googleClientId !== '')) === false) {
-    fail('Gagal menulis index.html di folder build. Tutup program yang sedang membuka build ini, lalu Generate lagi.', 500);
+$gamePageDir = GAME_PAGE_DIR . '/' . slugify($gameName) . '/';
+if (!is_dir($dest . '/' . $gamePageDir)) mkdir($dest . '/' . $gamePageDir, 0777, true);
+if (file_put_contents($dest . '/' . $gamePageDir . 'index.html', buildGameHtml($html, $gameName, $vaultFile, $vendorScripts, [$engineFile], $gameStyles, $studioLogo, $titleLogo, $googleClientId !== '')) === false) {
+    fail('Gagal menulis halaman game di folder build. Tutup program yang sedang membuka build ini, lalu Generate lagi.', 500);
+}
+// Situs studio di akar: landing (/) dan katalog (/games/); game baru dibuka lewat tombol Play
+if (!writeStudioSite($root, $dest, $gameName, slugify($gameName), $gamePageDir, $titleLogo !== '' ? $titleLogoFile : '', $studioLogo !== '' ? $studioLogoFile : '')) {
+    fail('Gagal menulis halaman situs (index.html) di folder build. Tutup program yang sedang membuka build ini, lalu Generate lagi.', 500);
 }
 
 // logo yang gagal divalidasi di atas ($titleLogo kosong) tidak dipakai sebagai ikon
-writeWebManifest($root, $dest, $gameName, $titleLogo !== '' ? $titleLogoFile : ($studioLogo !== '' ? $studioLogoFile : ''));
+writeWebManifest($root, $dest, $gameName, $titleLogo !== '' ? $titleLogoFile : ($studioLogo !== '' ? $studioLogoFile : ''), $gamePageDir);
 
 $siteConf = (string) file_get_contents($dest . '/deploy/nginx-site.conf');
 file_put_contents($dest . '/deploy/nginx-site.conf', str_replace('__LINK_SECRET__', $linkSecret, $siteConf));

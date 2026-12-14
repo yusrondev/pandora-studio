@@ -16,6 +16,7 @@
     <link rel="stylesheet" href="css/header.css">
     <link rel="stylesheet" href="css/buttons.css">
     <link rel="stylesheet" href="css/sidebar.css">
+    <link rel="stylesheet" href="css/forest-kit.css">
     <link rel="stylesheet" href="css/play-hud.css">
     <link rel="stylesheet" href="css/map-storage.css">
     <link rel="stylesheet" href="css/deploy-panel.css">
@@ -3538,6 +3539,20 @@
                 </div>
             </div>
 
+            <!-- FOREST KIT: semua komponen Forest Studio untuk map ini -->
+            <div class="accordion collapsed" id="accordion-forest-kit">
+                <div class="accordion-title">
+                    <div class="accordion-title-left">
+                        <span class="svg-icon" style="color:#6fbf4a;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M12 2l-5 7h3l-4 6h4l-3 5h10l-3-5h4l-4-6h3z"></path><line x1="12" y1="20" x2="12" y2="23"></line></svg></span>
+                        <span>Forest Kit (Hutan Realistis)</span>
+                    </div>
+                    <span class="chevron-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><polyline points="6 9 12 15 18 9"></polyline></svg></span>
+                </div>
+                <div class="accordion-body">
+                    <div id="fk-panel"></div>
+                </div>
+            </div>
+
             <!-- PLAYER SPAWN AREA ACCORDION -->
             <div class="accordion collapsed" id="accordion-player-spawn">
                 <div class="accordion-title">
@@ -4130,6 +4145,8 @@
     <script src="js/core/shader-warmup.js"></script>
     <script src="js/core/render-loop.js"></script>
     <script src="js/editor/ui-handlers.js"></script>
+    <script src="js/forest/forest-core.js"></script>
+    <script src="js/forest/forest-kit.js"></script>
     <script src="js/core/stage-loader.js"></script>
     <script src="js/core/game-session.js"></script>
     <script src="js/core/leave-guard.js"></script>

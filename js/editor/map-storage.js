@@ -329,6 +329,8 @@ rockTheme: typeof rockParams !== 'undefined' ? rockParams.currentTheme : undefin
         },
         // Landscape Terra Paint: splat 9 layer, jejak roda, mask objek 3D, tanaman (null = belum dipakai)
         terra: window.TerraPaint ? TerraPaint.serialize() : null,
+        // Forest Kit: komponen hutan realistis Forest Studio + gayanya (null = belum dipakai)
+        forestKit: window.ForestKit ? ForestKit.serialize() : null,
         trees: trees,
         rockMoss: typeof getRockMossStrokes === 'function' ? getRockMossStrokes() : [],
         plateaus: PandoraPlateaus.serialize(),

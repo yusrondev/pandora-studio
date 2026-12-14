@@ -1,0 +1,47 @@
+The site pages share their nav and footer through these blocks. api/export-game.php (writeStudioSite)
+replaces {{NAV}} and {{FOOTER}} in index.html and games.html with the blocks below, then fills
+{{SHOTS}} (in-game screenshot strip), {{BRAND}} (studio logo image, or the SVG mark + wordmark below), {{ROOT}}, {{PLAY}}, {{SLUG}}, {{GAME}}, {{GAME_LOGO}}, {{YEAR}} and {{V}}.
+
+===LOGO===
+<svg class="logo-mark" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+  <path d="M16 2 28 8 16 14 4 8z" fill="#fff"/>
+  <path d="M4 13 16 19v11L4 24z" fill="#8a8a8a"/>
+  <path d="M28 13 16 19v11l12-6z" fill="#3a3a3a"/>
+</svg>
+===NAV===
+<header class="nav">
+  <div class="wrap nav-in">
+    <a class="brand" href="{{ROOT}}" aria-label="PandoraStudio home">{{BRAND}}</a>
+    <input type="checkbox" id="nav-t" class="nav-t" aria-hidden="true" tabindex="-1">
+    <label for="nav-t" class="nav-burger" aria-label="Menu"><span></span><span></span></label>
+    <nav class="nav-links" aria-label="Main">
+      <a href="{{ROOT}}#editor">Editor</a>
+      <a href="{{ROOT}}#{{SLUG}}">{{GAME}}</a>
+      <a href="{{ROOT}}games/">Games</a>
+      <a class="btn btn-primary btn-sm" href="{{ROOT}}{{PLAY}}">Play {{GAME}}</a>
+    </nav>
+  </div>
+</header>
+===FOOTER===
+<footer class="frame">
+  <div class="foot-in">
+    <div class="foot-brand">
+      <a class="brand" href="{{ROOT}}" aria-label="PandoraStudio home">{{BRAND}}</a>
+      <p>Independent 3D game studio.</p>
+    </div>
+    <nav class="foot-links" aria-label="Footer">
+      <a href="{{ROOT}}games/">Games</a>
+      <a href="{{ROOT}}#editor">Editor</a>
+      <a href="{{ROOT}}{{PLAY}}">Play {{GAME}}</a>
+      <a href="{{ROOT}}privacy.html">Privacy</a>
+    </nav>
+    <p class="foot-copy">&copy; {{YEAR}} PandoraStudio</p>
+  </div>
+</footer>
+===SHOTS===
+<ul class="shots" aria-label="{{GAME}} in-game screenshots">
+  <li><a href="{{ROOT}}site/shots/terania-arena.webp" target="_blank" rel="noopener"><img src="{{ROOT}}site/shots/terania-arena.webp" width="1280" height="720" loading="lazy" decoding="async" alt="{{GAME}} in-game: angler at a clear pool in Terania"></a><span>Terania pool</span></li>
+  <li><a href="{{ROOT}}site/shots/terania-strike.webp" target="_blank" rel="noopener"><img src="{{ROOT}}site/shots/terania-strike.webp" width="1280" height="720" loading="lazy" decoding="async" alt="{{GAME}} in-game: rod bent as a fish fights on the line"></a><span>Strike!</span></li>
+  <li><a href="{{ROOT}}site/shots/terania-cook.webp" target="_blank" rel="noopener"><img src="{{ROOT}}site/shots/terania-cook.webp" width="1280" height="720" loading="lazy" decoding="async" alt="{{GAME}} in-game: fish roasting over a campfire"></a><span>Campfire cook</span></li>
+</ul>
+===END===

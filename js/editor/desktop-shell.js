@@ -353,7 +353,8 @@
                 { label: 'Map Editor', active: true },
                 { label: 'Hitbox Studio', href: 'hit-tool.html' },
                 { label: '3D Attachment', href: 'hit-tool.html#attachment' },
-                { label: 'City Kit', href: 'city-kit.html' }
+                { label: 'City Kit', href: 'city-kit.html' },
+                { label: 'Forest Studio', href: 'forest.html' }
             ],
             keymap: [['lmb', 'Orbit / Pilih'], ['mmb', 'Zoom'], ['rmb', 'Geser'], ['key:P', 'Play'], ['key:I', 'Inspector'], ['key:L', 'Layers'], ['key:C', 'Timeline']]
         },
@@ -372,10 +373,26 @@
             workspaces: [
                 { label: 'Map Editor', href: 'index.html' },
                 { moveId: 'tab-mode-hitbox', label: 'Hitbox Studio' },
-                { moveId: 'tab-mode-attachment', label: '3D Attachment' }
+                { moveId: 'tab-mode-attachment', label: '3D Attachment' },
+                { label: 'Forest Studio', href: 'forest.html' }
             ],
             keymap: [['lmb', 'Orbit / Pilih'], ['mmb', 'Zoom'], ['rmb', 'Geser'], ['key:Space', 'Play / Pause'], ['key:W', 'Geser'], ['key:E', 'Putar'], ['key:R', 'Skala']]
         }
+    };
+
+    APPS.forest = {
+        menus: {
+            File: [cmd('Simpan Preset', 'fs-cmd-save', 'Ctrl S'), SEP, cmd('Ekspor Preset JSON', 'fs-cmd-export'), cmd('Impor Preset JSON', 'fs-cmd-import'), SEP, cmd('Reset ke Nilai Awal', 'fs-cmd-reset')],
+            View: [cmd('Inspector', 'fs-cmd-inspector', 'I'), cmd('Gambar Referensi', 'fs-cmd-ref', 'R'), cmd('Bandingkan Tanpa Efek', 'fs-cmd-compare', 'C'), SEP, cmd('Reset Kamera', 'fs-cmd-camera'), cmd('Fullscreen', 'fs-cmd-full')]
+        },
+        workspaces: [
+            { label: 'Map Editor', href: 'index.html' },
+            { label: 'Hitbox Studio', href: 'hit-tool.html' },
+            { label: '3D Attachment', href: 'hit-tool.html#attachment' },
+            { label: 'City Kit', href: 'city-kit.html' },
+            { label: 'Forest Studio', active: true }
+        ],
+        keymap: [['lmb', 'Orbit'], ['rmb', 'Geser'], ['mmb', 'Zoom'], ['key:WASD', 'Jalan'], ['key:Q/E', 'Turun/Naik'], ['key:Shift', 'Cepat'], ['key:I', 'Inspector']]
     };
 
     const MOUSE_ICONS = {

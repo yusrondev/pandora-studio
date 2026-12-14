@@ -225,9 +225,10 @@
 
     function relativePath(url) {
         try {
-            const parsed = new URL(String(url), location.href);
+            // document.baseURI: halaman game di play/<slug>/ memakai <base> ke akar build
+            const parsed = new URL(String(url), document.baseURI);
             if (parsed.origin !== location.origin) return null;
-            const base = location.pathname.replace(/[^\/]*$/, '');
+            const base = new URL('.', document.baseURI).pathname;
             if (!parsed.pathname.startsWith(base)) return null;
             return decodeURIComponent(parsed.pathname.slice(base.length));
         } catch (err) {
@@ -240,7 +241,7 @@
     }
 
     function signedUrl(key) {
-        const uri = new URL(key, location.href).pathname;
+        const uri = new URL(key, document.baseURI).pathname;
         // Dibulatkan per minggu: semua pemain mendapat URL yang sama, sehingga CDN & cache browser terpakai (berlaku 2-9 hari)
         const expires = Math.ceil((Date.now() / 1000 + TOKEN_LIFETIME_S) / 604800) * 604800;
         const digest = md5(toBytes(expires + uri + ' ' + CONFIG.linkSecret));

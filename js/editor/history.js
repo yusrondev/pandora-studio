@@ -60,6 +60,7 @@ function captureStateSnapshot() {
         dirt: getDirtStrokes().slice(),
         // Terra Paint: daftar tanaman (ringan). Splat/jejak roda/mask lewat catatan terraRec per sapuan.
         terraFoliage: window.TerraPaint ? TerraPaint.captureFoliage() : null,
+        forestKit: window.ForestKit ? ForestKit.capture() : null,
         // Terra Paint: air sungai (dipotong ke area sungai, dibagi antar snapshot selama tidak berubah)
         terraWater: window.TerraPaint && TerraPaint.captureWater ? TerraPaint.captureWater() : null,
         // Terra Paint: garis collision buatan
@@ -155,6 +156,8 @@ function applyState(state) {
 
     // Terra Paint setelah tinggi tanah dipulihkan (tanaman ditanam ulang di tinggi yang benar)
     if (window.TerraPaint) TerraPaint.applyHistory(state);
+    // Forest Kit (pohon, semak, pakis, batu, rumput, kolam, cat tanah & gaya)
+    if (window.ForestKit && 'forestKit' in state) ForestKit.restore(state.forestKit);
 
     if (state.grassData && typeof grassActiveStates !== 'undefined') {
         if (state.grassData instanceof Uint8Array) {

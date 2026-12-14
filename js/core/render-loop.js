@@ -546,6 +546,7 @@ function animate(rafTs) {
     if (camera.view && camera.view.enabled && (!isPlayMode || isCinematicRunning || BossKillCam.active)) camera.clearViewOffset();
     if (window.PANDORA_RUNTIME && isPlayMode) PandoraFoliageLod.update(frameCounter);
     if (window.PandoraTerrainChunks) PandoraTerrainChunks.update(camera); // petak terrain: culling & LOD dari kamera final
+    if (window.ForestKit) ForestKit.tick(frameNow, realDelta); // Forest Kit: angin, tone hutan, pantulan kolam, ikut lekuk tanah
     if (window.TerraPaint && TerraPaint.tick) TerraPaint.tick(frameNow, realDelta); // Terra Paint ikut loop ini: sekali per frame yang digambar
     PandoraSunMotes.update(realDelta);
     PandoraGroundCover.update(realDelta);

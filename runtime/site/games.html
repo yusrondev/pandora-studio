@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Games — PandoraStudio</title>
+<meta name="description" content="Games made by PandoraStudio, including our debut title {{GAME}}.">
+<meta name="theme-color" content="#000000">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; script-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<link rel="icon" href="{{ROOT}}site/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="{{ROOT}}site/site.css?v={{V}}">
+<script src="{{ROOT}}site/site.js?v={{V}}" defer></script>
+</head>
+<body>
+{{NAV}}
+
+<main class="frame">
+  <section class="sec sec-first page-head cell-head">
+    <div>
+      <p class="eyebrow">Catalog</p>
+      <h1>Games</h1>
+    </div>
+    <p>Worlds built in-house on the Pandora engine. Everything here runs in your browser &mdash; no installs.</p>
+  </section>
+
+  <section class="sec cells games-grid">
+    <article class="game game-main" id="{{SLUG}}">
+      <div class="game-art-hl" aria-hidden="true"><div class="feature-logo">{{GAME_LOGO}}</div></div>
+      <div class="game-body">
+        <div class="game-meta"><span class="pill pill-live">Playable now</span><span class="pill">Browser</span><span class="pill">Android</span></div>
+        <h2>{{GAME}}</h2>
+        <p>A cozy fishing adventure across hand-crafted river stages. Pick a hero, cast your line, and share the water with friends in online rooms with voice chat.</p>
+        <ul class="ticks ticks-row">
+          <li>Fishing &amp; collection</li>
+          <li>Online multiplayer</li>
+          <li>Voice chat</li>
+        </ul>
+        {{SHOTS}}
+        <div class="cta-row">
+          <a class="btn btn-primary" href="{{ROOT}}{{PLAY}}">Play now</a>
+        </div>
+      </div>
+    </article>
+
+    <article class="game game-soon">
+      <div class="game-art" aria-hidden="true"><span class="soon-mark">in development</span></div>
+      <div class="game-body">
+        <div class="game-meta"><span class="pill">TBA</span></div>
+        <h2>Untitled project</h2>
+        <p>Our next world is taking shape in the editor. More soon.</p>
+      </div>
+    </article>
+
+    <article class="game game-soon">
+      <div class="game-art" aria-hidden="true"><span class="soon-mark">coming later</span></div>
+      <div class="game-body">
+        <div class="game-meta"><span class="pill">TBA</span></div>
+        <h2>Something new</h2>
+        <p>Ideas brewing in the box. Check back after {{GAME}}&rsquo;s next update.</p>
+      </div>
+    </article>
+  </section>
+</main>
+
+{{FOOTER}}
+</body>
+</html>

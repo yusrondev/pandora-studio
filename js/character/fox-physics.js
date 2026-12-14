@@ -1223,6 +1223,18 @@ function updateWolfPhysics(dt, elapsed) {
         ud.tpPrevX = foxRoot.position.x; ud.tpPrevZ = foxRoot.position.z;
     }
 
+    // 1A3. COLLISION FOREST KIT: batang pohon, batu scan besar, kayu tumbang
+    if (window.ForestKit && ForestKit.ready) {
+        const fkR = THREE.MathUtils.clamp(0.38 * characterStandHeight(foxRoot, foxScale) / 1.72, 0.22, 1.2);
+        const fc = ForestKit.collideCircle(foxRoot.position.x, foxRoot.position.z, foxRoot.position.y, fkR);
+        if (fc) {
+            foxRoot.position.x += fc.dx; foxRoot.position.z += fc.dz;
+            camera.position.x += fc.dx; camera.position.z += fc.dz;
+            crashPushX += fc.dx; crashPushZ += fc.dz;
+            crashObstTopY = Math.max(crashObstTopY, foxRoot.position.y + 4.0);
+        }
+    }
+
     // ========================================================
     // 1C. COLLISION ASSET 3D IMPORT (GLB / GLTF)
     // Menahan laju rubah jika Auto Collision = ON (solid AABB / cylinder anti-tembus)

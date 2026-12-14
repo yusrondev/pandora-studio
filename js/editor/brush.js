@@ -38,7 +38,8 @@ function updateToolControlsState() {
         (typeof selectWaterPlantBrush !== 'undefined' && selectWaterPlantBrush && selectWaterPlantBrush.value !== 'none') ||
         (typeof selectFogBrush !== 'undefined' && selectFogBrush.value !== 'none') ||
         (typeof selectTreeMode !== 'undefined' && selectTreeMode.value !== 'none') ||
-        (window.TerraPaint && TerraPaint.isActive())
+        (window.TerraPaint && TerraPaint.isActive()) ||
+        (window.ForestKit && ForestKit.isActive())
     );
 
     controls.enabled = true;
@@ -73,6 +74,7 @@ function isSpawnerToolActive() {
         !!window.isPortalPlacementActive ||
         !!window.isTriggerPlacementActive ||
         !!(window.TerraPaint && TerraPaint.isActive()) ||
+        !!(window.ForestKit && ForestKit.isActive()) ||
         (typeof CinematicManager !== 'undefined' && (CinematicManager.isDrawingMode || CinematicManager.isDrawingFoxMode));
 }
 window.isSpawnerToolActive = isSpawnerToolActive;
@@ -840,7 +842,7 @@ treeReticleGroup.add(treeCrownPreviewMesh);
 
 function updateBrushReticle(hitPoint, normal) {
     // Kuas Terra Paint menggambar cincinnya sendiri di shader landscape (mengikuti lekuk tanah)
-    if ((window.TerraPaint && TerraPaint.isActive()) || (typeof isPlayMode !== 'undefined' && isPlayMode) || (typeof CinematicManager !== 'undefined' && CinematicManager.isPlaying)) {
+    if ((window.TerraPaint && TerraPaint.isActive()) || (window.ForestKit && ForestKit.isActive()) || (typeof isPlayMode !== 'undefined' && isPlayMode) || (typeof CinematicManager !== 'undefined' && CinematicManager.isPlaying)) {
         brushReticleGroup.visible = false;
         return;
     }

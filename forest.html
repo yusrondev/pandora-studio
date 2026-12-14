@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<title>Pandora 3D - Forest Studio</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="css/desktop-shell.css">
+<link rel="stylesheet" href="css/forest-studio.css">
+<script src="js/editor/desktop-shell.js"></script>
+</head>
+<body data-app="forest" class="fs-body">
+
+<aside id="fs-inspector">
+  <div class="fs-head">
+    <div class="fs-title">Forest Studio</div>
+    <input id="fs-search" type="search" placeholder="Cari pengaturan… (mis. kabut, rumput)" autocomplete="off">
+  </div>
+  <div id="fs-sections"></div>
+</aside>
+<div id="fs-resizer" title="Tarik untuk ubah lebar Inspector"></div>
+
+<main id="fs-viewport">
+  <div id="fs-loading"><div class="fs-spin"></div><div id="fs-loading-text">Memuat Forest Studio…</div></div>
+  <div id="fs-building" hidden>Membangun ulang…</div>
+  <div id="fs-stats"></div>
+  <img id="fs-ref" src="referensi/forest-unreal.webp" alt="Referensi" title="Gambar referensi (klik untuk perbesar)" hidden>
+  <div id="fs-toast" hidden></div>
+</main>
+
+<!-- tombol tersembunyi untuk menu desktop shell -->
+<div hidden>
+  <button id="fs-cmd-save"></button><button id="fs-cmd-export"></button><button id="fs-cmd-import"></button><button id="fs-cmd-reset"></button>
+  <button id="fs-cmd-inspector"></button><button id="fs-cmd-camera"></button><button id="fs-cmd-compare"></button><button id="fs-cmd-ref"></button><button id="fs-cmd-full"></button>
+  <input type="file" id="fs-import-file" accept="application/json,.json">
+  <input type="file" id="fs-tex-file" accept="image/png,image/jpeg,image/webp">
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/CopyShader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/LuminosityHighPassShader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/EffectComposer.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/UnrealBloomPass.js"></script>
+<script src="js/forest/forest-core.js"></script>
+<script src="js/forest/forest-engine.js"></script>
+<script src="js/forest/forest-ui.js"></script>
+</body>
+</html>

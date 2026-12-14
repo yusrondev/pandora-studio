@@ -1,0 +1,75 @@
+/* =========================================================
+   FOREST STUDIO (forest.html) — tata letak workspace & panel Inspector
+   Memakai variabel tema desktop shell (--bl-*)
+   ========================================================= */
+html, body.fs-body { margin: 0; height: 100%; overflow: hidden; background: var(--bl-window); color: var(--bl-text);
+  font: 12px/1.35 Inter, -apple-system, "Segoe UI", Roboto, sans-serif; }
+body.fs-body { --fs-w: 340px; }
+
+#fs-inspector { position: fixed; top: calc(var(--bl-topbar-h) + var(--bl-gap)); bottom: calc(var(--bl-status-h) + var(--bl-gap)); left: 0;
+  width: var(--fs-w); display: flex; flex-direction: column; background: var(--bl-area); border-radius: 0 4px 4px 0; z-index: 20; }
+body.fs-noinspector #fs-inspector, body.fs-noinspector #fs-resizer { display: none; }
+#fs-resizer { position: fixed; top: var(--bl-topbar-h); bottom: var(--bl-status-h); left: var(--fs-w); width: 5px; cursor: ew-resize !important; z-index: 21; }
+#fs-viewport { position: fixed; top: calc(var(--bl-topbar-h) + var(--bl-gap)); bottom: calc(var(--bl-status-h) + var(--bl-gap));
+  left: calc(var(--fs-w) + var(--bl-gap)); right: 0; background: #0b0f0a; overflow: hidden; border-radius: 4px 0 0 4px; }
+body.fs-noinspector #fs-viewport { left: 0; }
+
+.fs-head { padding: 8px 10px 8px; background: var(--bl-panel-head); border-radius: 0 4px 0 0; display: flex; flex-direction: column; gap: 6px; }
+.fs-title { font-weight: 600; font-size: 12.5px; letter-spacing: .02em; }
+#fs-search { height: 22px; padding: 0 8px; border-radius: 4px; border: 1px solid var(--bl-line); background: var(--bl-field); color: var(--bl-text); font: inherit; }
+#fs-sections { flex: 1; overflow: auto; padding: 4px 0 24px; }
+
+.fs-sec { margin: 0 4px 2px; background: var(--bl-panel); border-radius: 4px; }
+.fs-sec-h { display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 6px 0 8px; font-weight: 600; user-select: none; }
+.fs-sec-h .fs-chev { width: 10px; height: 10px; transition: none; opacity: .75; }
+.fs-sec.fs-closed .fs-chev { transform: rotate(-90deg); }
+.fs-sec-h .fs-sec-t { flex: 1; }
+.fs-sec-h .fs-sec-reset { visibility: hidden; }
+.fs-sec-h:hover .fs-sec-reset { visibility: visible; }
+.fs-sec-b { padding: 2px 8px 8px; }
+.fs-sec.fs-closed .fs-sec-b { display: none; }
+.fs-hint { color: var(--bl-text-dim); font-size: 11px; margin: 2px 0 6px; line-height: 1.4; }
+.fs-group { color: var(--bl-text-dim); font-size: 10.5px; letter-spacing: .06em; text-transform: uppercase; margin: 10px 0 2px; }
+
+.fs-row { display: grid; grid-template-columns: 118px 1fr 54px; align-items: center; gap: 6px; min-height: 22px; }
+.fs-row.fs-hidden { display: none; }
+.fs-row > label { color: var(--bl-text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fs-row.fs-changed > label { color: var(--bl-text); }
+.fs-row.fs-changed > label::after { content: " •"; color: var(--bl-orange); }
+.fs-row input[type=range] { width: 100%; margin: 0; }
+.fs-row .fs-num { width: 100%; height: 20px; box-sizing: border-box; padding: 0 4px; border-radius: 3px; border: 1px solid var(--bl-line);
+  background: var(--bl-field); color: var(--bl-text); font: 11px "JetBrains Mono", ui-monospace, monospace; text-align: right; }
+.fs-row.fs-check { grid-template-columns: 118px 1fr; }
+.fs-row.fs-color { grid-template-columns: 118px 1fr 54px; }
+.fs-row input[type=color] { width: 100%; height: 20px; padding: 0; border: 1px solid var(--bl-line); border-radius: 3px; background: var(--bl-field); }
+.fs-row .fs-hex { font: 11px "JetBrains Mono", ui-monospace, monospace; color: var(--bl-text-dim); text-align: right; }
+.fs-row select { width: 100%; height: 20px; background: var(--bl-widget-dark); color: var(--bl-text); border: 1px solid var(--bl-line); border-radius: 3px; font: inherit; }
+.fs-row.fs-wide { grid-template-columns: 1fr; }
+
+.fs-btns { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0; }
+.fs-btn { height: 22px; padding: 0 9px; border-radius: 3px; border: 1px solid var(--bl-line); background: var(--bl-widget); color: var(--bl-text); font: inherit; }
+.fs-btn:hover { background: var(--bl-widget-hover); }
+.fs-btn.fs-primary { background: var(--bl-accent); color: #fff; }
+.fs-btn.fs-primary:hover { background: var(--bl-accent-hi); }
+.fs-btn.fs-on { background: var(--bl-orange); color: #1b1209; }
+.fs-btn.fs-small { height: 18px; padding: 0 6px; font-size: 11px; background: transparent; border-color: transparent; color: var(--bl-text-dim); }
+.fs-btn.fs-small:hover { background: var(--bl-widget-dark); color: var(--bl-text); }
+.fs-text { height: 22px; padding: 0 6px; flex: 1; min-width: 0; border-radius: 3px; border: 1px solid var(--bl-line); background: var(--bl-field); color: var(--bl-text); font: inherit; }
+
+.fs-tex { display: grid; grid-template-columns: 44px 1fr auto; gap: 8px; align-items: center; padding: 4px 0; }
+.fs-tex img { width: 44px; height: 44px; object-fit: cover; border-radius: 3px; background: #111 repeating-conic-gradient(#222 0 25%, #1a1a1a 0 50%) 0 0/10px 10px; }
+.fs-tex .fs-tex-n { font-weight: 600; }
+.fs-tex .fs-tex-s { color: var(--bl-text-dim); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+#fs-loading { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px;
+  background: #0b0f0a; z-index: 5; color: var(--bl-text-dim); text-align: center; padding: 20px; white-space: pre-wrap; }
+.fs-spin { width: 26px; height: 26px; border-radius: 50%; border: 3px solid #333; border-top-color: var(--bl-orange); animation: fs-spin 0.9s linear infinite; }
+@keyframes fs-spin { to { transform: rotate(360deg); } }
+#fs-building { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); padding: 4px 12px; border-radius: 12px;
+  background: rgba(20,20,20,.82); color: var(--bl-orange); font-weight: 600; z-index: 4; pointer-events: none; }
+#fs-stats { position: absolute; left: 10px; bottom: 8px; padding: 3px 8px; border-radius: 4px; background: rgba(10,12,10,.6);
+  color: #c8ccc0; font: 11px "JetBrains Mono", ui-monospace, monospace; pointer-events: none; z-index: 3; }
+#fs-ref { position: absolute; right: 10px; bottom: 10px; width: 240px; border-radius: 6px; border: 1px solid rgba(255,255,255,.15); z-index: 3; box-shadow: 0 6px 24px rgba(0,0,0,.4); }
+#fs-ref.big { width: 60%; }
+#fs-toast { position: absolute; top: 10px; right: 10px; padding: 6px 12px; border-radius: 4px; background: rgba(20,20,20,.9); color: var(--bl-text); z-index: 6; }
+#fs-toast.err { color: #f09a9a; }

@@ -1,0 +1,2 @@
+All models in this folder are CC0 from Poly Haven (https://polyhaven.com):
+boulder_01, rock_moss_set_01, rock_moss_set_02, rock_07, rock_09

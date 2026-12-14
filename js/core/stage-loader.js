@@ -174,6 +174,8 @@ function applyMapDataToScene(mapData) {
         TerraPaint.load(mapData.terra || null);
         TerraPaint.endMapLoad(terraBefore);
     }
+    // Forest Kit (aset scan hanya dimuat bila map memakainya)
+    if (window.ForestKit) ForestKit.load(mapData.forestKit || null);
 
     // Dataran dan jalan tanah dulu, supaya rumput dan pohon mengikuti ketinggiannya
     PandoraPlateaus.load(mapData.plateaus);

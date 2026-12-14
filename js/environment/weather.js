@@ -539,6 +539,7 @@ const PandoraWeather = {
         renderer.setRenderTarget(occ.rt);
         renderer.setClearColor(0xffffff, 1);
         renderer.clear(true, true, false);
+        if (window.PandoraImportBatcher) PandoraImportBatcher.showAll(); // atap di belakang kamera tetap meneduhi
         renderer.render(scene, occ.cam);
         renderer.setRenderTarget(prevTarget);
         renderer.setClearColor(prevClear, prevAlpha);

@@ -24,6 +24,11 @@ function importBatchCullDistance(maxDim) {
 const IMPORT_BATCH_LOD_DISTANCE = 45;   // Salinan lebih jauh dari ini (dari tepi objek) memakai geometri ringan
 const IMPORT_BATCH_LOD_MIN_TRIS = 600;  // Mesh kecil tidak perlu LOD (palem & lampu jalan di kota tetap dapat LOD)
 const IMPORT_BATCH_LOD_RATIO = 0.22;
+// Saat memilah menurut pandangan kamera (cullsByView): dipilah ulang tiap kamera bergeser sejauh ini, dan
+// kotak objek diberi cadangan untuk pergeseran itu serta putaran ~4 derajat sebelum hitungan berikutnya
+const IMPORT_BATCH_VIEW_STEP = 2;
+const IMPORT_BATCH_VIEW_MARGIN = IMPORT_BATCH_VIEW_STEP + 0.5;
+const IMPORT_BATCH_VIEW_MARGIN_PER_METER = 0.09;
 
 const PandoraImportBatcher = {
     enabled: true,
@@ -39,6 +44,7 @@ const PandoraImportBatcher = {
     _pm: new THREE.Matrix4(),
     _frustum: new THREE.Frustum(),
     _v: new THREE.Vector3(),
+    _viewBox: new THREE.Box3(),
 
     container() {
         if (!this.group) {
@@ -254,6 +260,7 @@ const PandoraImportBatcher = {
         // Semua clone punya susunan mesh yang sama dengan objek pertama
         entry.items = items.filter(it => this.meshesOf(it).length === template.length);
         entry.items.forEach(it => it.root.updateMatrixWorld(true));
+        entry.boxes = entry.items.map(it => this.worldBox(it, info.parts));
         entry.parts = info.parts.map((part) => {
             const near = this.makeInstanced(part.geometry, part, entry.items.length);
             container.add(near);
@@ -269,16 +276,54 @@ const PandoraImportBatcher = {
         entry.camKey = null;
     },
 
-    // Pilah tiap salinan: penuh / ringan / tidak digambar, menurut jaraknya ke kamera
+    // Kotak batas satu salinan di dunia, dari geometri yang benar-benar digambar
+    worldBox(item, parts) {
+        const box = new THREE.Box3(), part = new THREE.Box3(), meshes = this.meshesOf(item);
+        parts.forEach(({ geometry, meshIndex }) => {
+            if (!geometry.boundingBox) geometry.computeBoundingBox();
+            const matrix = meshIndex >= 0 ? meshes[meshIndex].matrixWorld : item.model.matrixWorld;
+            box.union(part.copy(geometry.boundingBox).applyMatrix4(matrix));
+        });
+        return box;
+    },
+
+    // Di luar pandangan boleh dibuang di jarak berapa pun hanya bila tidak ada yang hilang karenanya: saat
+    // bermain dengan bayangan panggang, objek impor tidak ikut pass bayangan realtime. Tanpa bake, objek di
+    // belakang kamera masih menjatuhkan bayangan ke layar.
+    cullsByView() {
+        return typeof isPlayMode !== 'undefined' && isPlayMode &&
+            !!(window.PandoraBakedShadow && PandoraBakedShadow.isActive());
+    },
+
+    // Untuk pass yang tidak memakai kamera utama (pantulan air, peta teduh hujan): semua salinan ikut digambar.
+    // Pilahan kamera dipulihkan oleh update() berikutnya.
+    showAll() {
+        if (typeof camera === 'undefined') return;
+        this.files.forEach((entry) => {
+            if (!entry.items) return;
+            this.assign(entry, camera.position, null);
+            entry.camPos = null;
+        });
+    },
+
+    // Pilah tiap salinan: penuh / ringan / tidak digambar, menurut jarak dan pandangan kamera
     assign(entry, cam, frustum) {
         const near = [], far = [], v = this._v, sph = this._sphere;
         const hasFar = entry.parts.some(p => p.far);
-        entry.items.forEach((it) => {
+        const tight = !!frustum && this.cullsByView();
+        entry.items.forEach((it, index) => {
             v.setFromMatrixPosition(it.root.matrixWorld);
             const d = Math.max(0, cam.distanceTo(v) - entry.radius);
             if (d > entry.cull) return;
             // di luar pandangan (dengan cadangan supaya tidak muncul tiba-tiba saat kamera berputar)
-            if (frustum && d > 40) { sph.center.copy(v); sph.radius = entry.radius * 1.15 + 6; if (!frustum.intersectsSphere(sph)) return; }
+            if (tight) {
+                const box = this._viewBox.copy(entry.boxes[index]);
+                box.expandByScalar(IMPORT_BATCH_VIEW_MARGIN + box.distanceToPoint(cam) * IMPORT_BATCH_VIEW_MARGIN_PER_METER);
+                if (!frustum.intersectsBox(box)) return;
+            } else if (frustum && d > 40) {
+                sph.center.copy(v); sph.radius = entry.radius * 1.15 + 6;
+                if (!frustum.intersectsSphere(sph)) return;
+            }
             (hasFar && d > IMPORT_BATCH_LOD_DISTANCE ? far : near).push(it);
         });
         entry.parts.forEach(({ part, near: nm, far: fm }) => {
@@ -312,15 +357,19 @@ const PandoraImportBatcher = {
         // Pandangan kamera (diperbarui saat kamera berputar > ±4° atau bergeser)
         camera.updateMatrixWorld();
         const dir = camera.getWorldDirection(this._dir);
-        const turned = !this._lastDir || this._lastDir.dot(dir) < 0.9975 || Math.abs(this._lastFov - camera.fov) > 0.5;
+        const tight = this.cullsByView();
+        const turned = !this._lastDir || this._lastDir.dot(dir) < 0.9975 || Math.abs(this._lastFov - camera.fov) > 0.5 ||
+            Math.abs(this._lastAspect - camera.aspect) > 0.01 || tight !== this._lastTight;
         if (turned) {
+            this._lastAspect = camera.aspect;
+            this._lastTight = tight;
             (this._lastDir = this._lastDir || new THREE.Vector3()).copy(dir);
             this._lastFov = camera.fov;
             this._frustum.setFromProjectionMatrix(this._pm.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
         }
         this.files.forEach((entry) => {
             if (!entry.items) return;
-            if (!turned && entry.camPos && entry.camKey === entry.signature && entry.camPos.distanceTo(cam) < IMPORT_BATCH_REASSIGN) return;
+            if (!turned && entry.camPos && entry.camKey === entry.signature && entry.camPos.distanceTo(cam) < (tight ? IMPORT_BATCH_VIEW_STEP : IMPORT_BATCH_REASSIGN)) return;
             if (!turned) this._frustum.setFromProjectionMatrix(this._pm.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
             entry.camPos = (entry.camPos || new THREE.Vector3()).copy(cam);
             entry.camKey = entry.signature;

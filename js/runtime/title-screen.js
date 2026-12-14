@@ -68,7 +68,8 @@
         set(key, value) { try { localStorage.setItem(key, value); } catch (_) {} }
     };
     const toast = (msg, type) => {
-        if (typeof PandoraToast !== 'undefined' && PandoraToast.show) PandoraToast.show(msg, type || 'info');
+        const sink = window.PandoraNotice || (typeof PandoraToast !== 'undefined' ? PandoraToast : null);
+        if (sink) sink.show(msg, type || 'info');
     };
     const mono = (s) => (String(s || '?').trim().charAt(0) || '?').toUpperCase();
     const signalLevel = (rtt) => !rtt ? 0 : rtt < 80 ? 4 : rtt < 150 ? 3 : rtt < 260 ? 2 : 1;
@@ -340,8 +341,7 @@
             }));
             unsub.push(Net.on('left-room', () => renderAll()));
             unsub.push(Net.on('closed', (msg) => {
-                const reason = msg && msg.reason;
-                toast(reason === 'kicked' ? 'Kamu dikeluarkan dari room.' : reason === 'disconnect' ? 'Koneksi ke server terputus.' : 'Host meninggalkan room.', 'warning');
+                toast(Lobby ? Lobby.closedText(msg && msg.reason) : 'Room ditutup.', 'warning');
                 if (picker && !isHost()) { picker.close(true); picker = null; }
                 renderAll();
             }));
@@ -349,7 +349,7 @@
             unsub.push(Net.on('invite', (msg) => showInvite(msg)));
             unsub.push(Net.on('invited', (msg) => toast('Undangan terkirim ke ' + (msg.name || 'pemain'), 'success')));
             unsub.push(Net.on('declined', (msg) => toast((msg.name || 'Pemain') + ' menolak undangan', 'info')));
-            unsub.push(Net.on('joined', (msg) => toast((msg.name || 'Pemain') + ' bergabung', 'success')));
+            unsub.push(Net.on('joined', (msg) => toast((msg.name || 'Pemain') + (msg.back ? ' tersambung lagi' : ' bergabung'), 'success')));
         }
         let publicRooms = [];
         // nama pemain diganti dari panel Pengaturan
@@ -864,7 +864,16 @@
         // Studio tanpa Client ID langsung sebagai tamu agar uji coba tidak bertambah satu klik.
         const Acc = window.PandoraAccount || null;
         if (Acc && !Acc.mode && !Acc.googleAvailable() && !window.PANDORA_RUNTIME) Acc.playAsGuest();
-        if (Acc && !Acc.mode && window.PandoraAccountUI) {
+        // sedang melanjutkan permainan sebelumnya: layar masuk tidak ditampilkan (resume.js yang memulihkan akun)
+        const splashPre = window.PandoraSplashPreload;
+        if (splashPre && splashPre.gating()) {
+            // pilihan masuk sedang tampil di splash: kenalkan ulang pemain setelah lobby dibuka
+            splashPre.ready.then(() => {
+                if (!screen.isConnected) return;
+                renderAll();
+                if (online()) sayHello();
+            });
+        } else if (Acc && !Acc.mode && window.PandoraAccountUI && !(window.PandoraResume && PandoraResume.pending)) {
             screen.classList.add('gate-on');
             PandoraAccountUI.gate(screen, {
                 gameName: project.name,

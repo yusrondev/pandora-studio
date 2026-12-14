@@ -35,6 +35,8 @@ public class MainActivity extends Activity {
     // Tombol Back membuka menu jeda game (sama seperti Esc di PC)
     private static final String PAUSE_SCRIPT =
             "window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',code:'Escape',bubbles:true}));";
+    // Meninggalkan aplikasi hanya boleh membuka menu jeda; Esc biasa akan menutup menu yang sudah terbuka
+    private static final String LEAVE_SCRIPT = "window.PandoraLeaveGuard&&PandoraLeaveGuard.pause();";
 
     private WebView webView;
 
@@ -161,7 +163,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onPause() {
         // Keluar dari aplikasi = game dijeda, lalu WebView berhenti menggambar agar baterai hemat
-        webView.evaluateJavascript(PAUSE_SCRIPT, null);
+        webView.evaluateJavascript(LEAVE_SCRIPT, null);
         webView.onPause();
         webView.pauseTimers();
         super.onPause();

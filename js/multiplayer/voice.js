@@ -31,7 +31,8 @@
     function emit(type, data) { (listeners[type] || []).forEach(fn => { try { fn(data); } catch (e) { console.error(e); } }); }
 
     function toast(message, type) {
-        if (window.PandoraToast && PandoraToast.show) PandoraToast.show(message, type || 'info');
+        const sink = window.PandoraNotice || (typeof PandoraToast !== 'undefined' ? PandoraToast : null);
+        if (sink) sink.show(message, type || 'info');
     }
 
     // Atur parameter Opus di SDP: parameter di SDP kita memberi tahu lawan cara mengirim audio ke kita
@@ -85,6 +86,7 @@
             if (!this.supported()) { toast('Browser ini tidak mendukung voice chat.', 'warning'); return false; }
             this.joining = true;
             emit('change');
+            const wasFullscreen = !!document.fullscreenElement;
             try {
                 this.stream = await navigator.mediaDevices.getUserMedia({
                     audio: {
@@ -104,6 +106,8 @@
                 const denied = e && (e.name === 'NotAllowedError' || e.name === 'SecurityError');
                 toast(denied ? 'Izin mikrofon ditolak. Izinkan mikrofon di pengaturan browser.' : 'Mikrofon tidak bisa dibuka.', 'warning');
                 return false;
+            } finally {
+                if (window.restoreFullscreenAfterPrompt) window.restoreFullscreenAfterPrompt(wasFullscreen);
             }
             if (!Net.room) { this.joining = false; this._stopStream(); emit('change'); return false; }
             this.stream.getAudioTracks().forEach(t => { t.enabled = !this.muted; t.contentHint = 'speech'; });
@@ -153,7 +157,7 @@
                     done = true;
                     off();
                     if (msg && msg.username) {
-                        this._turn = { port: msg.port || 3478, username: msg.username, credential: msg.credential, until: Date.now() + (msg.ttl || 3600) * 1000 };
+                        this._turn = { host: msg.host, port: msg.port || 3478, username: msg.username, credential: msg.credential, until: Date.now() + (msg.ttl || 3600) * 1000 };
                     }
                     resolve(this._turn);
                 };
@@ -173,7 +177,7 @@
             const list = STUN.slice();
             const t = this._turn;
             if (t) {
-                const host = location.hostname;
+                const host = t.host || location.hostname;
                 const h = host.includes(':') ? '[' + host + ']' : host;
                 list.unshift({
                     urls: ['turn:' + h + ':' + t.port + '?transport=udp', 'turn:' + h + ':' + t.port + '?transport=tcp'],

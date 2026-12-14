@@ -241,7 +241,8 @@
 
     function signedUrl(key) {
         const uri = new URL(key, location.href).pathname;
-        const expires = Math.floor(Date.now() / 1000) + TOKEN_LIFETIME_S;
+        // Dibulatkan per minggu: semua pemain mendapat URL yang sama, sehingga CDN & cache browser terpakai (berlaku 2-9 hari)
+        const expires = Math.ceil((Date.now() / 1000 + TOKEN_LIFETIME_S) / 604800) * 604800;
         const digest = md5(toBytes(expires + uri + ' ' + CONFIG.linkSecret));
         const signature = btoa(String.fromCharCode.apply(null, digest)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
         return key + '?s=' + signature + '&e=' + expires;

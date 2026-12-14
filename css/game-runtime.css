@@ -20,7 +20,7 @@
     pointer-events: none;
 }
 
-#game-splash span {
+#game-splash > span {
     color: #e8e4da;
     font: 500 clamp(22px, 3.2vw, 40px) 'Pandora Title', Georgia, serif;
     letter-spacing: 0.34em;
@@ -49,3 +49,17 @@ html, body.pandora-game-runtime {
     /* Chrome Android memperbesar teks otomatis (font boosting / ukuran teks sistem): dikunci agar UI tetap ringkas */
     text-size-adjust: 100%;
 }
+
+/* Pemberitahuan untuk pemain (PandoraNotice, js/runtime/game-shim.js) */
+#pandora-notice {
+    position: fixed; left: 50%; top: calc(58px + env(safe-area-inset-top, 0px)); transform: translateX(-50%); z-index: 1000002;
+    display: flex; flex-direction: column; align-items: center; gap: 6px; width: max-content; max-width: min(420px, 80vw); pointer-events: none;
+}
+#pandora-notice > div {
+    padding: 9px 16px; border-radius: 12px; background: rgba(20, 14, 8, .92); color: #f4ead8; border: 1px solid rgba(240, 185, 85, .45);
+    font-size: 13px; line-height: 1.4; text-align: center; box-shadow: 0 6px 18px rgba(0, 0, 0, .35); animation: pandora-notice-in .18s ease-out;
+}
+#pandora-notice > .pn-success { border-color: rgba(120, 200, 120, .7); }
+#pandora-notice > .pn-warning { border-color: rgba(240, 185, 85, .85); }
+#pandora-notice > .pn-error, #pandora-notice > .pn-danger { border-color: rgba(235, 100, 80, .85); }
+@keyframes pandora-notice-in { from { opacity: 0; transform: translateY(-6px); } }

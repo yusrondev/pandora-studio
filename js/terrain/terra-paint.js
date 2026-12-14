@@ -2940,6 +2940,7 @@ vec3 impN(vec4 n, float a, float th){ vec3 d = n.rgb / max(a, 1e-3) * 2. - 1.; r
         const prevRT = renderer.getRenderTarget();
         const su = renderer.shadowMap.needsUpdate; renderer.shadowMap.needsUpdate = false;
         plantsReflView(true);
+        if (window.PandoraImportBatcher) PandoraImportBatcher.showAll(); // pantulan melihat ke segala arah
         try { REFL.cubeCam.update(renderer, scene); }
         finally {
             plantsReflView(false);

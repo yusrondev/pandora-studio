@@ -2,14 +2,20 @@
    PENGAMAN KELUAR SAAT BERMAIN
    Selama permainan berjalan, tombol Back (termasuk gestur kembali di ponsel) dan muat ulang lewat
    keyboard (F5 / Ctrl+R / Cmd+R) tidak langsung keluar: muncul dialog konfirmasi bergaya menu jeda.
-   - Back       : satu entri riwayat "penjaga" disisipkan; saat Back ditekan entri itu terpakai, dialog
-                  muncul dan penjaga dipasang lagi. "Keluar" baru benar-benar kembali.
+   - Back       : entri riwayat "penjaga" disisipkan; saat Back ditekan satu entri terpakai.
+                  Layar sentuh memakai beberapa lapis dan hanya memasangnya saat ada sentuhan: Chrome
+                  melewati entri yang dibuat di popstate tanpa sentuhan, jadi Back kedua akan lolos.
+                  Lapisan habis bila Back ditekan beruntun tanpa menyentuh layar sama sekali.
+                  Layar sentuh: Back = tombol Esc, jadi membuka panel Pengaturan (Back lagi menutupnya).
+                  Desktop: dialog keluar; "Keluar" baru benar-benar kembali.
+                  Di tab browser yang sedang fullscreen, gestur Back dipakai browser untuk keluar dari
+                  fullscreen dan tidak sampai ke halaman; hanya aplikasi terpasang (PWA) / APK yang bisa.
    - F5 / Ctrl+R: dicegat, dialog yang sama ("Muat ulang").
    - Tombol muat ulang / tutup tab browser: browser hanya mengizinkan dialog bawaannya (beforeunload),
      teksnya tidak bisa diubah, jadi di situ dipakai dialog browser.
    ========================================================= */
 (function () {
-    const GUARD_STATE = { pandoraGuard: 1 };
+    const TOUCH_LAYERS = 6;   // cukup untuk tiga kali buka-tutup panel tanpa menyentuh layar
 
     const LeaveGuard = {
         el: null,
@@ -19,6 +25,9 @@
         mode: 'back',
 
         online() { return !!(window.PandoraNet && PandoraNet.inGame && PandoraNet.room); },
+
+        touch() { return !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches); },
+        depth() { return (history.state && history.state.pandoraGuard) || 0; },
 
         // "Sedang bermain": mode main aktif dan layar judul / pemuatan sudah tidak tampil
         active() {
@@ -96,23 +105,45 @@
         },
 
         // Pasang entri riwayat penjaga. Chrome mengabaikan entri tanpa interaksi pengguna, jadi dipanggil
-        // dari gestur (pointerdown / keydown) saat permainan aktif.
+        // dari gestur (pointerup / touchend / keydown) saat permainan aktif. Sentuhan baru dihitung sebagai
+        // interaksi saat jari diangkat, bukan saat menempel.
         arm() {
-            if (this.armed || !this.active()) return;
+            if (!this.active()) return;
+            const want = this.touch() ? TOUCH_LAYERS : 1;
             try {
-                history.pushState(GUARD_STATE, '', location.href);
+                for (let d = this.depth(); d < want; d++) history.pushState({ pandoraGuard: d + 1 }, '', location.href);
                 this.armed = true;
             } catch (_) { /* riwayat tidak bisa diubah (mis. iframe sandbox) */ }
         },
 
         onPopState() {
             if (!this.armed) return;
+            if (this.touch()) {
+                // di luar permainan (mis. layar judul): lepas sisa lapisan supaya Back berikutnya benar-benar kembali
+                if (this.bypass || !this.active()) { if (this.depth()) history.back(); return; }
+                if (this.isOpen) this.close();
+                else this.pressEscape();
+                return;
+            }
             this.armed = false;           // entri penjaga baru saja terpakai
             if (this.bypass || !this.active()) return;
             // tetap di halaman: pasang penjaga lagi, lalu tanyakan
-            try { history.pushState(GUARD_STATE, '', location.href); this.armed = true; } catch (_) {}
+            try { history.pushState({ pandoraGuard: 1 }, '', location.href); this.armed = true; } catch (_) {}
             if (this.isOpen) this.close(); // Back kedua saat dialog terbuka = batal (seperti tombol kembali di game)
             else this.open('back');
+        },
+
+        // Back di HP = Esc: menutup yang sedang terbuka (panel, peta, tas), selain itu membuka Pengaturan
+        pressEscape() {
+            const focused = document.activeElement;
+            if (focused && focused.tagName === 'INPUT') focused.blur();
+            window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }));
+        },
+
+        // Dipanggil wrapper APK saat aplikasi ditinggalkan: hanya membuka menu jeda, tidak pernah menutupnya
+        pause() {
+            if (window.SettingsPanel && SettingsPanel.isOpen) return;
+            this.pressEscape();
         },
 
         onKeyDown(e) {
@@ -131,13 +162,13 @@
                 this.open('reload');
                 return;
             }
-            this.arm();
+            if (e.isTrusted) this.arm();   // Esc buatan dari Back bukan interaksi pengguna
         }
     };
     window.PandoraLeaveGuard = LeaveGuard;
 
     window.addEventListener('keydown', (e) => LeaveGuard.onKeyDown(e), true);
-    window.addEventListener('pointerdown', () => LeaveGuard.arm(), true);
+    ['pointerup', 'touchend', 'click'].forEach(ev => window.addEventListener(ev, () => LeaveGuard.arm(), true));
     window.addEventListener('popstate', () => LeaveGuard.onPopState());
     // tombol muat ulang / tutup tab / ketik alamat lain: hanya dialog bawaan browser yang diizinkan
     window.addEventListener('beforeunload', (e) => {

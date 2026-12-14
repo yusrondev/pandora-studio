@@ -27,6 +27,8 @@
     const WEIGHT_RATE = 18;             // Kecepatan bobot mengejar bobot pengirim
     const STALE_MS = 6000;              // Tanpa paket selama ini: pemain dianggap terputus/AFK
     const TAG_HEIGHT = 2.35;
+    const CULL_RADIUS = 3;              // bola pembatas pemain (m), longgar untuk animasi rebah, lompat, ayunan
+    const CULL_HEIGHT = 1;              // tinggi pusat bola dari kaki
     const SPAWN_RING = 2.4;
 
     const r2 = v => Math.round(v * 100) / 100;
@@ -652,6 +654,7 @@
             if (!inst || !inst.mixer || !inst.isLoaded) return;
             if (this.boundMixer !== inst.mixer) {
                 this.boundMixer = inst.mixer;
+                enableViewCulling(inst.root);
                 // State machine lokal tidak pernah menyentuh model ini: semua aksi diambil alih
                 uniqueActions(inst).forEach(([, action]) => {
                     action.stopFading();
@@ -868,6 +871,8 @@
                 for (const f of TP.fish) { f.net = false; f.owner = null; f.claimed = false; f.own = false; f.scare = 0; f.nt = null; }
                 this.owned.clear();
                 if (prev === 'client' && !role && TP.fishResync) TP.fishResync();
+                // jadi host tanpa pernah menerima daftar ikan (mis. host lama pergi saat kita masih memuat): isi sendiri
+                if (role === 'host' && !TP.fish.length && TP.fishResync) TP.fishResync();
             }
         },
 
@@ -893,7 +898,16 @@
             const TP = this.tp();
             const mp = !!(net && net.inGame && net.room && PandoraRemotePlayers.active);
             this.setRole(!mp || !TP ? null : (net.room.hostId === net.myId ? 'host' : 'client'));
-            if (!this.role) return;
+            if (!this.role) { this.seenHost = null; return; }
+            // host pindah: ikan yang sedang dipinjam layar ini didaftarkan lagi ke host baru
+            const host = net.room.hostId;
+            if (host !== this.seenHost) {
+                this.seenHost = host;
+                if (this.role === 'client') {
+                    this.tomb.clear();
+                    for (const id of this.owned.keys()) this.toHost('fc', { fid: id });
+                }
+            }
             if (this.role === 'client') this.updateClient(TP);
             this.sendAcc += dt;
             if (this.sendAcc < 1 / FISH_NET_HZ) return;
@@ -1090,6 +1104,34 @@
         }
     };
     window.PandoraFishNet = PandoraFishNet;
+
+    // three.js menguji mesh ber-skin memakai bola pose ikat yang tidak mengikuti animasi, karena itu pemilahan
+    // dimatikan saat model dimuat dan pemain di belakang kamera tetap digambar. Di sini bolanya diganti bola
+    // longgar di sekitar badan. Geometri baru memakai atribut yang sama (buffer GPU tidak digandakan).
+    const cullGeometries = new WeakMap();   // geometri asli -> geometri berbola longgar
+    function enableViewCulling(root) {
+        root.updateMatrixWorld(true);
+        const center = new THREE.Vector3().setFromMatrixPosition(root.matrixWorld);
+        center.y += CULL_HEIGHT;
+        root.traverse((mesh) => {
+            if (!mesh.isSkinnedMesh) return;
+            const source = mesh.geometry;
+            let geometry = cullGeometries.get(source);
+            if (!geometry) {
+                geometry = new THREE.BufferGeometry();
+                for (const key in source.attributes) geometry.setAttribute(key, source.attributes[key]);
+                geometry.index = source.index;
+                geometry.groups = source.groups;
+                geometry.morphAttributes = source.morphAttributes;
+                geometry.morphTargetsRelative = source.morphTargetsRelative;
+                geometry.boundingSphere = new THREE.Sphere(mesh.worldToLocal(center.clone()), CULL_RADIUS / mesh.matrixWorld.getMaxScaleOnAxis());
+                cullGeometries.set(source, geometry);
+                cullGeometries.set(geometry, geometry);
+            }
+            mesh.geometry = geometry;
+            mesh.frustumCulled = true;
+        });
+    }
 
     // ---------- Pengelola ----------
     const PandoraRemotePlayers = {

@@ -91,6 +91,25 @@
             });
             // Menyimpan file besar ke cache berjalan di thread utama, jadi jangan menumpuk saat bermain
             await this.download(later, null, 1, BACKGROUND_DOWNLOAD_PAUSE_MS);
+            await this.laterMaps(stage);
+        },
+
+        // Tahap 4: data map & model impor milik map lain, agar pindah map tidak menunggu unduhan
+        async laterMaps(stage) {
+            // pemain yang menyalakan hemat data tidak diunduhi map yang belum tentu dimainkan
+            if (navigator.connection && navigator.connection.saveData) return;
+            const playable = this.project.playableStages || [];
+            for (const s of this.project.stages) {
+                if (s.id === stage.id || (playable.length && !playable.includes(s.id))) continue;
+                try {
+                    const res = await fetch('data/maps/' + encodeURIComponent(s.id) + '.json');
+                    if (!res.ok) continue;
+                    // cukup cari nama filenya: mengurai JSON belasan MB akan membuat permainan tersendat
+                    const text = (await res.text()).split('\\/').join('/');
+                    const models = new Set(text.match(/assets\/(?:imported|attachments)\/[^"\\]+?\.glb/g) || []);
+                    await this.download([...models], null, 1, BACKGROUND_DOWNLOAD_PAUSE_MS);
+                } catch (err) { /* opsional: diunduh saat map dibuka */ }
+            }
         }
     };
 
@@ -106,6 +125,7 @@
         const startStage0 = project.stages.find(s => s.id === project.startStageId) || project.stages[0];
         const playable0 = (Array.isArray(project.playableStages) && project.playableStages.length ? project.playableStages : [startStage0.id])
             .map(id => project.stages.find(s => s.id === id)).filter(Boolean);
+        window.PandoraRuntime = { project };   // Client ID Google sudah diperlukan pilihan masuk di splash
         // aset lobby dimuat selama logo tampil; lobby baru masuk setelah semuanya siap
         if (splash && window.PandoraSplashPreload) {
             let stored = '';

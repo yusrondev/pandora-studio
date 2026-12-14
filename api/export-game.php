@@ -247,7 +247,7 @@ function buildLocks($master, $secret, $hosts) {
 }
 
 /** Halaman game: hanya HUD gameplay dari index.html, tanpa toolbar, panel, dan timeline editor. */
-function buildGameHtml($html, $gameName, $vaultFile, $vendorScripts, $scripts, $styles, $studioLogo = '', $gameLogo = '') {
+function buildGameHtml($html, $gameName, $vaultFile, $vendorScripts, $scripts, $styles, $studioLogo = '', $gameLogo = '', $googleLogin = false) {
     $html = cutBlock($html, '<!-- TOP COMPACT TOOLBAR -->', '<!-- CRASH NITRO KART');
     $html = cutBlock($html, '<!-- MOBILE SIDEBAR OVERLAY BACKDROP -->', '<!-- MOBILE TOUCH CONTROLS');
     $html = cutBlock($html, '<!-- BOTTOM CINEMATIC', '</body>');
@@ -265,7 +265,11 @@ function buildGameHtml($html, $gameName, $vaultFile, $vendorScripts, $scripts, $
     }, $styles);
 
     // Berlaku juga di hosting statis yang tidak bisa memasang header sendiri
-    $policy = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' data: blob: ws: wss:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'";
+    // Harus selaras dengan runtime/deploy/security-headers.conf: browser menerapkan keduanya sekaligus
+    $gsi = $googleLogin ? ['script' => ' https://accounts.google.com/gsi/client', 'style' => ' https://accounts.google.com/gsi/style',
+        'img' => ' https://*.googleusercontent.com', 'connect' => ' https://accounts.google.com/gsi/', 'frame' => ' frame-src https://accounts.google.com/gsi/;']
+        : ['script' => '', 'style' => '', 'img' => '', 'connect' => '', 'frame' => ''];
+    $policy = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'{$gsi['script']}; style-src 'self' 'unsafe-inline'{$gsi['style']}; img-src 'self' data: blob:{$gsi['img']}; font-src 'self' data:; connect-src 'self' data: blob: ws: wss:{$gsi['connect']};{$gsi['frame']} worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'";
 
     return "<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"UTF-8\">\n"
         . '<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">' . "\n"
@@ -273,12 +277,48 @@ function buildGameHtml($html, $gameName, $vaultFile, $vendorScripts, $scripts, $
         . '<meta name="mobile-web-app-capable" content="yes">' . "\n"
         . '<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">' . "\n"
         . '<meta name="theme-color" content="#000000">' . "\n"
+        . '<link rel="manifest" href="manifest.json">' . "\n"
         . '<title>' . htmlspecialchars($gameName, ENT_QUOTES) . "</title>\n"
         . '<link rel="icon" href="data:,">' . "\n"
         . '<meta http-equiv="Content-Security-Policy" content="' . $policy . '">' . "\n"
         . '<script src="' . $vaultFile . '"></script>' . "\n"
         . implode("\n", $links) . "\n</head>\n<body class=\"pandora-game-runtime\">\n"
         . engineStateInputs() . gameBootOverlays($studioLogo, $gameLogo) . $body . "\n" . implode("\n", $tags) . "\n</body>\n</html>\n";
+}
+
+/**
+ * manifest.json + ikon: membuat game bisa dipasang ke layar utama HP (PWA). Hanya di sana gestur Back
+ * sampai ke game sambil tetap layar penuh; di tab browser, Back keluar dari fullscreen lebih dulu.
+ */
+function writeWebManifest($root, $dest, $gameName, $logoRel) {
+    $icons = [];
+    if (function_exists('imagecreatetruecolor')) {
+        $logo = $logoRel !== '' && is_file($root . '/' . $logoRel) ? @imagecreatefromstring((string) file_get_contents($root . '/' . $logoRel)) : false;
+        foreach ([192, 512] as $size) {
+            $icon = imagecreatetruecolor($size, $size);
+            imagefill($icon, 0, 0, imagecolorallocate($icon, 0, 0, 0));
+            if ($logo) {
+                // 80% tengah agar tidak terpotong ikon bulat
+                $scale = $size * 0.8 / max(imagesx($logo), imagesy($logo));
+                $w = (int) round(imagesx($logo) * $scale);
+                $h = (int) round(imagesy($logo) * $scale);
+                imagecopyresampled($icon, $logo, intdiv($size - $w, 2), intdiv($size - $h, 2), 0, 0, $w, $h, imagesx($logo), imagesy($logo));
+            }
+            imagepng($icon, $dest . '/icon-' . $size . '.png');
+            $icons[] = ['src' => 'icon-' . $size . '.png', 'sizes' => $size . 'x' . $size, 'type' => 'image/png'];
+        }
+    }
+    file_put_contents($dest . '/manifest.json', json_encode([
+        'name' => $gameName,
+        'short_name' => $gameName,
+        'start_url' => './',
+        'scope' => './',
+        'display' => 'fullscreen',
+        'orientation' => 'landscape',
+        'background_color' => '#000000',
+        'theme_color' => '#000000',
+        'icons' => $icons
+    ], JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
 }
 
 /** Sudah ada sejak baris pertama HTML agar canvas kosong tidak pernah sempat terlihat. */
@@ -288,6 +328,8 @@ function gameBootOverlays($studioLogo = '', $gameLogo = '') {
     $splash = $studioLogo !== ''
         ? '<div id="game-splash" class="has-logo' . ($game !== '' ? ' has-game-logo' : '') . '"><img class="splash-studio" src="' . htmlspecialchars($studioLogo, ENT_QUOTES) . '" alt="Pandora Studio" draggable="false">' . $game . '</div>'
         : '<div id="game-splash"><span>PANDORA STUDIO</span></div>';
+    // Teks tunggu ditanam di HTML: tampil sebelum skrip selesai diunduh, supaya tidak terkesan macet
+    if ($studioLogo !== '') $splash = substr($splash, 0, -strlen('</div>')) . '<div class="sp-wait">Menghubungkan<i>.</i><i>.</i><i>.</i></div></div>';
     return '<div id="game-cover"></div>' . "\n" . $splash . "\n";
 }
 
@@ -541,7 +583,7 @@ $gameScripts = [
     'js/items/plasma-weapon.js', 'js/items/item-box-manager.js', 'js/items/item-system.js', 'js/character/fox-ai.js',
     'js/character/combat-hud.js', 'js/character/hit-feedback.js', 'js/character/soul-absorb.js', 'js/character/mobile-controls.js', 'js/character/player-spawn.js',
     'js/character/play-mode.js', 'js/character/backflip.js', 'js/character/dodge.js', 'js/character/pad-moves.js', 'js/character/rock-seat.js', 'js/character/barrier.js', 'js/character/ultimate-system.js', 'js/fishing/fishing-gear.js', 'js/fishing/fishing-rig.js', 'js/fishing/fishing-thrash.js', 'js/fishing/fishing-system.js', 'js/fishing/fishing-wheel.js', 'js/fishing/fishing-inventory.js', 'js/fishing/fishing-showoff.js', 'js/audio/sfx-bank.js', 'js/core/shader-warmup.js', 'js/core/render-loop.js', 'js/environment/portal-manager.js', 'js/environment/trigger-manager.js',
-    'js/core/stage-loader.js', 'js/core/game-session.js', 'js/core/leave-guard.js', 'js/multiplayer/net-client.js', 'js/multiplayer/voice.js', 'js/core/account.js', 'js/multiplayer/remote-players.js', 'js/terrain/wet-footprints.js', 'js/multiplayer/map-preview.js', 'js/multiplayer/char-stage.js', 'js/multiplayer/map-picker.js', 'js/multiplayer/lobby.js', 'js/multiplayer/minimap.js', 'js/runtime/splash-preload.js', 'js/runtime/account-ui.js', 'js/runtime/title-screen.js', 'js/runtime/game-runtime.js'
+    'js/core/stage-loader.js', 'js/core/game-session.js', 'js/core/leave-guard.js', 'js/multiplayer/net-client.js', 'js/multiplayer/voice.js', 'js/core/account.js', 'js/multiplayer/remote-players.js', 'js/terrain/wet-footprints.js', 'js/multiplayer/map-preview.js', 'js/multiplayer/char-stage.js', 'js/multiplayer/map-picker.js', 'js/multiplayer/lobby.js', 'js/multiplayer/minimap.js', 'js/multiplayer/resume.js', 'js/runtime/splash-preload.js', 'js/runtime/account-ui.js', 'js/runtime/title-screen.js', 'js/runtime/game-runtime.js'
 ];
 $gameStyles = ['css/base.css', 'css/icons.css', 'css/play-hud.css', 'css/items.css', 'css/cinematic-fx.css', 'css/settings-panel.css', 'css/mobile-controls.css', 'css/fishing.css', 'css/game-session.css', 'css/multiplayer.css', 'css/game-runtime.css', 'css/title-screen.css', 'css/hub-account.css', 'css/theme-wood.css'];
 $vendorScripts = ['three.min.js', 'OrbitControls.js', 'fflate.min.js', 'FBXLoader.js', 'SkeletonUtils.js', 'gsap.min.js'];
@@ -568,6 +610,8 @@ copy($root . '/runtime/multiplayer/server.js', $dest . '/deploy/multiplayer-serv
 // Client ID login Google juga dibaca relay (memeriksa token pemain)
 $googleClientId = preg_match('#^[0-9]+-[a-z0-9]+\.apps\.googleusercontent\.com$#', (string) ($project['googleClientId'] ?? '')) ? (string) $project['googleClientId'] : '';
 file_put_contents($dest . '/deploy/account.json', json_encode(['googleClientId' => $googleClientId], JSON_UNESCAPED_SLASHES));
+// Halaman privasi (diminta Google saat login Google dipublikasikan)
+copy($root . '/runtime/privacy.html', $dest . '/privacy.html');
 copy($root . '/runtime/deploy/Deploy-ke-VPS.bat', $dest . '/Deploy-ke-VPS.bat');
 copy($root . '/runtime/launcher/Play.bat', $dest . '/Play.bat');
 copy($root . '/runtime/launcher/play-server.ps1', $dest . '/play-server.ps1');
@@ -874,9 +918,12 @@ removeTree($workDir);
 
 $html = (string) file_get_contents($root . '/index.html');
 // Wajib berhasil: tanpa index.html build tidak bisa dibuka (Windows bisa mengunci file yang sedang dibaca server lain)
-if (file_put_contents($dest . '/index.html', buildGameHtml($html, $gameName, $vaultFile, $vendorScripts, [$engineFile], $gameStyles, $studioLogo, $titleLogo)) === false) {
+if (file_put_contents($dest . '/index.html', buildGameHtml($html, $gameName, $vaultFile, $vendorScripts, [$engineFile], $gameStyles, $studioLogo, $titleLogo, $googleClientId !== '')) === false) {
     fail('Gagal menulis index.html di folder build. Tutup program yang sedang membuka build ini, lalu Generate lagi.', 500);
 }
+
+// logo yang gagal divalidasi di atas ($titleLogo kosong) tidak dipakai sebagai ikon
+writeWebManifest($root, $dest, $gameName, $titleLogo !== '' ? $titleLogoFile : ($studioLogo !== '' ? $studioLogoFile : ''));
 
 $siteConf = (string) file_get_contents($dest . '/deploy/nginx-site.conf');
 file_put_contents($dest . '/deploy/nginx-site.conf', str_replace('__LINK_SECRET__', $linkSecret, $siteConf));

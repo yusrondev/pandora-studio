@@ -3,7 +3,9 @@
    PANDORA MULTIPLAYER RELAY (Node.js, tanpa dependensi)
    Mengelola room: satu host + beberapa joiner. Server hanya menyimpan lobby
    (nama, karakter, siap) dan meneruskan pesan permainan antar pemain di room
-   yang sama. Host adalah pemilik room: bila host keluar, room ditutup.
+   yang sama. Bila host keluar, anggota lain menjadi host (room tetap berjalan). Pemain yang
+   terputus (refresh, tab ditutup, sinyal hilang) disimpan kursinya selama REJOIN_SEC detik
+   dan bisa masuk lagi dengan id yang sama.
 
    Jalankan:   node server.js            (port 8787)
                PORT=9000 node server.js
@@ -32,6 +34,7 @@ const PORT = parseInt(process.env.PORT || process.env.PANDORA_MP_PORT || (STATIC
 const HOST = process.env.HOST || (STATIC_ROOT ? '127.0.0.1' : '0.0.0.0');
 const PORT_TRIES = STATIC_ROOT && !process.env.PORT ? 21 : 1;
 const MAX_PLAYERS = 8;
+const REJOIN_MS = Math.max(0, parseInt(process.env.REJOIN_SEC || '300', 10) || 0) * 1000;
 const MAX_ROOMS = 500;
 const MAX_FRAME_BYTES = 64 * 1024;
 const MAX_MSGS_PER_SEC = 60;          // Paket posisi ~15/detik; sisanya ruang untuk aksi & chat
@@ -74,6 +77,7 @@ class Client {
         this.alive = true;
         this.closed = false;
         this.room = null;
+        this.seatKey = null;     // rahasia kursi di room, untuk masuk lagi setelah terputus
         this.name = 'Petarung';
         this.char = 'red';
         this.ready = false;
@@ -219,7 +223,8 @@ function roomSnapshot(room) {
     return {
         t: 'room',
         code: room.code,
-        hostId: room.host.id,
+        hostId: room.host ? room.host.id : null,
+        match: room.match,
         name: room.name,
         game: room.game,
         stage: room.stage,
@@ -241,45 +246,96 @@ function syncRoom(room) {
     room.members.forEach(c => c.send(Object.assign({ you: c.id }, snap)));
 }
 
+function seatCount(room) { return room.members.length + room.away.size; }
+
+function dropRoom(room) {
+    room.away.forEach(seat => clearTimeout(seat.timer));
+    room.away.clear();
+    rooms.delete(room.code);
+}
+
+// Kursi pemain yang terputus: disimpan sampai ia masuk lagi atau waktunya habis
+function holdSeat(room, client) {
+    const key = client.seatKey;
+    const seat = { id: client.id, name: client.name, char: client.char, ready: client.ready };
+    seat.timer = setTimeout(() => {
+        room.away.delete(key);
+        if (!seatCount(room)) dropRoom(room);
+    }, REJOIN_MS);
+    seat.timer.unref();
+    room.away.set(key, seat);
+}
+
+// reason 'disconnect' = tidak disengaja (kursi disimpan); selain itu pemain benar-benar keluar
 function leaveRoom(client, reason) {
     const room = client.room;
     if (!room) return;
+    const hold = reason === 'disconnect' && REJOIN_MS > 0 && !!client.seatKey;
+    if (hold) holdSeat(room, client);
     client.room = null;
+    client.seatKey = null;
     client.ready = false;
     client.voice = 0;
     room.members = room.members.filter(c => c !== client);
-    if (room.host === client) {
-        // Host pemilik dunia: tanpa host permainan tidak bisa berlanjut
-        rooms.delete(room.code);
-        room.members.forEach(c => {
-            c.room = null;
-            c.ready = false;
-            c.voice = 0;
-            c.send({ t: 'closed', reason: reason === 'kicked' ? 'kicked' : 'host-left' });
-        });
-        const gone = room.members.concat([client]);
-        room.members = [];
-        gone.forEach(c => { if (c.present) presenceChanged(c.game); });
-        return;
-    }
-    broadcast(room, { t: 'left', id: client.id, name: client.name });
+    const wasHost = room.host === client;
+    if (wasHost) room.host = room.members[0] || null;   // host pindah: permainan pemain lain tidak berhenti
+    if (!seatCount(room)) { dropRoom(room); return; }
+    broadcast(room, { t: 'left', id: client.id, name: client.name, away: hold || undefined });
     syncRoom(room);
+    if (wasHost && room.host) broadcast(room, { t: 'host', id: room.host.id, name: room.host.name });
     roomPresenceChanged(room);
 }
 
 function joinRoom(client, room) {
     client.room = room;
     client.ready = false;
+    client.seatKey = crypto.randomBytes(24).toString('base64url');
     room.members.push(client);
+    if (!room.host) room.host = client;
+    client.send({ t: 'seat', code: room.code, key: client.seatKey, hold: REJOIN_MS / 1000 });
     broadcast(room, { t: 'joined', id: client.id, name: client.name }, client);
     syncRoom(room);
+    roomPresenceChanged(room);
+}
+
+// Masuk lagi ke kursi lama setelah refresh / sambungan putus
+function resumeSeat(client, code, key) {
+    const room = rooms.get(code);
+    const fail = () => client.send({ t: 'resume-failed', code, reason: room ? 'expired' : 'not-found' });
+    if (!room || !key) return fail();
+    // sambungan lama belum terdeteksi putus (atau game dibuka di tab lain): kursinya diambil alih
+    const live = room.members.find(c => c.seatKey === key);
+    if (live && live !== client) {
+        live.send({ t: 'closed', reason: 'replaced' });
+        leaveRoom(live, 'disconnect');
+        live.id = 'p' + (nextClientId++).toString(36);
+    }
+    if (live !== client) {
+        const seat = room.away.get(key);
+        if (!seat) return fail();
+        if (client.room) leaveRoom(client, 'leave');
+        clearTimeout(seat.timer);
+        room.away.delete(key);
+        client.id = seat.id;
+        client.name = client.user ? cleanName(client.user.username, seat.name) : seat.name;
+        client.char = seat.char;
+        client.ready = seat.ready;
+        client.seatKey = key;
+        client.room = room;
+        room.members.push(client);
+        if (!room.host) room.host = client;
+        if (room.started && !room.startPlayers.some(p => p.id === client.id)) room.startPlayers.push(publicPlayer(client));
+        broadcast(room, { t: 'joined', id: client.id, name: client.name, back: true }, client);
+    }
+    syncRoom(room);
+    client.send({ t: 'resumed', id: client.id, code, match: room.match, started: room.started, stage: room.stage, hostId: room.host.id, players: room.startPlayers });
     roomPresenceChanged(room);
 }
 
 function listRooms(game) {
     const list = [];
     rooms.forEach(room => {
-        if (!room.isPublic || room.started || room.members.length >= MAX_PLAYERS) return;
+        if (!room.isPublic || room.started || !room.host || seatCount(room) >= MAX_PLAYERS) return;
         if (game && room.game && room.game !== game) return;
         list.push({ code: room.code, name: room.name, host: room.host.name, stageName: room.stageName || room.stage, players: room.members.length, max: MAX_PLAYERS });
     });
@@ -353,7 +409,7 @@ const GOOGLE_CLIENT_ID = readGoogleClientId();
 
 // ---------- Voice: kredensial TURN sementara (coturn "use-auth-secret") ----------
 // Rahasia dibaca dari systemd LoadCredential (turn-secret), env TURN_SECRET, atau <folder server>/turn.json.
-// Klien memakai host halaman sendiri sebagai alamat TURN, jadi relay hanya membagikan nama & sandi berumur pendek.
+// Alamat TURN: env TURN_HOST (IP publik, wajib di balik CDN); bila kosong klien memakai host halaman sendiri.
 function readTurnConfig() {
     let secret = process.env.TURN_SECRET || '';
     if (!secret && process.env.CREDENTIALS_DIRECTORY) {
@@ -373,7 +429,7 @@ function turnCredentials(client) {
     if (!TURN.secret) return { t: 'turn', ice: null };
     const username = (Math.floor(Date.now() / 1000) + TURN_TTL_SEC) + ':' + client.id;
     const credential = crypto.createHmac('sha1', TURN.secret).update(username).digest('base64');
-    return { t: 'turn', port: TURN.port, username, credential, ttl: TURN_TTL_SEC };
+    return { t: 'turn', host: process.env.TURN_HOST || undefined, port: TURN.port, username, credential, ttl: TURN_TTL_SEC };
 }
 
 const AccountStore = (() => {
@@ -696,7 +752,7 @@ function handleMessage(client, msg, raw) {
             clients.forEach(c => { if (c.id === msg.to && !c.closed && c.present) target = c; });
             if (!target || target === client) return client.send({ t: 'error', code: 'no-player', message: 'Pemain sudah tidak online.' });
             if (target.room === room) return;
-            if (room.members.length >= MAX_PLAYERS) return client.send({ t: 'error', code: 'room-full', message: 'Room sudah penuh.' });
+            if (seatCount(room) >= MAX_PLAYERS) return client.send({ t: 'error', code: 'room-full', message: 'Room sudah penuh.' });
             target.send({ t: 'invite', fromId: client.id, from: client.name, code: room.code, roomName: room.name, stageName: room.stageName || null, players: room.members.length, max: MAX_PLAYERS });
             client.send({ t: 'invited', to: target.id, name: target.name });
             return;
@@ -711,6 +767,8 @@ function handleMessage(client, msg, raw) {
 
         case 'create': {
             if (room) leaveRoom(client, 'leave');
+            // penuh: room yang tinggal berisi kursi kosong dikorbankan lebih dulu
+            if (rooms.size >= MAX_ROOMS) { const idle = Array.from(rooms.values()).find(r => !r.members.length); if (idle) dropRoom(idle); }
             if (rooms.size >= MAX_ROOMS) return client.send({ t: 'error', code: 'full', message: 'Server sedang penuh. Coba lagi nanti.' });
             const code = makeCode();
             if (!code) return client.send({ t: 'error', code: 'full', message: 'Gagal membuat room.' });
@@ -720,6 +778,9 @@ function handleMessage(client, msg, raw) {
                 code,
                 host: client,
                 members: [],
+                away: new Map(),      // seatKey -> kursi pemain yang terputus
+                startPlayers: [],     // daftar pemain saat 'start' (nomor pemain tetap sama setelah masuk lagi)
+                match: 0,
                 name: cleanName(msg.roomName, client.name + "'s Room"),
                 game: cleanId(msg.game, ''),
                 stage: msg.stage == null ? null : cleanId(msg.stage, null),
@@ -739,7 +800,7 @@ function handleMessage(client, msg, raw) {
             if (!target) return client.send({ t: 'error', code: 'not-found', message: 'Room ' + (code || '') + ' tidak ditemukan.' });
             if (target === room) return syncRoom(room);
             if (target.started) return client.send({ t: 'error', code: 'started', message: 'Permainan di room ini sudah dimulai.' });
-            if (target.members.length >= MAX_PLAYERS) return client.send({ t: 'error', code: 'room-full', message: 'Room sudah penuh.' });
+            if (seatCount(target) >= MAX_PLAYERS) return client.send({ t: 'error', code: 'room-full', message: 'Room sudah penuh.' });
             if (target.game && msg.game && cleanId(msg.game, '') !== target.game) {
                 return client.send({ t: 'error', code: 'wrong-game', message: 'Room ini milik game lain.' });
             }
@@ -781,8 +842,10 @@ function handleMessage(client, msg, raw) {
         case 'start': {
             if (!room || client !== room.host || room.started) return;
             room.started = true;
+            room.match++;
+            room.startPlayers = room.members.map(publicPlayer);
             if (msg.stage !== undefined) room.stage = msg.stage == null ? null : cleanId(msg.stage, null);
-            broadcast(room, Object.assign({ t: 'start', stage: room.stage, seed: crypto.randomBytes(4).readUInt32BE(0) }, { players: room.members.map(publicPlayer), hostId: room.host.id }));
+            broadcast(room, { t: 'start', stage: room.stage, match: room.match, seed: crypto.randomBytes(4).readUInt32BE(0), players: room.startPlayers, hostId: room.host.id });
             syncRoom(room);
             roomPresenceChanged(room);
             return;
@@ -796,6 +859,21 @@ function handleMessage(client, msg, raw) {
             broadcast(room, { t: 'end' });
             syncRoom(room);
             roomPresenceChanged(room);
+            return;
+        }
+
+        case 'resume':
+            resumeSeat(client, String(msg.code || '').toUpperCase().replace(/[^A-Z0-9]/g, ''), cleanId(msg.key, ''));
+            return;
+
+        // batal melanjutkan: kursi yang disimpan dilepas
+        case 'forget': {
+            const target = rooms.get(String(msg.code || ''));
+            const seat = target && target.away.get(cleanId(msg.key, ''));
+            if (!seat) return;
+            clearTimeout(seat.timer);
+            target.away.delete(cleanId(msg.key, ''));
+            if (!seatCount(target)) dropRoom(target);
             return;
         }
 
@@ -947,6 +1025,8 @@ server.on('upgrade', (req, socket) => {
     socket.on('data', chunk => client.onData(chunk));
     socket.on('close', () => { client.onGone(); clients.delete(client); });
     socket.on('error', () => { client.onGone(); clients.delete(client); });
+    // penutupan tanpa frame 'close' (proses mati, jaringan ditutup): soket HTTP setengah terbuka, jadi ditutup di sini
+    socket.on('end', () => { client.onGone(); clients.delete(client); socket.end(); });
 });
 
 const clients = new Set();

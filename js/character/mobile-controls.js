@@ -341,7 +341,7 @@ async function enterMobileGameView() {
     if (!window.matchMedia || !window.matchMedia('(pointer: coarse)').matches) return;
     try {
         const root = document.documentElement;
-        if (!document.fullscreenElement && root.requestFullscreen) {
+        if (!window.PandoraInstalledApp && !document.fullscreenElement && root.requestFullscreen) {
             await root.requestFullscreen({ navigationUI: 'hide' });
             mobileGameViewOwnsFullscreen = true;
         }
@@ -352,6 +352,24 @@ async function enterMobileGameView() {
     } catch (err) { /* browser menolak: pemain memutar perangkat sendiri */ }
 }
 window.enterMobileGameView = enterMobileGameView;
+
+// Dialog izin browser (mis. mikrofon) mengeluarkan halaman dari fullscreen dan itu tidak bisa dicegah.
+// Dipulihkan langsung bila gestur pemain masih berlaku, kalau tidak pada sentuhan berikutnya.
+function restoreFullscreenAfterPrompt(wasFullscreen) {
+    if (!wasFullscreen || document.fullscreenElement) return;
+    if (!window.matchMedia || !window.matchMedia('(pointer: coarse)').matches) return;
+    const events = ['pointerup', 'touchend', 'click'];
+    const restore = () => { enterMobileGameView(); };
+    const done = () => {
+        if (!document.fullscreenElement) return;
+        events.forEach(type => window.removeEventListener(type, restore, true));
+        document.removeEventListener('fullscreenchange', done);
+    };
+    events.forEach(type => window.addEventListener(type, restore, true));
+    document.addEventListener('fullscreenchange', done);
+    restore();
+}
+window.restoreFullscreenAfterPrompt = restoreFullscreenAfterPrompt;
 
 // Pemain keluar dari fullscreen sendiri di tengah demo: fullscreen yang dipasang setelahnya bukan milik demo
 document.addEventListener('fullscreenchange', () => {

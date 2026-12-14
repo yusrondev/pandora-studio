@@ -16,7 +16,8 @@
     };
 
     function toast(message, type = 'info') {
-        if (typeof PandoraToast !== 'undefined' && PandoraToast.show) PandoraToast.show(message, type);
+        const sink = window.PandoraNotice || (typeof PandoraToast !== 'undefined' ? PandoraToast : null);
+        if (sink) sink.show(message, type);
         else console.log('[Multiplayer]', message);
     }
 
@@ -42,11 +43,16 @@
         bindNet() {
             if (this._bound) return;
             this._bound = true;
-            Net.on('joined', msg => this.pushChat(null, msg.name + ' bergabung'));
-            Net.on('left', msg => {
-                this.pushChat(null, msg.name + ' keluar');
-                if (Net.inGame) toast((msg.name || 'Pemain') + ' keluar dari room', 'warning');
+            Net.on('joined', msg => {
+                this.pushChat(null, msg.name + (msg.back ? ' tersambung lagi' : ' bergabung'));
+                if (msg.back && Net.inGame) toast((msg.name || 'Pemain') + ' tersambung lagi', 'success');
             });
+            Net.on('left', msg => {
+                const text = msg.away ? ' terputus, menunggu kembali' : ' keluar';
+                this.pushChat(null, msg.name + text);
+                if (Net.inGame) toast((msg.name || 'Pemain') + (msg.away ? text : ' keluar dari room'), 'warning');
+            });
+            Net.on('host', msg => toast(msg.id === Net.myId ? 'Kamu sekarang host room' : (msg.name || 'Pemain') + ' sekarang host room', 'info'));
             Net.on('chat', msg => {
                 this.pushChat(msg.name, msg.text, msg.id === Net.myId);
                 if (Net.inGame) PandoraMultiplayer.showChatBubble(msg.name, msg.text);
@@ -56,10 +62,16 @@
             Net.on('end', () => PandoraMultiplayer.returnToLobby());
         },
 
-        onRoomClosed(reason) {
-            const text = reason === 'kicked' ? 'Kamu dikeluarkan dari room oleh host.'
+        closedText(reason) {
+            return reason === 'kicked' ? 'Kamu dikeluarkan dari room oleh host.'
                 : reason === 'disconnect' ? 'Koneksi ke server multiplayer terputus.'
+                : reason === 'replaced' ? 'Permainan ini dilanjutkan di tab atau perangkat lain.'
+                : reason === 'expired' || reason === 'not-found' ? 'Permainan sebelumnya sudah berakhir (room sudah ditutup).'
                 : 'Host meninggalkan room. Room ditutup.';
+        },
+
+        onRoomClosed(reason) {
+            const text = this.closedText(reason);
             const wasInGame = Net.inGame;
             this.chatLog = [];
             if (!wasInGame) return; // lobby hub sendiri yang memberi tahu & menggambar ulang
@@ -98,7 +110,8 @@
             }
         },
 
-        async startMatch(info) {
+        // restore = keadaan tersimpan pemain ini bila ia masuk lagi ke permainan yang sedang berjalan
+        async startMatch(info, restore) {
             // Masih memuat permainan sebelumnya (ponsel lambat, host cepat kembali ke lobby lalu mulai lagi):
             // jangan dibuang, jalankan setelah pemuatan selesai supaya pemain tidak tertinggal di lobby
             if (this.starting) { this._queuedStart = info; return; }
@@ -107,7 +120,10 @@
             const me = (info.players || []).find(p => p.id === Net.myId) || Net.me() || {};
             Net.inGame = true;
             Net.myCharacter = me.char || 'red';
+            Net.match = info.match;
+            const Resume = window.PandoraResume;
             if (window.PandoraFishing && PandoraFishing.resetProgress) PandoraFishing.resetProgress(); // koleksi & tas ikan kosong tiap mulai game
+            if (Resume && restore) Resume.beforeWorld(restore);
             PandoraLobby.playedOnce = true;
             const title = document.getElementById('game-title-screen');
             if (title) {
@@ -140,7 +156,7 @@
                     // Stage awal sudah disiapkan di balik menu judul; pemain dibangkitkan ulang dengan karakter pilihan
                     const rt = window.PandoraRuntime;
                     if (rt && rt.stagePrepared) await rt.stagePrepared;
-                    const target = info.stage || (rt && rt.project && rt.project.startStageId);
+                    const target = (restore && restore.stage) || info.stage || (rt && rt.project && rt.project.startStageId);
                     if (target && window.currentStageId !== target) await PandoraStageFlow.enterStage(target);
                     else PandoraStageFlow.respawnInPlace();
                 } else {
@@ -170,6 +186,7 @@
 
                 loading.phase(Session.LOAD_TEXT.spawn, 98);
                 await PandoraStageFlow.prepareStage(progress => loading.reach(60 + progress * 38));
+                if (Resume && restore) Resume.afterWorld(restore);
                 ok = true;
             } catch (err) {
                 console.error('[Multiplayer] Gagal memulai permainan online:', err);
@@ -201,7 +218,7 @@
             }
             if (window.PandoraRemotePlayers) PandoraRemotePlayers.start();
             this.showHud();
-            toast('Permainan online dimulai · Room ' + (Net.room ? Net.room.code : ''), 'success');
+            toast((info.resumed ? 'Permainan dilanjutkan' : 'Permainan online dimulai') + ' · Room ' + (Net.room ? Net.room.code : ''), 'success');
             this.drainQueued();
         },
 
@@ -609,8 +626,6 @@
     }
     PandoraLobby.bindNet();
 
-    // Menutup tab: beri tahu server supaya room segera diperbarui
-    // pagehide (bukan beforeunload): beforeunload juga terpicu saat pemain membatalkan dialog keluar
-    // (js/core/leave-guard.js), jadi room baru ditinggalkan saat halaman benar-benar ditutup
-    window.addEventListener('pagehide', () => { if (Net.room) Net.leaveRoom(); });
+    // Menutup / memuat ulang halaman TIDAK mengirim 'leave': relay menyimpan kursinya dan pemain
+    // masuk lagi lewat js/multiplayer/resume.js. Hanya "Keluar Room" yang benar-benar keluar.
 })();

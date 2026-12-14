@@ -3,6 +3,7 @@
    Selama logo studio / Hookland tampil, aset yang dibutuhkan lobby dimuat lebih dulu:
    model idle karakter (+ teksturnya), gambar preview map, background layar judul, font.
    - Bar loading sederhana di bawah logo game.
+   - Pilihan masuk (Google / Tamu) tampil di bawah logo game, jadi lobby tidak tertutup panel login.
    - Bila belum selesai saat splash seharusnya memudar, logo game ditahan di layar sampai selesai,
      jadi lobby tidak pernah tampil dengan karakter yang masih "berputar" (spinner).
    ========================================================= */
@@ -64,6 +65,23 @@
         return { root: bar, fill: bar.querySelector('.sp-fill'), pct: bar.querySelector('.sp-pct') };
     }
 
+    // pemain belum memilih akun: pilihan masuk ditampilkan di splash
+    function needsGate() {
+        const A = window.PandoraAccount;
+        if (!A || A.mode || !window.PandoraAccountUI) return false;
+        if (window.PandoraResume && PandoraResume.pending) return false;   // resume.js yang memulihkan akun
+        return !!(A.googleAvailable() || window.PANDORA_RUNTIME);         // Studio tanpa Client ID: tanpa gerbang
+    }
+
+    function showGate(s) {
+        const sp = s.splash;
+        if (s !== state || s.gateClosed || !sp.isConnected) return;
+        if (s.holdTimer) { clearTimeout(s.holdTimer); s.holdTimer = null; }
+        sp.classList.add('sp-gate');
+        if (!sp.classList.contains('has-game-logo')) sp.classList.add('sp-hold');
+        PandoraAccountUI.gate(sp, { inline: true, onDone: s.closeGate });
+    }
+
     // waktu (ms) yang sudah berjalan sejak splash muncul di layar (bahkan sebelum JS selesai dimuat)
     function splashElapsed(splash) {
         try {
@@ -115,6 +133,8 @@
         const sp = s.splash;
         const finishSplash = () => {
             if (s.fullyReleased) return;
+            if (!s.gateClosed) return;   // menunggu pilihan masuk; closeGate melanjutkan
+            if (!s.barDue) return;
             s.fullyReleased = true;
             if (sp && sp.isConnected) {
                 const needRelease = sp.classList.contains('sp-hold') || sp.classList.contains('has-game-logo');
@@ -125,12 +145,14 @@
             }
             s.readyResolve();
         };
+        s.finish = finishSplash;
+        const due = () => { s.barDue = true; finishSplash(); };
         if (sp && sp.isConnected && sp.classList.contains('has-game-logo')) {
-            const rem = Math.max(0, 4150 - splashElapsed(sp));
-            if (rem > 20) s.releaseTimer = setTimeout(finishSplash, rem);
-            else finishSplash();
+            const rem = Math.max(0, 4350 - splashElapsed(sp));
+            if (rem > 20) s.releaseTimer = setTimeout(due, rem);
+            else due();
         } else {
-            finishSplash();
+            due();
         }
     }
 
@@ -139,10 +161,13 @@
 
         pending() { return !!(state && !state.fullyReleased); },
 
+        // true selama splash masih menunggu pemain memilih Google / Tamu
+        gating() { return !!(state && !state.gateClosed); },
+
         // opts: { chars: [id], images: [src] }
         start(splash, opts) {
             if (!splash) return this.ready;
-            if (state && !state.released) release();
+            if (state && !state.fullyReleased) this.cancel();
             const o = opts || {};
             const chars = [...new Set((o.chars || []).filter(Boolean))];
             const images = [...new Set((o.images || []).filter(Boolean))];
@@ -159,22 +184,31 @@
             const s = state = {
                 splash, items, readyResolve, shown: 0, doneW: 0, finished: false, released: false, fullyReleased: false, closed: false,
                 barShown: false, showTimer: null, holdTimer: null, releaseTimer: null,
+                gateClosed: !needsGate(), gateTimer: null, barDue: false, finish: null,
                 totalW: items.reduce((a, it) => a + it.w, 0),
                 ui: buildUI(splash),
                 onBarFull: () => release()
+            };
+            s.closeGate = () => {
+                s.gateClosed = true;
+                if (s.finish) s.finish();
             };
             splash.classList.add('sp-loading');
 
             // Tampilkan bar loader HANYA saat fase logo game (mis. Hookland), jangan pernah muncul saat logo Pandora Studio
             const elapsed = splashElapsed(splash);
             const hasGameLogo = splash.classList.contains('has-game-logo');
-            const showAt = hasGameLogo ? 2450 : 400;
+            const showAt = hasGameLogo ? 2650 : 400;
             const showIn = Math.max(0, showAt - elapsed);
             s.showTimer = setTimeout(() => {
                 if (s !== state || s.released || !splash.isConnected) return;
                 s.barShown = true;
                 s.ui.root.classList.add('sp-show');
+                splash.classList.add('sp-barred');
             }, showIn);
+
+            // gerbang masuk muncul bersama bar (timer terpisah: aset dari cache bisa selesai lebih dulu)
+            if (!s.gateClosed) s.gateTimer = setTimeout(() => showGate(s), showIn);
 
             // Untuk splash satu logo (tanpa has-game-logo), tahan splash sebelum memudar bila aset belum selesai.
             // Untuk dua logo (has-game-logo), logo game sudah tertahan alami di CSS sampai sp-release dipanggil.
@@ -185,7 +219,7 @@
                     if (s !== state || s.released || !splash.isConnected) return;
                     s.barShown = true;
                     s.ui.root.classList.add('sp-show');
-                    splash.classList.add('sp-hold');
+                    splash.classList.add('sp-barred', 'sp-hold');
                 }, holdIn);
             }
 
@@ -210,11 +244,14 @@
         },
 
         cancel() {
-            if (state) {
-                state.closed = true;
-                if (state.releaseTimer) { clearTimeout(state.releaseTimer); state.releaseTimer = null; }
-                release();
-            }
+            const s = state;
+            if (!s) return;
+            s.closed = true;
+            if (s.gateTimer) { clearTimeout(s.gateTimer); s.gateTimer = null; }
+            release();
+            if (s.releaseTimer) { clearTimeout(s.releaseTimer); s.releaseTimer = null; }
+            s.gateClosed = s.barDue = true;
+            if (s.finish) s.finish();
         }
     };
 

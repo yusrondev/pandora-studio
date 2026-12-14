@@ -1,6 +1,7 @@
 /* =========================================================
    UI AKUN: layar masuk (Google / Tamu) dan panel profil
-   - PandoraAccountUI.gate(host, opts)  : panel masuk di atas layar utama, tampil sekali per buka game
+   - PandoraAccountUI.gate(host, opts)  : panel masuk, tampil sekali per buka game. Biasanya di splash
+                                          (opts.inline, di bawah logo game), cadangannya di atas layar utama
    - PandoraAccountUI.openProfile()     : panel profil (foto, nama, statistik), bisa dari lobby & menu jeda
    Pilihan masuk sekaligus menjadi gestur pemain untuk fullscreen + landscape di ponsel.
    ========================================================= */
@@ -11,7 +12,7 @@
         if (text != null) n.textContent = text;
         return n;
     };
-    const toast = (m, t) => { if (typeof PandoraToast !== 'undefined' && PandoraToast.show) PandoraToast.show(m, t || 'info'); };
+    const toast = (m, t) => { const sink = window.PandoraNotice || (typeof PandoraToast !== 'undefined' ? PandoraToast : null); if (sink) sink.show(m, t || 'info'); };
     const mono = (s) => (String(s || '?').trim().charAt(0) || '?').toUpperCase();
     const fmt = (n) => Math.max(0, Math.floor(n || 0)).toLocaleString('id-ID');
     const isTouch = () => !!(window.matchMedia && matchMedia('(pointer: coarse)').matches);
@@ -46,7 +47,7 @@
     function gate(host, opts) {
         const A = window.PandoraAccount;
         opts = opts || {};
-        const root = el('div', 'acc-gate');
+        const root = el('div', 'acc-gate' + (opts.inline ? ' acc-gate-inline' : ''));
         const panel = el('div', 'acc-gate-panel');
         root.appendChild(panel);
         host.appendChild(root);
@@ -65,7 +66,8 @@
         head.append(el('span', 'acc-gate-kicker', 'Selamat datang'), el('b', 'acc-gate-title', opts.gameName || 'Pandora'));
         const body = el('div', 'acc-gate-body');
         const note = el('p', 'acc-gate-note');
-        panel.append(head, body, note);
+        if (!opts.inline) panel.appendChild(head);   // di splash, logo game sudah menjadi judulnya
+        panel.append(body, note);
 
         const setBusy = (btn, busy, label) => {
             btn.disabled = busy;

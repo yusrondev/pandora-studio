@@ -7,6 +7,9 @@
 (function () {
     const STORAGE_KEY = 'pandora.mp.v1';
     const RECONNECT_TIMEOUT_MS = 6000;
+    const RESUME_WINDOW_MS = 5 * 60 * 1000;     // selaras dengan REJOIN_SEC di relay
+    const RESUME_DELAYS = [300, 1000, 2000, 3000, 5000];
+    const DEAD_AFTER_MS = 12000;                // ping tidak dijawab selama ini: sambungan dianggap mati
 
     function loadPrefs() {
         try { return JSON.parse(localStorage.getItem(STORAGE_KEY)) || {}; } catch (e) { return {}; }
@@ -27,6 +30,9 @@
         online: [],             // daftar Pemain Online game ini (dari 'hello' / 'who'), tanpa diri sendiri
         present: false,         // true setelah hello terkirim pada koneksi ini
         prefs: loadPrefs(),
+        seat: null,             // { code, key }: kursi di room, untuk masuk lagi setelah terputus
+        resuming: false,        // sedang menyambung ulang ke kursi itu
+        _resumeJob: null,
         _listeners: {},
         _pingTimer: null,
         _connectPromise: null,
@@ -117,7 +123,8 @@
                         settled = true;
                         clearTimeout(timer);
                         this._connectPromise = null;
-                        this.myId = msg.id;
+                        // saat menyambung ulang, id lama dipertahankan (relay mengembalikannya lewat 'room')
+                        if (!this.resuming) this.myId = msg.id;
                         this._setStatus('online');
                         this._startPing();
                         resolve();
@@ -127,22 +134,92 @@
                 ws.onerror = () => fail(new Error('Tidak bisa terhubung ke server multiplayer (' + url + ').'));
                 ws.onclose = () => {
                     fail(new Error('Koneksi ke server multiplayer ditutup.'));
-                    if (this.ws !== ws) return;
-                    this.ws = null;
-                    this._stopPing();
-                    const hadRoom = !!this.room;
-                    this.room = null;
-                    this.myId = null;
-                    this.present = false;
-                    this.online = [];
-                    this._setStatus('offline');
-                    if (hadRoom) this.emit('closed', { reason: 'disconnect' });
+                    this._dropped(ws);
                 };
             });
             return this._connectPromise;
         },
 
+        // Sambungan putus tanpa diminta. Bila sedang di room: room tidak ditinggalkan, disambung ulang.
+        _dropped(ws) {
+            if (this.ws !== ws) return;
+            this.ws = null;
+            this._stopPing();
+            this.present = false;
+            this.online = [];
+            const rejoin = !!(this.seat && this.room);
+            const hadRoom = !!this.room;
+            if (!rejoin && !this.resuming) { this.room = null; this.myId = null; }
+            this._setStatus('offline');
+            if (rejoin && !this.resuming) {
+                this.emit('reconnecting');
+                this.resume(this.seat).catch(() => {});
+            } else if (hadRoom && !this.resuming) this.emit('closed', { reason: 'disconnect' });
+        },
+
+        // Masuk lagi ke kursi lama (setelah sambungan putus atau halaman dimuat ulang).
+        // Berhasil: event 'resumed'. Gagal: event 'resume-end' (dan 'closed' bila room sedang tampil).
+        resume(seat) {
+            if (this._resumeJob) return this._resumeJob.promise;
+            const job = this._resumeJob = { cancelled: false };
+            this.seat = { code: seat.code, key: seat.key };
+            this.resuming = true;
+            const deadline = Date.now() + RESUME_WINDOW_MS;
+            const attempt = () => new Promise((resolve) => {
+                const done = (result) => { clearTimeout(timer); offs.forEach(off => off()); job.wake = null; resolve(result); };
+                const offs = [
+                    this.on('resumed', msg => done({ ok: true, msg })),
+                    this.on('resume-failed', msg => done({ reason: msg.reason || 'expired' })),
+                    this.on('status', status => { if (status === 'offline') done({}); })
+                ];
+                const timer = setTimeout(() => done({}), RECONNECT_TIMEOUT_MS);
+                job.wake = () => done({});
+                this.connect().then(() => {
+                    if (job.cancelled) return done({});
+                    this.send({ t: 'resume', code: seat.code, key: seat.key, game: this.gameKey() });
+                }).catch(() => done({}));
+            });
+            job.promise = (async () => {
+                for (let i = 0; !job.cancelled; i++) {
+                    const r = await attempt();
+                    if (job.cancelled) break;
+                    if (r.ok) { this._resumeJob = null; return r.msg; }
+                    if (r.reason || Date.now() > deadline) return this._resumeEnded(r.reason || 'disconnect');
+                    await new Promise(next => { job.wake = next; setTimeout(next, RESUME_DELAYS[Math.min(i, RESUME_DELAYS.length - 1)]); });
+                }
+                throw new Error('cancelled');
+            })();
+            return job.promise;
+        },
+        _resumeEnded(reason) {
+            const shown = !!this.room;
+            this._resumeJob = null;
+            this.resuming = false;
+            this.room = null;
+            this.inGame = this.inGame && shown;
+            this._forgetSeat(reason);
+            this.emit('resume-end', { reason });
+            if (shown) this.emit('closed', { reason });
+            throw new Error(reason);
+        },
+        cancelResume() {
+            const job = this._resumeJob;
+            if (!job) return;
+            job.cancelled = true;
+            this._resumeJob = null;
+            this.resuming = false;
+            if (job.wake) job.wake();
+        },
+        _forgetSeat(reason) {
+            if (!this.seat) return;
+            const seat = this.seat;
+            this.seat = null;
+            this.emit('seat-end', { reason, code: seat.code, key: seat.key });
+        },
+
         disconnect() {
+            this.cancelResume();
+            this._forgetSeat('leave');
             this._stopPing();
             const ws = this.ws;
             this.ws = null;
@@ -169,7 +246,19 @@
 
         _startPing() {
             this._stopPing();
-            this._pingTimer = setInterval(() => this.send({ t: 'ping', at: performance.now() }), 3000);
+            this._waiting = 0;
+            this._late = 0;
+            this._pingTimer = setInterval(() => {
+                // sinyal hilang tanpa penutupan soket (ganti jaringan): jangan menunggu browser sadar
+                if (this._waiting && performance.now() - this._waiting > DEAD_AFTER_MS && ++this._late >= 2 && this.ws) {
+                    const ws = this.ws;
+                    ws.onmessage = null;
+                    try { ws.close(); } catch (e) {}
+                    this._dropped(ws);
+                    return;
+                }
+                if (this.send({ t: 'ping', at: performance.now() }) && !this._waiting) this._waiting = performance.now();
+            }, 3000);
         },
         _stopPing() {
             clearInterval(this._pingTimer);
@@ -177,7 +266,21 @@
         },
 
         _handle(msg) {
+            this._waiting = 0;
+            this._late = 0;
             switch (msg.t) {
+                case 'seat':
+                    this.seat = { code: msg.code, key: msg.key };
+                    this.emit('seat', msg);
+                    return;
+                case 'resumed':
+                    this.resuming = false;
+                    this.emit('resumed', msg);
+                    return;
+                case 'resume-failed':
+                case 'host':
+                    this.emit(msg.t, msg);
+                    return;
                 case 'pong':
                     if (typeof msg.at === 'number') { this.rtt = Math.round(performance.now() - msg.at); this.rttOk = true; }
                     this.emit('ping', this.rtt);
@@ -222,7 +325,9 @@
                     this.emit(msg.t, msg);
                     return;
                 case 'closed':
+                    this.cancelResume();
                     this.room = null;
+                    this._forgetSeat(msg.reason);
                     this.emit('closed', msg);
                     return;
                 case 'left-room':
@@ -253,10 +358,12 @@
             return window.PANDORA_RUNTIME ? String(document.title || 'pandora').replace(/[^a-zA-Z0-9_\-]/g, '').slice(0, 40) : 'studio';
         },
         async createRoom(opts) {
+            this.cancelResume();
             await this.connect();
             this.send(Object.assign({ t: 'create', game: this.gameKey() }, opts));
         },
         async joinRoom(code, opts) {
+            this.cancelResume();
             await this.connect();
             this.send(Object.assign({ t: 'join', code, game: this.gameKey() }, opts));
         },
@@ -264,10 +371,13 @@
             await this.connect();
             this.send({ t: 'list', game: this.gameKey() });
         },
+        // keluar dengan sengaja: kursi dilepas, tidak ada sambung ulang
         leaveRoom() {
             this.inGame = false;
+            this.cancelResume();
             this.send({ t: 'leave' });
             this.room = null;
+            this._forgetSeat('leave');
         },
         updateLobby(patch) { this.send(Object.assign({ t: 'lobby' }, patch)); },
         // Daftar Pemain Online: umumkan diri (nama + karakter) lalu minta daftar terbaru

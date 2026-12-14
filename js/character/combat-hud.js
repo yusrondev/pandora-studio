@@ -44,7 +44,7 @@ const PlayerHealthState = {
         if (this.current <= 0) {
             this.isDead = true;
             if (typeof PandoraToast !== 'undefined' && PandoraToast.show) {
-                PandoraToast.show('☠️ Karakter telah gugur!', 'error');
+                (window.PandoraNotice || PandoraToast).show('☠️ Karakter telah gugur!', 'error');
             }
             if (typeof wolfCharacter !== 'undefined' && wolfCharacter && typeof wolfCharacter.triggerDeath === 'function') {
                 wolfCharacter.triggerDeath();

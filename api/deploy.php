@@ -170,11 +170,12 @@ function publicKey() {
     $pub = keyFile() . '.pub';
     return is_file($pub) ? trim((string) file_get_contents($pub)) : '';
 }
-// Perintah sekali jalan di PowerShell pengguna: memasang kunci publik Studio di server (meminta password di terminal)
+// Perintah sekali jalan di terminal pengguna (PowerShell di Windows, Terminal di Mac/Linux): memasang kunci publik Studio di server (meminta password di terminal)
 function installCommand($cfg) {
     if ($cfg['host'] === '' || publicKey() === '') return '';
     $port = $cfg['port'] !== 22 ? '-p ' . $cfg['port'] . ' ' : '';
-    return 'type "' . keyFile() . '.pub" | ssh ' . $port . $cfg['user'] . '@' . $cfg['host']
+    $read = PHP_OS_FAMILY === 'Windows' ? 'type' : 'cat';
+    return $read . ' "' . keyFile() . '.pub" | ssh ' . $port . $cfg['user'] . '@' . $cfg['host']
         . ' "mkdir -p ~/.ssh && chmod 700 ~/.ssh && cat >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys && echo Kunci terpasang"';
 }
 
@@ -285,7 +286,10 @@ switch ($action) {
         if (!in_array('SUDO_OK', $lines, true)) fail('User ' . $cfg['user'] . ' tidak bisa sudo tanpa password. Pakai user dengan sudo tanpa password (contoh: ubuntu di VPS Tencent) atau root.');
 
         progress(0.12, 'Mengemas build ' . ($meta['name'] ?? $slug));
-        if (run([tool('tar'), '-czf', $tmp, '-C', $buildsRoot, $slug], $collect) !== 0 || !is_file($tmp)) { $cleanup(); fail('Gagal mengemas build.'); }
+        // bsdtar macOS menyisipkan file ._* dan atribut Mac ke arsip; matikan agar tidak ikut terpasang di server
+        $tarOpts = [];
+        if (PHP_OS_FAMILY === 'Darwin') { putenv('COPYFILE_DISABLE=1'); $tarOpts = ['--no-xattrs']; }
+        if (run(array_merge([tool('tar')], $tarOpts, ['-czf', $tmp, '-C', $buildsRoot, $slug]), $collect) !== 0 || !is_file($tmp)) { $cleanup(); fail('Gagal mengemas build.'); }
         $mb = round(filesize($tmp) / 1048576, 1);
 
         progress(0.2, 'Mengunggah ' . $mb . ' MB ke server');

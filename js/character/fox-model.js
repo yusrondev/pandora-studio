@@ -1397,7 +1397,7 @@ function createWolfCharacterModel(speciesKey = 'red') {
             if (typeof FoxStaminaState !== 'undefined') {
                 if (FoxStaminaState.isExhausted || (FoxStaminaState.current / FoxStaminaState.max) <= 0.10) {
                     if (typeof PandoraToast !== 'undefined' && PandoraToast.show) {
-                        PandoraToast.show('⚡ Stamina habis untuk bertahan!', 'warning');
+                        (window.PandoraNotice || PandoraToast).show('⚡ Stamina habis untuk bertahan!', 'warning');
                     }
                     return;
                 }
@@ -1490,7 +1490,7 @@ function createWolfCharacterModel(speciesKey = 'red') {
         onGuardBreak() {
             this.stopBlock(true);
             if (typeof PandoraToast !== 'undefined' && PandoraToast.show) {
-                PandoraToast.show('🛡️ SHIELD PECAH! (Stamina Habis)', 'error');
+                (window.PandoraNotice || PandoraToast).show('🛡️ SHIELD PECAH! (Stamina Habis)', 'error');
             }
             this.takeHit(null);
         },

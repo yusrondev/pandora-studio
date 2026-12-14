@@ -616,6 +616,7 @@
             window.PandoraRenderHold = false;
             window.PandoraTimeScale = 1;
             window.PandoraChosenCharacter = null;
+            if (window.PandoraSplashPreload) PandoraSplashPreload.cancel();
             if (this._quoteEl) { this._quoteEl.remove(); this._quoteEl = null; }
             const splash = document.getElementById('game-splash');
             if (splash) splash.remove();

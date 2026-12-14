@@ -67,7 +67,7 @@
                         <div class="dp-row"><button type="button" class="btn-compact dp-test">Simpan &amp; Tes Koneksi</button><span class="dp-conn-msg"></span></div>
                         <div class="dp-setup" hidden>
                             <div class="dp-step"><b>1</b><div>Buat kunci SSH khusus Studio.<div class="dp-row"><button type="button" class="btn-compact dp-keygen">Buat Kunci</button></div></div></div>
-                            <div class="dp-step"><b>2</b><div>Jalankan sekali di PowerShell, lalu ketik password VPS saat diminta (password tidak lewat Studio):
+                            <div class="dp-step"><b>2</b><div>Jalankan sekali di Terminal (Windows: PowerShell), lalu ketik password VPS saat diminta (password tidak lewat Studio):
                                 <div class="dp-code"><code class="dp-cmd"></code><button type="button" class="dp-icon-btn dp-copy" title="Salin">${ICON.copy}</button></div></div></div>
                             <div class="dp-step"><b>3</b><div>Klik <b>Simpan &amp; Tes Koneksi</b>.</div></div>
                         </div>

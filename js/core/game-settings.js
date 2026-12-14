@@ -305,6 +305,12 @@ PandoraSettings.onChange((key, value) => {
 // ---------------------------------------------------------
 // PANEL PENGATURAN
 // ---------------------------------------------------------
+// Dibuka dari ikon layar utama (PWA): sudah fullscreen dari sistem. Jangan panggil Fullscreen API lagi,
+// karena gestur Back akan dipakai untuk keluar dari fullscreen itu. Diperiksa sekali saat dimuat, sebab
+// '(display-mode: fullscreen)' juga cocok saat tab biasa sedang memakai Fullscreen API.
+window.PandoraInstalledApp = !document.fullscreenElement && (window.navigator.standalone === true
+    || !!(window.matchMedia && window.matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches));
+
 const SettingsPanel = {
     root: null,
     isOpen: false,
@@ -377,7 +383,7 @@ const SettingsPanel = {
 
         // ---------- Layar & pemain ----------
         const root = document.documentElement;
-        const canFull = !!(root.requestFullscreen || root.webkitRequestFullscreen);
+        const canFull = !window.PandoraInstalledApp && !!(root.requestFullscreen || root.webkitRequestFullscreen);
         const netReady = !!window.PandoraNet;
         if (canFull || netReady) body.appendChild(this.section('Umum'));
         if (canFull) {

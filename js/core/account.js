@@ -76,7 +76,7 @@
                 this.emit();
             });
             Net.on('account-error', (msg) => {
-                if (msg && msg.error && typeof PandoraToast !== 'undefined') PandoraToast.show(msg.error, 'error');
+                if (msg && msg.error && typeof PandoraToast !== 'undefined') (window.PandoraNotice || PandoraToast).show(msg.error, 'error');
             });
             Net.on('auth', (msg) => {
                 // auth susulan (sambung ulang) memperbarui profil tanpa menimpa progres yang sedang berjalan
@@ -198,7 +198,7 @@
             this.user = null;
             this.save = null;
             if (window.PandoraFishing && PandoraFishing.resetProgress) PandoraFishing.resetProgress();
-            if (!silent && typeof PandoraToast !== 'undefined') PandoraToast.show('Kamu sudah keluar dari akun.', 'info');
+            if (!silent && typeof PandoraToast !== 'undefined') (window.PandoraNotice || PandoraToast).show('Kamu sudah keluar dari akun.', 'info');
             this.emit();
         },
 

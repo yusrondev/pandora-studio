@@ -31,7 +31,7 @@ fi
 # supaya pemain yang sedang online tidak terputus saat yang diperbarui hanya aset / stage
 OLD_RELAY_SUM=""
 if [ -f "$WEBROOT/deploy/multiplayer-server.js" ]; then
-    OLD_RELAY_SUM="$(cksum < "$WEBROOT/deploy/multiplayer-server.js")"
+    OLD_RELAY_SUM="$(cat "$WEBROOT/deploy/multiplayer-server.js" "$WEBROOT/deploy/account.json" 2>/dev/null | cksum)"
 fi
 
 if [ "$BUILD_DIR" != "$WEBROOT" ]; then
@@ -156,6 +156,8 @@ StateDirectoryMode=0700
 # Rahasia TURN dibaca relay dari \$CREDENTIALS_DIRECTORY (tidak tampil di file unit / env)
 LoadCredential=turn-secret:$TURN_SECRET_FILE
 Environment=TURN_PORT=$TURN_PORT
+# IP publik untuk voice: domain yang di-proxy CDN tidak meneruskan TURN
+Environment=TURN_HOST=$PUB_IP
 ExecStart=$(command -v node) $WEBROOT/deploy/multiplayer-server.js
 Restart=always
 RestartSec=2
@@ -169,7 +171,8 @@ WantedBy=multi-user.target
 UNIT
 systemctl daemon-reload
 systemctl enable "$MP_SERVICE" >/dev/null 2>&1 || true
-NEW_RELAY_SUM="$(cksum < "$WEBROOT/deploy/multiplayer-server.js")"
+# account.json (Client ID Google) dibaca relay saat mulai: perubahannya juga butuh restart
+NEW_RELAY_SUM="$(cat "$WEBROOT/deploy/multiplayer-server.js" "$WEBROOT/deploy/account.json" 2>/dev/null | cksum)"
 node -v > /var/lib/pandora-node-version
 NEW_UNIT_SUM="$(cat "/etc/systemd/system/$MP_SERVICE.service" | cksum)$(cat /var/lib/pandora-node-version)"
 if [ "$OLD_RELAY_SUM" != "$NEW_RELAY_SUM" ] || [ "$OLD_UNIT_SUM" != "$NEW_UNIT_SUM" ] || ! systemctl is-active --quiet "$MP_SERVICE"; then
@@ -212,9 +215,20 @@ if [ "$DOMAIN" != "_" ] && [ -n "$EMAIL" ]; then
     certbot --nginx --non-interactive --agree-tos -m "$EMAIL" -d "$DOMAIN" --redirect
 fi
 
+# Deploy tanpa email: konfigurasi nginx di atas ditulis ulang (hanya port 80). Bila sertifikat
+# domain ini sudah ada, pasang lagi supaya HTTPS tidak hilang (Cloudflare akan menjawab 521).
+HTTPS_ON=""
+if [ "$DOMAIN" != "_" ] && [ -z "$EMAIL" ] && [ -f "/etc/letsencrypt/live/$DOMAIN/fullchain.pem" ] && command -v certbot >/dev/null 2>&1; then
+    if certbot install --nginx --non-interactive --cert-name "$DOMAIN" -d "$DOMAIN" --redirect; then
+        HTTPS_ON=1
+    else
+        echo "Peringatan: sertifikat HTTPS $DOMAIN gagal dipasang ulang. Deploy lagi dengan email HTTPS diisi."
+    fi
+fi
+
 if [ "$DOMAIN" = "_" ]; then
     echo "Selesai. Buka http://<ip-server>/"
-elif [ -n "$EMAIL" ]; then
+elif [ -n "$EMAIL" ] || [ -n "$HTTPS_ON" ]; then
     echo "Selesai. Buka https://$DOMAIN/"
 else
     echo "Selesai. Buka http://$DOMAIN/"

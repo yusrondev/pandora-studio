@@ -370,7 +370,7 @@
             const d = railDown;
             railDown = null;
             if (!d || e.pointerId !== d.id) return;
-            if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > 24) return;
+            if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > 12) return;   // jari digeser: bukan ketukan
             const b = railBtnAt(e.clientX, e.clientY, null) || railBtnAt(d.x, d.y, null);
             if (!b || b.dataset.railTab !== d.tab) return;
             railOpenedAt = performance.now();
@@ -405,7 +405,7 @@
             renderRail();
             renderStage();
             const r = room();
-            if (r && !r.started && Net) Net.updateLobby({ gear: myGear() });
+            if (r && !r.started && Net) Net.updateLobby({ gear: myGear(), show: myShow() });
             else if (online()) sayHello();
         };
         window.addEventListener('pandora:bag-closed', onBagClosed);
@@ -563,6 +563,7 @@
         const online = () => Net && Net.status === 'online';
         let helloTimer = 0;
         const myGear = () => (window.PandoraFishing && PandoraFishing.gearKey ? PandoraFishing.gearKey() : null);
+        const myShow = () => (window.PandoraFishing && PandoraFishing.showSnapshot && PandoraFishing.showSnapshot()) || null;
         const sayHello = () => {
             if (!Net) return;
             clearTimeout(helloTimer);
@@ -757,7 +758,7 @@
             const many = chars.length > 1 && !(r && r.started);
             const slots = [];
             const meSlot = {
-                me: true, char: myChar, name: playerName(), gear: myGear(),
+                me: true, char: myChar, name: playerName(), gear: myGear(), show: myShow(),
                 onPrev: many ? () => cycleChar(-1) : null,
                 onNext: many ? () => cycleChar(1) : null
             };
@@ -772,7 +773,7 @@
                     if (p.id === Net.myId) return;
                     const host = p.id === r.hostId;
                     slots.push({
-                        char: p.char, name: p.name, gear: p.gear || null,
+                        char: p.char, name: p.name, gear: p.gear || null, show: p.show || null,
                         badge: host ? 'Host' : (p.ready ? 'Ready' : 'Belum siap'),
                         badgeClass: host ? 'host' : (p.ready ? 'ready' : 'wait'),
                         onKick: isHost() ? () => Net.kick(p.id) : null
@@ -789,13 +790,19 @@
             stageHost.classList.toggle('empty', !myChar);
             if (window.PandoraCharStage) {
                 if (!cs) {
-                    cs = PandoraCharStage.create({ draggable: true, formation: 'hero', viewH: 2.95, feetAt: 0.11, heroYaw: 0 });
+                    cs = PandoraCharStage.create({ draggable: true, formation: 'hero', viewH: 2.95, feetAt: hubFeetAt, heroYaw: 0 });
                     cs.attach(stageHost);
                 }
                 cs.setSlots(slots);
             } else {
                 stageHost.replaceChildren(el('div', 'th-mono-big', mono(charNameOf(myChar))));
             }
+        }
+        // Ponsel: karakter diturunkan sedekat mungkin ke bawah panggung, menyisakan ~48 px untuk papan nama + jarak
+        // di bawah kaki (tidak mentok / terpotong). Layar besar tetap 11% dari bawah.
+        function hubFeetAt(w, h) {
+            const phone = window.matchMedia && matchMedia('(max-height: 500px), (max-width: 560px), (orientation: portrait)').matches;
+            return phone ? Math.min(0.11, Math.max(0.06, 48 / Math.max(1, h))) : 0.11;
         }
         const pickChar = (id) => {
             if (!id || id === myChar) return;

@@ -1107,9 +1107,10 @@ const PandoraFishBag = {
 
     bindEvents() {
         const el = this.el;
-        el.addEventListener('pointerdown', (e) => {
-            e.stopPropagation();
+        // Aksi ketukan (dipanggil saat pointerdown untuk mouse, atau saat jari diangkat untuk layar sentuh)
+        const press = (e) => {
             const t = e.target;
+            if (!t || !t.closest) return;
             if (t.closest('.rod-pv')) {
                 if (t.closest('[data-pv-close]')) { e.preventDefault(); this.closeSkinPreview(); this.tick(0.4); return; }
                 const look = t.closest('[data-pv-look]');
@@ -1157,6 +1158,36 @@ const PandoraFishBag = {
             if (slot) { this.select(+slot.dataset.i); return; }
             // ketuk di luar tooltip menutupnya
             if (this.tipRod && !t.closest('.inv-rod-tip')) this.closeRodTip();
+        };
+        // Layar sentuh: jari yang menyentuh lalu menggeser (scroll daftar) tidak boleh memencet item / tombol.
+        // Ketukan baru dijalankan saat jari diangkat dan bergeser < 10 px; tahan joran (info stats) tetap
+        // dimulai saat menyentuh, tetapi batal begitu jari bergeser.
+        const TAP_SLOP = 10;
+        let tap = null;
+        el.addEventListener('pointerdown', (e) => {
+            e.stopPropagation();
+            if (e.pointerType === 'mouse' || e.button > 0) { tap = null; press(e); return; }
+            tap = { id: e.pointerId, x: e.clientX, y: e.clientY, target: e.target, moved: false };
+            const slot = e.target.closest && e.target.closest('.inv-rod-slot');
+            if (slot && !e.target.closest('.rod-pv')) { tap.hold = true; press(e); }
+        });
+        el.addEventListener('pointermove', (e) => {
+            if (!tap || e.pointerId !== tap.id || tap.moved) return;
+            if (Math.hypot(e.clientX - tap.x, e.clientY - tap.y) <= TAP_SLOP) return;
+            tap.moved = true;
+            if (this._rodHold && this._rodHold.ptr === e.pointerId && !this._rodHold.fired) this.cancelRodHold();
+        });
+        el.addEventListener('pointerup', (e) => {
+            const t0 = tap;
+            tap = null;
+            if (!t0 || e.pointerId !== t0.id || t0.moved || t0.hold) return;
+            if (Math.hypot(e.clientX - t0.x, e.clientY - t0.y) > TAP_SLOP) return;
+            const target = t0.target && t0.target.isConnected ? t0.target : document.elementFromPoint(t0.x, t0.y);
+            press({ target, pointerId: e.pointerId, clientX: t0.x, clientY: t0.y, preventDefault() {} });
+        });
+        el.addEventListener('pointercancel', (e) => {
+            if (tap && e.pointerId === tap.id) tap = null;
+            if (this._rodHold && this._rodHold.ptr === e.pointerId && !this._rodHold.fired) this.cancelRodHold();
         });
         const endRodHold = (e) => {
             if (!this._rodHold || (e.pointerId != null && e.pointerId !== this._rodHold.ptr)) return;
@@ -1195,7 +1226,10 @@ const PandoraFishBag = {
 
     // Dari layar lobby (di luar permainan): hanya Gear & Toko; karakter lobby di belakang panel jadi pratinjau
     openLobby(tab, focusId) {
-        const inGame = typeof isPlayMode !== 'undefined' && isPlayMode;
+        // Build: dunia game sudah berjalan (isPlayMode) di belakang lobby, jadi lobby yang tampil
+        // menentukan, bukan isPlayMode. Tanpa ini canOpen() menolak dan Toko / Tas / Gear tidak terbuka.
+        const hub = window.PandoraTitleScreen && PandoraTitleScreen.isHubActive && PandoraTitleScreen.isHubActive();
+        const inGame = !hub && typeof isPlayMode !== 'undefined' && isPlayMode;
         if (inGame) return this.open(tab, focusId);
         if (this.isOpen) { if (!this.lobby) return; this.setTab(tab || 'shop', focusId); return; }
         const F = window.PandoraFishing;
@@ -1231,6 +1265,40 @@ const PandoraFishBag = {
         this.el.classList.add('open');
         this.render();
         this.tick(0.6);
+        this.centerLobbyHero();
+    },
+
+    // Gear dari lobby: karakter lobby (di belakang panel) digeser tepat ke tengah ruang kosong di antara kolom joran
+    // (kiri) dan kolom pamer ikan (kanan). Diukur dari posisi karakter yang sebenarnya, jadi tetap pas di semua layar.
+    centerLobbyHero() {
+        if (!this._heroResize) {
+            this._heroResize = () => this.centerLobbyHero();
+            window.addEventListener('resize', this._heroResize);
+            window.addEventListener('orientationchange', this._heroResize);
+        }
+        const measure = () => {
+            const stage = document.querySelector('#game-title-screen .hub-stage');
+            if (!stage) return;
+            if (!this.isOpen || !this.lobby || this.tab !== 'gear') { stage.style.removeProperty('--gear-shift'); return; }
+            const cell = stage.querySelector('.cs-slot.me');
+            const L = this.el.querySelector('.inv-col-left'), R = this.el.querySelector('.inv-col-right');
+            if (!cell || !L) return;
+            // posisi panggung TANPA translate (getBoundingClientRect ikut animasi geser yang sedang berjalan)
+            const op = stage.offsetParent;
+            const baseLeft = (op ? op.getBoundingClientRect().left : 0) + stage.offsetLeft;
+            const heroX = baseLeft + (parseFloat(cell.style.left) || 50) / 100 * stage.offsetWidth;
+            const vw = window.innerWidth;
+            const lr = L.getBoundingClientRect();
+            const rShown = R && R.offsetWidth > 0 && getComputedStyle(R).display !== 'none';
+            const rr = rShown ? R.getBoundingClientRect() : null;
+            let target = vw / 2;
+            // kolom berdampingan (landscape / desktop): tengah di antara tepi kanan kolom kiri dan tepi kiri kolom kanan
+            if (lr.width > 0 && lr.width < vw * 0.6 && (!rr || rr.left > lr.right)) target = (lr.right + (rr ? rr.left : vw)) / 2;
+            stage.style.setProperty('--gear-shift', (target - heroX).toFixed(1) + 'px');
+        };
+        requestAnimationFrame(() => requestAnimationFrame(measure));
+        clearTimeout(this._heroT);
+        this._heroT = setTimeout(measure, 320);   // ulang setelah panggung karakter menata ulang (layar diputar / ukuran berubah)
     },
 
     close() {
@@ -1242,6 +1310,9 @@ const PandoraFishBag = {
         this.armed = '';
         this.tipRod = null;
         window.PandoraOverlayClosedAt = performance.now();
+        // Panel ditutup saat jari menyentuh (pointerdown). Di layar sentuh "click" dari ketukan yang sama
+        // menyusul setelah jari diangkat dan jatuh ke tombol di belakang panel (mis. ikon pengaturan lobby).
+        fishBagSwallowGhostClick();
         this.el.classList.remove('open');
         this.ui.coinsBox.classList.remove('bump');
         document.body.classList.remove('fish-bag-open', 'gear-wheel-open');
@@ -1292,6 +1363,7 @@ const PandoraFishBag = {
         document.body.classList.toggle('gear-wheel-open', tab === 'gear');
         this.render();
         this.tick(0.5);
+        this.centerLobbyHero();
     },
 
     rodThumb(id, skin) { return window.PandoraRodThumbs ? PandoraRodThumbs.get(id, skin) : null; },
@@ -1474,12 +1546,25 @@ const PandoraFishBag = {
         ui.skinFor.textContent = FISHING_ROD_TYPES[rodId].short;
         const all = SK.list(rodId);
         const owned = all.filter(sk => this.ownsSkin(sk.id));
-        const chip = (id, name, color, on, tier) => `<button type="button" class="inv-skin-chip${on ? ' on' : ''}${tier ? ' t-' + tier : ''}" data-set-skin="${id || ''}" data-rod="${rodId}" style="--sc:${color}">
-                <i class="inv-skin-gem"></i><b>${name}</b><em>${on ? 'Dipakai' : 'Pasang'}</em></button>`;
-        let h = chip(null, 'Asli', FISHING_ROD_TYPES[rodId].look.icon, !cur, '');
-        owned.forEach(sk => { h += chip(sk.id, sk.name, sk.icon, cur === sk.id, sk.tier); });
+        // kartu skin: gambar joran ber-skin (thumbnail sama dengan Toko), garis warna kelangkaan, nama & status
+        const TI = SK.TIERS || {};
+        const card = (sk, on, locked) => {
+            const id = sk ? sk.id : '';
+            const tier = sk ? (TI[sk.tier] || {}) : {};
+            const thumb = this.rodThumb(rodId, sk ? sk.id : null);
+            const col = sk ? sk.icon : FISHING_ROD_TYPES[rodId].look.icon;
+            const status = locked ? (sk.price || 0).toLocaleString('id-ID') + ' koin' : (on ? 'Dipakai' : 'Pasang');
+            const act = locked ? `data-jump="shop" data-focus="${id}"` : `data-set-skin="${id}" data-rod="${rodId}"`;
+            return `<button type="button" class="inv-skin-card${on ? ' on' : ''}${locked ? ' locked' : ''}${sk ? ' t-' + sk.tier : ' t-base'}" ${act} style="--sc:${col};--tc:${tier.color || 'rgba(244,236,220,.35)'}">
+                <span class="inv-skin-pic">${thumb ? `<img src="${thumb}" alt="">` : ''}</span>
+                <span class="inv-skin-meta"><b>${sk ? sk.name : 'Asli'}</b><small>${sk ? (tier.label || '') : 'Bawaan'}</small></span>
+                <em>${status}</em></button>`;
+        };
+        let h = card(null, !cur, false);
+        owned.forEach(sk => { h += card(sk, cur === sk.id, false); });
+        // skin yang belum dimiliki tidak ditampilkan di Gear: cukup tautan kecil ke Toko
         const locked = all.length - owned.length;
-        if (locked > 0) h += `<button type="button" class="inv-skin-more" data-jump="shop" data-focus="${(all.find(sk => !this.ownsSkin(sk.id)) || {}).id || 'skin'}">+${locked} skin di Toko ›</button>`;
+        if (locked > 0) h += `<button type="button" class="inv-skin-more" data-jump="shop">+${locked} skin di Toko ›</button>`;
         ui.skinStrip.innerHTML = h;
     },
 
@@ -2137,7 +2222,8 @@ const PandoraFishBag = {
             return;
         }
         const nextLbl = this.lobby ? { gear: 'Tas', bag: 'Toko', shop: 'Gear' }[this.tab] : { gear: 'Tas', bag: 'Koleksi', dex: 'Toko', shop: 'Gear' }[this.tab];
-        let h = `<span><kbd>Tab</kbd> ${nextLbl}</span>`;
+        // lobby: satu menu per panel (tanpa pindah tab), jadi petunjuk Tab tidak ditampilkan
+        let h = this.lobby ? '' : `<span><kbd>Tab</kbd> ${nextLbl}</span>`;
         if (this.tab === 'gear') h += this.lobby ? '<span>Joran & skin langsung tampil di karakter lobby</span><span><kbd>Esc</kbd> Tutup</span>' : '<span>Geser karakter untuk putar 360°</span><span><kbd>E</kbd> Tutup</span>';
         else if (this.tab === 'bag' && this.lobby) h += '<span><kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd> Pilih</span><span><kbd>J</kbd> Jual</span><span>Ikan bakar hanya bisa dimakan di dalam game</span><span><kbd>Esc</kbd> Tutup</span>';
         else if (this.tab === 'bag') h += '<span><kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd> Pilih</span><span><kbd>J</kbd> Jual</span><span><kbd>M</kbd> Masak</span><span><kbd>X</kbd> Buang</span><span><kbd>I</kbd> Tutup</span>';
@@ -2477,7 +2563,7 @@ const PandoraFishBag = {
             return;
         }
         if (k === 'KeyI') { this.close(); return; }
-        if (k === 'Tab') { this.setTab(this.lobby ? ({ gear: 'bag', bag: 'shop', shop: 'gear' }[this.tab] || 'gear') : { gear: 'bag', bag: 'dex', dex: 'shop', shop: 'gear' }[this.tab]); return; }
+        if (k === 'Tab') { if (!this.lobby) this.setTab({ gear: 'bag', bag: 'dex', dex: 'shop', shop: 'gear' }[this.tab]); return; }
         if (this.tab === 'gear') {
             if (this.lobby) return;
             if (k === 'ArrowLeft' || k === 'KeyA') { PandoraCharPreview.targetYaw = null; PandoraCharPreview.yawOffset += 0.35; }
@@ -2518,6 +2604,20 @@ const PandoraFishBag = {
     }
 };
 
+// Telan satu "click" susulan dari ketukan yang menutup panel (maks. ~0,5 dtk), supaya tidak mengenai
+// tombol yang ada di belakang panel. Dipasang di window fase capture: sebelum handler dokumen mana pun.
+function fishBagSwallowGhostClick() {
+    const until = performance.now() + 500;
+    const eat = (e) => {
+        window.removeEventListener('click', eat, true);
+        if (performance.now() > until) return;
+        e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+    };
+    window.addEventListener('click', eat, true);
+    setTimeout(() => window.removeEventListener('click', eat, true), 520);
+}
 function fishCoinTxt(n) { return Math.round(n).toLocaleString('id-ID') + ' koin'; }
 // Satu format bobot untuk kartu tangkapan, notifikasi, tas & koleksi: dihitung dari gram bulat,
 // jadi angka yang dilihat penangkap dan pemain lain selalu sama persis

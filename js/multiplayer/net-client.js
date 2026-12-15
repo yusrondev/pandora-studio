@@ -373,15 +373,20 @@
             const F = window.PandoraFishing;
             return F && F.gearKey ? F.gearKey() : null;
         },
+        // ikan yang dipamerkan di pinggang: [jenis, cm] atau null (tampil di karakter lobby teman)
+        myShow() {
+            const F = window.PandoraFishing;
+            return (F && F.showSnapshot && F.showSnapshot()) || null;
+        },
         async createRoom(opts) {
             this.cancelResume();
             await this.connect();
-            this.send(Object.assign({ t: 'create', game: this.gameKey(), gear: this.myGear() }, opts));
+            this.send(Object.assign({ t: 'create', game: this.gameKey(), gear: this.myGear(), show: this.myShow() }, opts));
         },
         async joinRoom(code, opts) {
             this.cancelResume();
             await this.connect();
-            this.send(Object.assign({ t: 'join', code, game: this.gameKey(), gear: this.myGear() }, opts));
+            this.send(Object.assign({ t: 'join', code, game: this.gameKey(), gear: this.myGear(), show: this.myShow() }, opts));
         },
         async listRooms() {
             await this.connect();
@@ -403,7 +408,7 @@
             this.present = true;
             if ('act' in info) this.activity = info.act === 'solo' ? { act: 'solo', where: info.where || null } : null;
             const act = this.activity || {};
-            this.send({ t: 'hello', game: this.gameKey(), pid: this.deviceId(), name: info.name || this.playerName || 'Pemain', char: info.char || this.preferredChar || null, act: act.act || null, where: act.where || null, gear: this.myGear() });
+            this.send({ t: 'hello', game: this.gameKey(), pid: this.deviceId(), name: info.name || this.playerName || 'Pemain', char: info.char || this.preferredChar || null, act: act.act || null, where: act.where || null, gear: this.myGear(), show: this.myShow() });
         },
         // id acak per perangkat/browser: server memakai ini agar tab lama tidak tampil sebagai pemain lain
         deviceId() {

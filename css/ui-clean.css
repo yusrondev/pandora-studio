@@ -392,7 +392,7 @@ button.hub-rule-chip:hover:not(:disabled) { background: rgba(30, 26, 22, 0.72); 
 #fish-bag .rod-pv-seg button.on { background: var(--uc-cream); color: var(--uc-dark); }
 #fish-bag .rod-pv-tier { border: 0; border-radius: 3px; }
 #fish-bag .rod-pv-fx span { border: 0; background: rgba(12, 10, 8, 0.5); }
-#fish-bag.lobby[data-tab="gear"] .fb-backdrop { background: linear-gradient(90deg, rgba(9, 8, 7, 0.7), rgba(9, 8, 7, 0.15) 45%, transparent 70%); backdrop-filter: none; -webkit-backdrop-filter: none; }
+#fish-bag.lobby[data-tab="gear"] .fb-backdrop { background: linear-gradient(90deg, rgba(9, 8, 7, 0.72), rgba(9, 8, 7, 0.15) 32%, transparent 42%, transparent 60%, rgba(9, 8, 7, 0.15) 70%, rgba(9, 8, 7, 0.72)); backdrop-filter: none; -webkit-backdrop-filter: none; }
 
 /* =========================================================
    HUD DALAM GAME
@@ -480,3 +480,11 @@ body.touch-ui #fish-bag .inv-foot { display: none !important; }
 /* menu Toko / Tas / Gear: ketukan tidak dianggap geser / zoom */
 #game-title-screen .hub-rail,
 #game-title-screen .hub-rail-btn { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+
+/* Lobby: Tas & Toko berlatar penuh (tidak transparan) supaya karakter / lobby di belakang tidak tembus.
+   Gear tetap transparan karena karakter lobby dipakai sebagai pratinjau joran. */
+#fish-bag.lobby:not([data-tab="gear"]) .fb-backdrop {
+    background: radial-gradient(ellipse 90% 70% at 50% 0%, #1b1612, #0d0b09 70%);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+}

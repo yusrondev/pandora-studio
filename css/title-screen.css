@@ -515,7 +515,7 @@
 .hub-side-tabs {
     flex: none;
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     background: rgba(0, 0, 0, 0.35);
 }
 .hub-side-tab {
@@ -532,6 +532,9 @@
     text-transform: uppercase;
     cursor: pointer;
 }
+/* label tab selalu satu baris: di panel sempit (ponsel) jarak huruf dirapatkan, sisa yang tetap tidak muat dipotong "…" */
+.hub-side-tab { min-width: 0; padding: 0 4px; white-space: nowrap; }
+.hub-side-tab > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .hub-side-tab:hover { color: var(--hk-cream); }
 .hub-side-tab em { min-width: 16px; padding: 2px 4px; border-radius: 2px; background: rgba(79, 188, 178, 0.2); color: var(--hk-teal-hi); font-style: normal; letter-spacing: 0; font-size: 11px; }
 .hub-side-tab.on { color: #fff; background: rgba(227, 154, 75, 0.14); box-shadow: inset 0 -2px 0 var(--hk-wood-hi); }
@@ -1424,3 +1427,25 @@ button.hub-vis:hover { border-color: var(--hk-wood-hi); color: var(--hk-cream); 
 #game-title-screen .hub-dm-form input:focus { background: rgba(255, 255, 255, 0.12); }
 #game-title-screen .hub-dm-send { border: 0; border-radius: 4px; background: rgba(244, 236, 220, 0.9); color: #16120d; }
 #game-title-screen .hub-dm-send:not(:disabled):hover { background: #fff; color: #16120d; }
+
+/* Tab Pemain Publik / Room Publik: angka jumlah jadi lencana kecil di pojok kanan atas (tidak memakan lebar label),
+   dan tab Pemain Publik (label lebih panjang) mendapat porsi kolom sedikit lebih lebar -> label selalu utuh satu baris */
+#game-title-screen .hub-side-tabs { grid-template-columns: minmax(0, 1.18fr) minmax(0, 1fr); }
+#game-title-screen .hub-side-tab { position: relative; overflow: visible; }
+#game-title-screen .hub-side-tab em {
+    position: absolute;
+    top: -4px;
+    right: 1px;
+    min-width: 14px;
+    padding: 2px 3px;
+    font: 700 9px/1 var(--hk-cond);
+    box-shadow: 0 0 0 1.5px rgba(12, 10, 8, 0.9);
+    background: #3b342c;
+    text-align: center;
+    pointer-events: none;
+}
+/* HP landscape kecil (panel samping sempit): huruf & jarak huruf tab mengecil mengikuti lebar layar */
+@media (max-height: 500px) {
+    #game-title-screen.lobby-hub .hub-side-tab { padding: 0 2px; }
+    #game-title-screen.lobby-hub .hub-side-tab span { font-size: clamp(9px, 1.3vw, 10.5px); letter-spacing: clamp(0.01em, 0.12vw, 0.04em); }
+}

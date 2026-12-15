@@ -415,6 +415,8 @@ const PandoraFishing = {
         }
         this.rod = PandoraFishingGear.buildRod(this.rodId, this.skinFor(this.rodId));
         scene.add(this.rod.group);
+        // efek skin (partikel, cahaya) tetap terlihat di atas permukaan sungai saat kamera mengarah ke air
+        if (window.TerraPaint && TerraPaint.drawAfterWater) TerraPaint.drawAfterWater(this.rod.group);
         this.handOffset = null;
         this.rod.group.visible = this.equipped;
         this.applyLineSkin();
@@ -3455,6 +3457,7 @@ const PandoraFishing = {
     setShown(id) {
         this.creel.show = id && (this.creel.items || []).some(it => it.id === id && it.ck == null) ? id : null;
         this.saveCreel();
+        this.gearChanged();   // lobby & rekan room ikut memperbarui ikan di pinggang karakter
     },
 
     // dikirim ke pemain lain bersama paket state: [jenis, panjang cm]

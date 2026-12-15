@@ -210,6 +210,15 @@ function cleanName(value, fallback) {
     return name || fallback;
 }
 
+// ikan yang dipamerkan di pinggang (lobby): [jenis, panjang cm] atau null
+function cleanShow(v) {
+    if (!Array.isArray(v)) return null;
+    const sp = cleanId(v[0], '');
+    const cm = Number(v[1]);
+    if (!sp || !isFinite(cm)) return null;
+    return [sp, Math.max(5, Math.min(200, Math.round(cm)))];
+}
+
 function cleanId(value, fallback) {
     const id = String(value == null ? '' : value).replace(/[^a-zA-Z0-9_\-]/g, '').slice(0, 48);
     return id || fallback;
@@ -228,6 +237,7 @@ function makeCode() {
 function publicPlayer(c) {
     const p = { id: c.id, name: c.name, char: c.char, ready: c.ready };
     if (c.gear) p.gear = c.gear;
+    if (c.show) p.show = c.show;
     if (c.voice) p.vc = c.voice;
     if (c.user) { p.acc = 1; if (c.user.avatar) p.av = c.user.avatar; }
     return p;
@@ -363,7 +373,7 @@ function dropRoom(room) {
 // Kursi pemain yang terputus: disimpan sampai ia masuk lagi atau waktunya habis
 function holdSeat(room, client) {
     const key = client.seatKey;
-    const seat = { id: client.id, name: client.name, char: client.char, gear: client.gear, ready: client.ready };
+    const seat = { id: client.id, name: client.name, char: client.char, gear: client.gear, show: client.show || null, ready: client.ready };
     seat.timer = setTimeout(() => {
         room.away.delete(key);
         if (!seatCount(room)) dropRoom(room);
@@ -426,6 +436,7 @@ function resumeSeat(client, code, key) {
         client.name = client.user ? cleanName(client.user.username, seat.name) : seat.name;
         client.char = seat.char;
         if (seat.gear) client.gear = seat.gear;
+        if (seat.show !== undefined) client.show = seat.show;
         client.ready = seat.ready;
         client.seatKey = key;
         client.room = room;
@@ -893,6 +904,7 @@ function handleMessage(client, msg, raw) {
             client.name = client.user ? cleanName(client.user.username, client.name) : cleanName(msg.name, client.name || 'Pemain');
             if (msg.char != null && !(room && room.started)) client.char = cleanId(msg.char, client.char);
             if (msg.gear != null) client.gear = cleanId(msg.gear, null);
+            if (msg.show !== undefined) client.show = cleanShow(msg.show);
             client.present = true;
             client.helloAt = Date.now();
             if (msg.pid != null) client.pid = cleanId(msg.pid, '');
@@ -957,6 +969,7 @@ function handleMessage(client, msg, raw) {
             client.name = client.user ? cleanName(client.user.username, 'Host') : cleanName(msg.name, 'Host');
             client.char = cleanId(msg.char, 'red');
             if (msg.gear != null) client.gear = cleanId(msg.gear, null);
+            if (msg.show !== undefined) client.show = cleanShow(msg.show);
             const newRoom = {
                 code,
                 host: client,
@@ -993,6 +1006,7 @@ function handleMessage(client, msg, raw) {
             client.name = client.user ? cleanName(client.user.username, 'Pemain') : cleanName(msg.name, 'Pemain');
             client.char = cleanId(msg.char, 'red');
             if (msg.gear != null) client.gear = cleanId(msg.gear, null);
+            if (msg.show !== undefined) client.show = cleanShow(msg.show);
             joinRoom(client, target);
             return;
         }
@@ -1002,6 +1016,7 @@ function handleMessage(client, msg, raw) {
             if (msg.name != null && !client.user) client.name = cleanName(msg.name, client.name);
             if (msg.char != null && !room.started) client.char = cleanId(msg.char, client.char);
             if (msg.gear != null) client.gear = cleanId(msg.gear, null);
+            if (msg.show !== undefined) client.show = cleanShow(msg.show);
             if (msg.ready != null) client.ready = !!msg.ready;
             if (client === room.host) {
                 if (msg.stage !== undefined && !room.started) {

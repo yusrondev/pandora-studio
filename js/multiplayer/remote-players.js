@@ -219,6 +219,7 @@
             if (this.lineFree && PandoraFishingGear.lineMaterialFor) this.lineFree.material = PandoraFishingGear.lineMaterialFor(sk);
             this.rod.group.traverse(o => { o.raycast = () => {}; });
             scene.add(this.rod.group);
+            if (window.TerraPaint && TerraPaint.drawAfterWater) TerraPaint.drawAfterWater(this.rod.group);   // efek skin di atas air sungai
             this.lineRod = this.mkLine(this.rod.guides.length + 2);
             if (PandoraFishingGear.lineMaterialFor) this.lineRod.material = PandoraFishingGear.lineMaterialFor(sk);
         }

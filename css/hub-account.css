@@ -391,7 +391,7 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }   /* satuan das
     #game-title-screen.lobby-hub .hub-code b { font-size: 13px; }
     #game-title-screen.lobby-hub .hub-code small { font-size: 8px; }
     #game-title-screen.lobby-hub .hub-side-tab { height: 28px; }
-    #game-title-screen.lobby-hub .hub-side-tab span { font-size: 10.5px; letter-spacing: 0.1em; }
+    #game-title-screen.lobby-hub .hub-side-tab span { font-size: 10.5px; letter-spacing: 0.04em; }
     #game-title-screen.lobby-hub .hub-search { height: 30px; }
     #game-title-screen.lobby-hub .hub-search input { font-size: 11.5px; }
     #game-title-screen.lobby-hub .hub-row { min-height: 32px; padding: 3px 6px; gap: 6px; }

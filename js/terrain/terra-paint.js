@@ -859,10 +859,14 @@ void terrainSample(vec3 baseCol){
     const PUSH_PARS = 'uniform vec4 uPush[12]; uniform float uPushT; uniform float uBendK; ';
     window.PandoraPlantPush = { uPush: PUSH_U.uPush, uPushT: GU.uTime, glsl: PUSH_GLSL, pars: PUSH_PARS };
     const PLANT_BEND = { reed: 1.0, bush: 0.45, fern: 0.8, weed: 0.9, flower: 1.05, broadleaf: 0.75, clover: 0.55 }; // sudut rebah maks (rad) per jenis
+    // Normal bilah dari turunan layar (dFdx/dFdy) berubah-ubah per 2x2 piksel. Bilah jauh lebih tipis dari 1 piksel
+    // (terutama di HP dengan resolusi render rendah tanpa MSAA), jadi cahayanya berkedip dan berbintik. Makin jauh,
+    // normal makin condong ke atas (hamparan rumput tersorot rata) -> bintik & kesan "sharpen" hilang, dekat tetap detail.
     const BLADE_N = `{ vec3 fn = normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition))); if(dot(fn, vViewPosition) > 0.) fn = -fn;
- vec3 upv = normalize((viewMatrix*vec4(0.,1.,0.,0.)).xyz); normal = normalize(mix(fn, upv, .38)); }`;
+ vec3 upv = normalize((viewMatrix*vec4(0.,1.,0.,0.)).xyz); float gk = smoothstep(1.5, 11., length(vViewPosition));
+ normal = normalize(mix(fn, upv, mix(.38, .92, gk))); }`;
     const gMat = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, vertexColors: true, roughness: 0.8, metalness: 0 });
-    gMat.customProgramCacheKey = () => 'terraGrass_v2';
+    gMat.customProgramCacheKey = () => 'terraGrass_v3';
     gMat.onBeforeCompile = sh => {
         sh.uniforms.uTime = GU.uTime; sh.uniforms.uTpFade = fadeG;
         sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTime; varying float vH; ' + FADE_GLSL_PARS)
@@ -871,7 +875,7 @@ void terrainSample(vec3 baseCol){
   float sw = (sin(ph)*.55 + sin(ph*2.7+ip.x*.7)*.2)*.18 + .22;
   float yy = position.y*position.y; transformed.z += sw*yy; transformed.x += sin(ph*.7+ip.z)*.06*yy;`);
         sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vH;')
-            .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb*.38, diffuseColor.rgb*1.02 + vec3(.02,.018,0.), smoothstep(0.,.8,vH));')
+            .replace('#include <color_fragment>', '#include <color_fragment>\n{ float gd = smoothstep(2., 14., length(vViewPosition)); // jauh: kontras pangkal gelap vs ujung terang diredam (bintik terang-gelap antar piksel)\n diffuseColor.rgb = mix(diffuseColor.rgb*mix(.38, .62, gd), diffuseColor.rgb*mix(1.02, .92, gd) + vec3(.02,.018,0.), smoothstep(0.,.8,vH)); }')
             .replace('#include <normal_fragment_maps>', BLADE_N)
             .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb*vH*vH*.05;');
     };
@@ -2984,6 +2988,31 @@ vec3 impN(vec4 n, float a, float th){ vec3 d = n.rgb / max(a, 1e-3) * 2. - 1.; r
             proxies.forEach(([g, m]) => { g.remove(m); m.dispose(); });
         };
     };
+    // Efek transparan tanpa kedalaman (percikan, partikel & cahaya skin joran) tidak tercatat di depth buffer, jadi air
+    // (pass kedua) menimpanya dan efek di atas permukaan tampak seperti di dalam air. Objek yang didaftarkan di sini
+    // dilewati di pass pertama lalu digambar di pass air sesudah permukaan (renderOrder > air); bagian yang benar-benar
+    // di bawah permukaan tetap tertutup karena air menulis kedalaman.
+    const AFTER_WATER = new Set();
+    TP.drawAfterWater = (root) => {
+        if (!root || !root.traverse) return;
+        root.traverse((o) => {
+            if (!(o.isMesh || o.isPoints || o.isLine || o.isSprite)) return;
+            const m = Array.isArray(o.material) ? o.material[0] : o.material;
+            if (!m || !m.transparent || m.depthWrite) return;
+            o.layers.enable(1);
+            o.renderOrder = Math.max(o.renderOrder, 20);
+            AFTER_WATER.add(o);
+        });
+    };
+    const afterWaterHidden = [];
+    function hideAfterWater() {
+        AFTER_WATER.forEach((o) => {
+            let n = o; while (n.parent) n = n.parent;
+            if (n !== scene) { AFTER_WATER.delete(o); return; }   // sudah dikeluarkan dari scene (mis. joran diganti)
+            if (o.visible) { o.visible = false; afterWaterHidden.push(o); }
+        });
+    }
+    function showAfterWater() { for (const o of afterWaterHidden) o.visible = true; afterWaterHidden.length = 0; }
     // Dipanggil renderSceneTo (render-loop.js): true = scene sudah digambar ke target (sungai dan/atau berkas cahaya)
     TP.renderScene = function (target) {
         const water = riverInView(), rays = raysOn(), uw = updateUnderwater();
@@ -3012,7 +3041,9 @@ vec3 impN(vec4 n, float a, float th){ vec3 d = n.rgb / max(a, 1e-3) * 2. - 1.; r
             VOL.uC.value = VOL.rt.texture; VOL.uCp.value = VOL.cp.texture; VOL.uD.value = dt; VOL.uRI.value.set(1 / w, 1 / h); VOL.uSRGB.value = enc === THREE.sRGBEncoding ? 1 : 0;
         }
         VOL.uN.value = camera.near; VOL.uF.value = camera.far;
-        renderer.setRenderTarget(VOL.rt); renderer.render(scene, camera);
+        renderer.setRenderTarget(VOL.rt);
+        if (water) hideAfterWater();
+        try { renderer.render(scene, camera); } finally { showAfterWater(); }
         const ac = renderer.autoClear, su = renderer.shadowMap.needsUpdate;
         if (water) { // air digambar ke target yang sama: depth buffer asli menyembunyikannya di balik batu & tepian
             renderer.setRenderTarget(VOL.cp); renderer.render(cpScene, compCam);
@@ -3784,7 +3815,7 @@ void main(){ vec2 p = gl_PointCoord - .5; p.y = -p.y; float o = abs(vO); if(o <=
  float al = 1. - smoothstep(vW*.18, vW*.5, d); if(al <= 0.) discard; al *= mix(.45, 1., h);
  gl_FragColor = vec4(uCol*(1. + .35*(1. - smoothstep(0., vW*.25, d))), o*al); }`
     });
-    const drops = new THREE.Points(dropGeo, dropMat); drops.name = 'TerraWaterDrops'; drops.frustumCulled = false; drops.renderOrder = 5; drops.visible = false; drops.raycast = noRay; scene.add(drops);
+    const drops = new THREE.Points(dropGeo, dropMat); drops.name = 'TerraWaterDrops'; drops.frustumCulled = false; drops.renderOrder = 5; drops.visible = false; drops.raycast = noRay; scene.add(drops); TP.drawAfterWater(drops);
     // satu tetesan: posisi, kecepatan, ukuran (m), hambatan, umur, opasitas
     function emit(x, y, z, vx, vy, vz, sz, drag, life, op, wl) {
         const i = dropI++ % DROP_N; DP[i * 3] = x; DP[i * 3 + 1] = y; DP[i * 3 + 2] = z; DV[i * 3] = vx; DV[i * 3 + 1] = vy; DV[i * 3 + 2] = vz;

@@ -42,16 +42,6 @@
 
 /* ---------- slot skin di grid Toko ---------- */
 .inv-cat-skin.on { box-shadow: 0 0 12px rgba(194, 123, 255, 0.35); }
-.inv-cat-skin::before {
-    content: '';
-    display: inline-block;
-    width: 6px;
-    height: 6px;
-    margin-right: 5px;
-    vertical-align: 1px;
-    transform: rotate(45deg);
-    background: linear-gradient(135deg, #ffb547, #c27bff 55%, #5fb0ff);
-}
 .inv-slot.skin {
     background:
         radial-gradient(ellipse 80% 70% at 50% 40%, color-mix(in srgb, var(--rc) 22%, transparent), transparent 72%),
@@ -147,18 +137,76 @@
 }
 .inv-sec-skin { padding-top: 8px; border-top: 1px solid rgba(255, 255, 255, 0.08); }
 
+/* ---------- kartu Skin Joran (tab Gear): gambar joran ber-skin, garis kelangkaan, nama & status ---------- */
+#fish-bag .inv-skin-strip { display: grid; grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); gap: 6px; }
+#fish-bag .inv-skin-card {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+    min-width: 0;
+    padding: 0 0 6px;
+    border: 0;
+    border-radius: 6px;
+    overflow: hidden;
+    background:
+        radial-gradient(120% 80% at 50% 30%, color-mix(in srgb, var(--sc) 22%, transparent), transparent 70%),
+        rgba(255, 255, 255, 0.045);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
+    color: var(--inv-ink, #f4ecdc);
+    text-align: left;
+    cursor: pointer;
+    transition: box-shadow 0.15s, background 0.15s, transform 0.12s;
+}
+#fish-bag .inv-skin-card::before {   /* garis warna kelangkaan di atas kartu */
+    content: '';
+    position: absolute;
+    left: 0; right: 0; top: 0;
+    height: 2px;
+    background: linear-gradient(90deg, var(--tc), var(--sc));
+    opacity: 0.9;
+}
+#fish-bag .inv-skin-card.t-base::before { background: rgba(244, 236, 220, 0.25); }
+#fish-bag .inv-skin-pic { position: relative; display: block; height: 58px; }
+#fish-bag .inv-skin-pic img {
+    position: absolute; inset: 2px 0 0; width: 100%; height: 100%;
+    object-fit: contain;
+    filter: drop-shadow(0 3px 4px rgba(0, 0, 0, 0.55));
+    pointer-events: none;
+}
+#fish-bag .inv-skin-meta { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 0 7px; }
+#fish-bag .inv-skin-meta b { font: 700 10.5px/1.1 'Inter', sans-serif; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#fish-bag .inv-skin-meta small { font: 700 8px/1 'Inter', sans-serif; letter-spacing: 0.08em; text-transform: uppercase; color: var(--tc); }
+#fish-bag .inv-skin-card em {
+    padding: 0 7px;
+    font: 600 8.5px/1 'Inter', sans-serif; font-style: normal; letter-spacing: 0.06em; text-transform: uppercase;
+    color: rgba(244, 236, 220, 0.5);
+}
+#fish-bag .inv-skin-card.on { background: radial-gradient(120% 80% at 50% 30%, color-mix(in srgb, var(--sc) 30%, transparent), transparent 70%), rgba(255, 255, 255, 0.1); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--sc) 70%, #fff); }
+#fish-bag .inv-skin-card.on em { color: var(--inv-green, #7fd68a); }
+#fish-bag .inv-skin-card.locked .inv-skin-pic img { filter: saturate(0.5) brightness(0.65) drop-shadow(0 3px 4px rgba(0, 0, 0, 0.55)); }
+#fish-bag .inv-skin-card.locked em { color: var(--inv-gold, #e8b85c); }
+#fish-bag .inv-skin-card:active { transform: scale(0.97); }
+@media (hover: hover) { #fish-bag .inv-skin-card:hover { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sc) 60%, transparent); } }
+
 /* ---------- Gear/Toko dibuka dari lobby ---------- */
 #fish-bag.lobby { z-index: 1000000; }
 #fish-bag.lobby .inv-tab[data-tab="dex"],
 #fish-bag.lobby .inv-cap { display: none; }
+/* lobby: satu menu per panel (Toko / Tas / Gear dibuka dari menu lobby), jadi tab lain disembunyikan;
+   tab aktif tetap tampil sebagai judul panel yang tidak bisa diketuk */
+#fish-bag.lobby .inv-tab:not(.on) { display: none; }
+#fish-bag.lobby .inv-tab.on { pointer-events: none; cursor: default; }
+#fish-bag.lobby .inv-tab.on::before,
+#fish-bag.lobby .inv-tab.on::after { display: none; }
 /* Gear di lobby: karakter lobby (di belakang panel) menjadi pratinjau; kolom pamer ikan disembunyikan */
 #fish-bag.lobby[data-tab="gear"] .fb-backdrop {
     background:
         linear-gradient(90deg, rgba(12, 9, 6, 0.9) 0%, rgba(12, 9, 6, 0.55) 28%, transparent 46%),
         linear-gradient(180deg, rgba(12, 9, 6, 0.75) 0%, transparent 16%, transparent 84%, rgba(12, 9, 6, 0.7) 100%);
 }
-#fish-bag.lobby[data-tab="gear"] .inv-view-gear { grid-template-columns: clamp(220px, 27vw, 300px) 1fr; }
-#fish-bag.lobby[data-tab="gear"] .inv-col-right,
+#fish-bag.lobby[data-tab="gear"] .inv-view-gear { grid-template-columns: clamp(220px, 27vw, 300px) 1fr clamp(200px, 24vw, 268px); }
 #fish-bag.lobby[data-tab="gear"] .inv-stage-side,
 #fish-bag.lobby[data-tab="gear"] .inv-drag-hint,
 #fish-bag.lobby[data-tab="gear"] .inv-mob-sub { display: none !important; }
@@ -171,7 +219,8 @@
 #fish-bag.lobby[data-tab="gear"] .inv-col,
 #fish-bag.lobby[data-tab="gear"] .inv-rod-tip,
 #fish-bag.lobby[data-tab="gear"] .inv-foot { pointer-events: auto; }
-#fish-bag.lobby[data-tab="gear"] .inv-view-gear[data-msub] .inv-col-left { display: flex !important; }
+#fish-bag.lobby[data-tab="gear"] .inv-view-gear[data-msub] .inv-col-left,
+#fish-bag.lobby[data-tab="gear"] .inv-view-gear[data-msub] .inv-col-right { display: flex !important; }
 
 /* lobby di belakang panel Gear: hanya karakter yang tampil */
 body.gear-wheel-open #game-title-screen .hub-top,
@@ -182,7 +231,7 @@ body.gear-wheel-open #game-title-screen .hub-invites,
 body.gear-wheel-open #game-title-screen .cs-slots { visibility: hidden; }
 /* karakter digeser ke ruang kosong di kanan panel Gear (jorannya tidak tertutup daftar) */
 #game-title-screen .hub-stage { transition: translate 0.35s cubic-bezier(0.2, 0.9, 0.3, 1); }
-body.gear-wheel-open #game-title-screen .hub-stage { translate: clamp(60px, 20vw, 260px) 0; }
+body.gear-wheel-open #game-title-screen .hub-stage { translate: var(--gear-shift, 0px) 0; }   /* --gear-shift dihitung PandoraFishBag.centerLobbyHero: karakter tepat di tengah ruang antar kolom */   /* kolom joran (kiri) sedikit lebih lebar dari kolom pamer ikan (kanan) */
 
 /* ---------- Toko & Gear: menu teks mendatar di tengah atas (transparan, tanpa bingkai) ---------- */
 .hub-rail { display: flex; align-items: stretch; gap: clamp(2px, 1vw, 14px); height: 100%; }
@@ -278,11 +327,14 @@ body.gear-wheel-open #game-title-screen .hub-stage { translate: clamp(60px, 20vw
     .hub-rail-txt small { display: none; }
     .hub-coins { font-size: 11.5px; padding: 0 4px; }
     .hub-coin-ico { width: 12px; height: 12px; }
-    #fish-bag.lobby[data-tab="gear"] .inv-view-gear { grid-template-columns: clamp(190px, 34vw, 250px) 1fr; }
+    #fish-bag.lobby[data-tab="gear"] .inv-view-gear { grid-template-columns: clamp(186px, 30vw, 240px) 1fr clamp(160px, 24vw, 210px); }
     .inv-dpic.live { height: 96px; }
     .inv-skin-chip { padding: 3px 6px 3px 4px; }
     .inv-skin-chip b { font-size: 9.5px; }
     .inv-skin-chip em { display: none; }
+    #fish-bag .inv-skin-strip { grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 4px; }
+    #fish-bag .inv-skin-pic { height: 40px; }
+    #fish-bag .inv-skin-meta b { font-size: 9.5px; }
 }
 /* ponsel potret: bar atas penuh, jadi menu turun satu baris tepat di bawahnya (tetap mendatar) */
 @media (max-width: 560px), (orientation: portrait) {
@@ -294,14 +346,21 @@ body.gear-wheel-open #game-title-screen .hub-stage { translate: clamp(60px, 20vw
         justify-content: center;
         gap: 4px;
         height: 40px;
-        background: linear-gradient(180deg, rgba(0, 0, 0, 0.35), transparent);
+        background: none;   /* transparan: joran karakter lobby terlihat utuh di belakang menu */
     }
+    .hub-rail-btn { text-shadow: 0 1px 3px rgba(0, 0, 0, 0.75); }
     .hub-rail-btn { min-height: 38px; padding: 0 12px; }
     .hub-rail-txt small { max-width: 11ch; }
 }
 @media (max-width: 640px) and (min-height: 501px) {
     .inv-dpic.live { grid-row: 1 / 3; height: 92px; }
     #fish-bag.lobby[data-tab="gear"] .inv-view-gear { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+    /* potret: Joran & Umpan / Pamerkan Ikan dipilih lewat dua tombol (satu kolom tampil di bawah karakter) */
+    #fish-bag.lobby[data-tab="gear"] .inv-mob-sub { display: grid !important; pointer-events: auto; }
+    #fish-bag.lobby[data-tab="gear"] .inv-view-gear[data-msub] .inv-col-left,
+    #fish-bag.lobby[data-tab="gear"] .inv-view-gear[data-msub] .inv-col-right { display: none !important; }
+    #fish-bag.lobby[data-tab="gear"] .inv-view-gear[data-msub="rods"] .inv-col-left,
+    #fish-bag.lobby[data-tab="gear"] .inv-view-gear[data-msub="show"] .inv-col-right { display: flex !important; }
 }
 @media (prefers-reduced-motion: reduce) { .inv-slot.t-legend::after { animation: none; } }
 
@@ -367,3 +426,21 @@ body.gear-wheel-open #game-title-screen .hub-stage { translate: clamp(60px, 20vw
 .inv-detail.skin .inv-dacts .inv-act { white-space: nowrap; }
 .inv-detail.skin .inv-dacts .inv-act span { overflow: hidden; text-overflow: ellipsis; }
 #fish-bag .inv-detail.skin .inv-act.pv-btn kbd { display: none; }
+
+/* ---------- Ponsel: panggung karakter sampai tepi atas layar, tanpa gelap di belakang bar atas ----------
+   Bar atas & menu Toko/Tas/Gear sudah transparan; panggung dimulai di tepi atas supaya ujung joran tidak terpotong
+   di garis bawah bar, dan vignette atas (gelap 16%) dihilangkan. Teks bar diberi bayangan tipis agar tetap terbaca. */
+@media (max-height: 500px), (max-width: 560px), (orientation: portrait) {
+    #game-title-screen.lobby-hub .hub-stage { top: 0; }
+    #game-title-screen.lobby-hub .hub-vignette {
+        background:
+            radial-gradient(120% 90% at 40% 55%, transparent 55%, rgba(0, 0, 0, 0.7) 100%),
+            linear-gradient(180deg, transparent 80%, rgba(0, 0, 0, 0.7) 100%);
+    }
+    #game-title-screen.lobby-hub .hub-top { text-shadow: 0 1px 3px rgba(0, 0, 0, 0.75); }
+}
+/* Ponsel landscape di luar room: tidak ada tombol Keluar Room di kiri bawah, jadi panggung karakter boleh turun
+   sampai dekat tepi bawah layar (barisan karakter lebih ke bawah; papan nama tetap muat di atas tepi). */
+@media (orientation: landscape) and (max-height: 500px) {
+    #game-title-screen.lobby-hub:not(:has(.hub-leave)) .hub-stage { bottom: 18px; }
+}

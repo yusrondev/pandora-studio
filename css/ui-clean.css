@@ -476,3 +476,7 @@ body.touch-ui #fish-bag .inv-foot { display: none !important; }
 
 /* label kelangkaan di detail: teks berwarna di atas latar tipis, tanpa garis */
 #fish-bag .inv-drar { border-color: transparent !important; border-radius: 3px; background: color-mix(in srgb, var(--rc, #fff) 14%, transparent); }
+
+/* menu Toko / Tas / Gear: ketukan tidak dianggap geser / zoom */
+#game-title-screen .hub-rail,
+#game-title-screen .hub-rail-btn { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }

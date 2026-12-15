@@ -329,17 +329,7 @@
                 t.append(el('b', null, label));
                 if (sub) t.append(el('small', null, sub));
                 b.appendChild(t);
-                // pointerup (bukan click): di layar sentuh click bisa hilang bila jari sedikit bergeser
-                let downAt = null;
-                b.addEventListener('pointerdown', (e) => { downAt = { x: e.clientX, y: e.clientY }; e.stopPropagation(); });
-                b.addEventListener('pointerup', (e) => {
-                    if (!downAt) return;
-                    const moved = Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y);
-                    downAt = null;
-                    if (moved < 24) { e.preventDefault(); openBag(tab); }
-                });
-                b.addEventListener('pointercancel', () => { downAt = null; });
-                b.addEventListener('click', (e) => { if (e.detail === 0) openBag(tab); });   // keyboard (Enter/Spasi)
+                b.dataset.railTab = tab;   // ketukan ditangani di level dokumen (lihat railTap di bawah)
                 return b;
             };
             // ikan mentah di tas (yang bisa dijual dari lobby)
@@ -358,6 +348,50 @@
                 rail.append(coin);
             }
         }
+        // Ketukan Toko / Tas / Gear. Bar atas dibangun ulang tiap status server berubah (di HP saat
+        // menyambung ulang bisa beberapa kali per detik): tombol yang disentuh bisa sudah diganti
+        // sebelum jari diangkat, sehingga pointerup / click di tombol itu hilang. Karena itu sentuhan
+        // dicatat di dokumen dan dicocokkan dengan tombol rail di bawah jari saat diangkat.
+        let railDown = null;
+        const railBtnAt = (x, y, t) => {
+            let b = t && t.closest ? t.closest('.hub-rail-btn[data-rail-tab]') : null;
+            if (!b && document.elementFromPoint) {
+                const h = document.elementFromPoint(x, y);
+                b = h && h.closest ? h.closest('.hub-rail-btn[data-rail-tab]') : null;
+            }
+            return b && screen.contains(b) ? b : null;
+        };
+        const railPointerDown = (e) => {
+            if (e.button > 0) return;
+            const b = railBtnAt(e.clientX, e.clientY, e.target);
+            railDown = b ? { tab: b.dataset.railTab, x: e.clientX, y: e.clientY, id: e.pointerId, at: performance.now() } : null;
+        };
+        const railPointerUp = (e) => {
+            const d = railDown;
+            railDown = null;
+            if (!d || e.pointerId !== d.id) return;
+            if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > 24) return;
+            const b = railBtnAt(e.clientX, e.clientY, null) || railBtnAt(d.x, d.y, null);
+            if (!b || b.dataset.railTab !== d.tab) return;
+            railOpenedAt = performance.now();
+            openBag(d.tab);
+        };
+        let railOpenedAt = 0;
+        const railClick = (e) => {
+            const b = e.target && e.target.closest ? e.target.closest('.hub-rail-btn[data-rail-tab]') : null;
+            if (!b || !screen.contains(b)) return;
+            if (performance.now() - railOpenedAt < 700) return;   // sudah dibuka oleh pointerup
+            openBag(b.dataset.railTab);                            // keyboard / browser tanpa pointer event
+        };
+        document.addEventListener('pointerdown', railPointerDown, true);
+        document.addEventListener('pointerup', railPointerUp, true);
+        document.addEventListener('pointercancel', () => { railDown = null; }, true);
+        document.addEventListener('click', railClick, true);
+        screen.__railOff = () => {
+            document.removeEventListener('pointerdown', railPointerDown, true);
+            document.removeEventListener('pointerup', railPointerUp, true);
+            document.removeEventListener('click', railClick, true);
+        };
         function openBag(tab) {
             const r = room();
             if (r && r.started) return;
@@ -472,6 +506,7 @@
         if (Net) DM.bind(Net);
         const unsub = [];
         if (pcMqOff) unsub.push(pcMqOff);
+        if (screen.__railOff) unsub.push(screen.__railOff);
         unsub.push(() => {
             window.removeEventListener('pandora:bag-closed', onBagClosed);
             window.removeEventListener('pandora:gear-changed', onGear);

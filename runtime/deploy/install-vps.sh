@@ -17,10 +17,38 @@ if [ "$(id -u)" -ne 0 ]; then
     exit 1
 fi
 
+# apt bisa sedang dipakai proses lain (unattended-upgrades, deploy sebelumnya): tunggu kuncinya lepas
+# dulu (maks. 10 menit), jangan langsung gagal dengan "Could not get lock".
+apt_busy() {
+    if command -v fuser >/dev/null 2>&1; then
+        fuser /var/lib/dpkg/lock-frontend /var/lib/dpkg/lock /var/lib/apt/lists/lock /var/cache/apt/archives/lock >/dev/null 2>&1 && return 0
+    fi
+    pgrep -x apt-get >/dev/null 2>&1 || pgrep -x apt >/dev/null 2>&1 || pgrep -x dpkg >/dev/null 2>&1 || pgrep -f unattended-upgr >/dev/null 2>&1
+}
+apt_wait() {
+    n=0
+    while apt_busy; do
+        if [ "$n" -eq 0 ]; then echo "Menunggu apt yang sedang berjalan (update otomatis server) selesai..."; fi
+        n=$((n + 1))
+        if [ "$n" -ge 120 ]; then echo "Peringatan: apt masih terkunci setelah 10 menit, dicoba tetap lanjut."; break; fi
+        sleep 5
+    done
+}
+APT_OPT="-o DPkg::Lock::Timeout=600"
 APT_UPDATED=""
 apt_install() {
-    if [ -z "$APT_UPDATED" ]; then apt-get update -y; APT_UPDATED=1; fi
-    apt-get install -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold "$@"
+    apt_wait
+    if [ -z "$APT_UPDATED" ]; then
+        # update dicoba ulang: kunci daftar paket bisa direbut lagi tepat setelah ditunggu
+        i=0
+        until apt-get $APT_OPT update -y; do
+            i=$((i + 1)); [ "$i" -ge 5 ] && return 1
+            sleep 10; apt_wait
+        done
+        APT_UPDATED=1
+    fi
+    apt_wait
+    apt-get $APT_OPT install -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold "$@"
 }
 
 if ! command -v nginx >/dev/null 2>&1; then
@@ -69,8 +97,10 @@ node_ok() {
 }
 if ! node_ok; then
     apt_install ca-certificates curl gnupg
+    apt_wait
     if curl -fsSL https://deb.nodesource.com/setup_22.x -o /tmp/nodesource_setup.sh && bash /tmp/nodesource_setup.sh; then
-        apt-get install -y nodejs || true
+        apt_wait
+        apt-get $APT_OPT install -y nodejs || true
     fi
     rm -f /tmp/nodesource_setup.sh
     if ! command -v node >/dev/null 2>&1; then apt_install nodejs; fi
@@ -211,8 +241,12 @@ systemctl enable nginx >/dev/null 2>&1 || true
 systemctl reload nginx || systemctl restart nginx
 
 if [ "$DOMAIN" != "_" ] && [ -n "$EMAIL" ]; then
-    apt_install certbot python3-certbot-nginx
-    certbot --nginx --non-interactive --agree-tos -m "$EMAIL" -d "$DOMAIN" --redirect
+    # certbot sudah terpasang dari deploy sebelumnya: jangan sentuh apt lagi (bisa tertahan
+    # update otomatis server bermenit-menit). Sertifikat yang masih berlaku cukup dipasang ulang.
+    if ! command -v certbot >/dev/null 2>&1 || ! python3 -c "import certbot_nginx" >/dev/null 2>&1; then
+        apt_install certbot python3-certbot-nginx
+    fi
+    certbot --nginx --non-interactive --agree-tos --keep-until-expiring -m "$EMAIL" -d "$DOMAIN" --redirect
 fi
 
 # Deploy tanpa email: konfigurasi nginx di atas ditulis ulang (hanya port 80). Bila sertifikat

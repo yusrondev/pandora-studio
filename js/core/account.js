@@ -81,7 +81,8 @@
             Net.on('auth', (msg) => {
                 // auth susulan (sambung ulang) memperbarui profil tanpa menimpa progres yang sedang berjalan
                 if (this.pending || !msg) return;
-                if (msg.ok && msg.user) { this.user = msg.user; this.cacheUser(); this.emit(); }
+                // nama bisa diganti di perangkat lain: nama pemain lokal ikut diperbarui
+                if (msg.ok && msg.user) { this.user = msg.user; this.cacheUser(); this.syncName(); this.emit(); }
                 else if (msg.expired) this.logout(true);
             });
         },
@@ -214,7 +215,10 @@
             const d = this.save || {};
             return {
                 coins: d.coins || 0, rods: d.rods || ['bambu'], baits: d.baits || ['cacing'], rodBait: d.rodBait || {},
-                rod: d.rod || null, best: d.best || {}, seen: d.seen || {}, stats: d.stats || {}
+                skins: d.skins || [], rodSkin: d.rodSkin || {},
+                rod: d.rod || null, best: d.best || {}, seen: d.seen || {}, stats: d.stats || {},
+                // isi tas ikan ikut tersimpan: keluar dari game tidak menghilangkan tangkapan
+                items: Array.isArray(d.items) ? d.items.map(it => Object.assign({}, it)) : [], show: d.show || null
             };
         },
         applySaveToGame() {
@@ -235,9 +239,11 @@
             if (earned) stats.earned = (stats.earned || 0) + earned;
             this.save = {
                 coins: creel.coins || 0, rods: (creel.rods || []).slice(), baits: (creel.baits || []).slice(),
-                rodBait: Object.assign({}, creel.rodBait || {}), rod: rodId || prev.rod || null,
+                rodBait: Object.assign({}, creel.rodBait || {}), rod: rodId || creel.rod || prev.rod || null,
+                skins: (creel.skins || []).slice(), rodSkin: Object.assign({}, creel.rodSkin || {}),
                 best: Object.assign({}, prev.best || {}, creel.best || {}), seen: Object.assign({}, prev.seen || {}, creel.seen || {}),
-                stats
+                stats,
+                items: (creel.items || []).map(it => Object.assign({}, it)), show: creel.show || null
             };
             this.queueSave();
             this.emit();

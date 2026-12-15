@@ -1,0 +1,478 @@
+/* =========================================================
+   GAYA BERSIH HOOKLAND (dimuat paling akhir)
+   Hitam gelap agak transparan + blur, tanpa garis/border berwarna, sudut sedikit membulat.
+   Tombol netral: isian putih tipis; tombol utama: krem dengan teks gelap.
+   File ini hanya menimpa tampilan (warna, border, bayangan); tata letak tetap dari file aslinya.
+   ========================================================= */
+:root {
+    --uc-surface: rgba(12, 10, 8, 0.55);
+    --uc-surface-hi: rgba(16, 13, 10, 0.88);
+    --uc-blur: blur(14px);
+    --uc-fill: rgba(255, 255, 255, 0.07);
+    --uc-fill-hi: rgba(255, 255, 255, 0.13);
+    --uc-fill-lo: rgba(255, 255, 255, 0.04);
+    --uc-line: rgba(255, 255, 255, 0.06);
+    --uc-ink: #f4ecdc;
+    --uc-muted: rgba(244, 236, 220, 0.6);
+    --uc-dim: rgba(244, 236, 220, 0.4);
+    --uc-cream: rgba(244, 236, 220, 0.92);
+    --uc-dark: #16120d;
+    --uc-r: 6px;
+    --uc-r-sm: 4px;
+}
+
+/* ---------- LOBBY: bar atas ---------- */
+#game-title-screen .hub-icon-btn,
+#game-title-screen .hub-net,
+#game-title-screen .hub-profile,
+#game-title-screen .acc-chip {
+    border-color: transparent;
+    border-radius: var(--uc-r);
+    background: var(--uc-surface);
+    -webkit-backdrop-filter: var(--uc-blur);
+    backdrop-filter: var(--uc-blur);
+    box-shadow: none;
+}
+#game-title-screen .hub-icon-btn:hover,
+#game-title-screen .hub-profile:hover,
+#game-title-screen .acc-chip:hover { border-color: transparent; background: rgba(30, 26, 22, 0.7); }
+#game-title-screen .hub-exit span { color: var(--uc-muted); }
+#game-title-screen .hub-avatar,
+#game-title-screen .acc-ava {
+    border-color: transparent;
+    border-radius: var(--uc-r-sm);
+    text-shadow: none;
+}
+#game-title-screen .hub-top .hub-avatar:not(:has(img)),
+#game-title-screen .hub-top .acc-ava:not(:has(img)) { background: var(--uc-cream); color: var(--uc-dark); }
+#game-title-screen .hub-code {
+    border: 0;
+    border-radius: var(--uc-r);
+    background: var(--uc-surface);
+    -webkit-backdrop-filter: var(--uc-blur);
+    backdrop-filter: var(--uc-blur);
+}
+#game-title-screen .hub-code small { color: var(--uc-muted); }
+#game-title-screen .hub-name-input { border-color: transparent; border-radius: var(--uc-r-sm); background: var(--uc-fill); }
+
+/* ---------- LOBBY: panggung karakter ---------- */
+.cs-arrow,
+.cs-invite {
+    border-color: transparent !important;
+    border-radius: var(--uc-r);
+    background: var(--uc-surface);
+    -webkit-backdrop-filter: var(--uc-blur);
+    backdrop-filter: var(--uc-blur);
+    box-shadow: none;
+    color: var(--uc-ink);
+}
+.cs-invite { border-style: solid; border-radius: 50%; }
+.cs-arrow:hover,
+.cs-invite:hover { background: rgba(30, 26, 22, 0.75); color: #fff; }
+.cs-name {
+    border-color: transparent !important;
+    border-radius: var(--uc-r-sm);
+    background: rgba(12, 10, 8, 0.5);
+    -webkit-backdrop-filter: var(--uc-blur);
+    backdrop-filter: var(--uc-blur);
+    box-shadow: none;
+}
+.cs-badge,
+.cs-stage.cs-hero .cs-badge.host,
+.cs-stage.cs-hero .cs-badge.ready {
+    border-color: transparent !important;
+    border-radius: var(--uc-r-sm);
+    background: rgba(12, 10, 8, 0.6);
+    box-shadow: none;
+}
+.cs-badge.ready, .cs-stage.cs-hero .cs-badge.ready { color: #a9dd8f; }
+.cs-badge.host, .cs-stage.cs-hero .cs-badge.host { color: #f1d38f; }
+.cs-kick { border-color: transparent; border-radius: 50%; background: rgba(12, 10, 8, 0.7); }
+
+/* ---------- LOBBY: dock bawah & tombol utama ---------- */
+#game-title-screen .hub-primary {
+    border: 0;
+    border-radius: var(--uc-r);
+    background: var(--uc-cream);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
+    color: var(--uc-dark);
+    text-shadow: none;
+    font-size: clamp(18px, 3vh, 24px);
+    letter-spacing: 0.14em;
+}
+#game-title-screen .hub-primary .hub-primary-arr,
+.mpk .mpk-go i { color: rgba(22, 18, 13, 0.55); text-shadow: none; }
+#game-title-screen .hub-primary::before,
+#game-title-screen .hub-primary::after { display: none; }
+#game-title-screen .hub-primary:not(:disabled):hover { filter: none; background: #fff; box-shadow: 0 12px 30px rgba(0, 0, 0, 0.4); }
+#game-title-screen .hub-primary:not(:disabled):active { transform: translateY(1px); filter: none; }
+#game-title-screen .hub-primary:disabled { filter: none; background: var(--uc-fill); color: var(--uc-dim); box-shadow: none; }
+#game-title-screen .hub-primary.ghost { border: 0; background: rgba(160, 210, 120, 0.85); color: #142008; box-shadow: none; }
+#game-title-screen .hub-primary.ghost:not(:disabled):hover { background: #b9e491; }
+#game-title-screen .hub-chip {
+    border-color: transparent;
+    border-radius: var(--uc-r);
+    background: var(--uc-surface);
+    -webkit-backdrop-filter: var(--uc-blur);
+    backdrop-filter: var(--uc-blur);
+    box-shadow: none;
+}
+#game-title-screen .hub-chip i { border-color: transparent; border-radius: var(--uc-r-sm); background: var(--uc-fill); box-shadow: none; }
+#game-title-screen .hub-chip:hover { border-color: transparent; background: rgba(30, 26, 22, 0.7); transform: none; }
+#game-title-screen .hub-chip.on { border-color: transparent; background: var(--uc-cream); color: var(--uc-dark); box-shadow: none; }
+#game-title-screen .hub-chip.on i { border-color: transparent; background: rgba(22, 18, 13, 0.12); color: var(--uc-dark); }
+#game-title-screen .hub-vis,
+#game-title-screen .hub-vis.pub,
+#game-title-screen .hub-leave {
+    border-color: transparent;
+    border-radius: var(--uc-r-sm);
+    background: var(--uc-surface);
+    -webkit-backdrop-filter: var(--uc-blur);
+    backdrop-filter: var(--uc-blur);
+}
+#game-title-screen button.hub-vis:hover,
+#game-title-screen .hub-leave:hover { border-color: transparent; background: rgba(30, 26, 22, 0.72); }
+#game-title-screen .hub-leave kbd { border-color: transparent; background: var(--uc-fill); }
+#game-title-screen .hub-invite {
+    border-color: transparent;
+    border-radius: var(--uc-r);
+    background: var(--uc-surface-hi);
+    -webkit-backdrop-filter: var(--uc-blur);
+    backdrop-filter: var(--uc-blur);
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
+}
+
+/* ---------- LOBBY: aturan tantangan (mode, ikan, waktu) ---------- */
+.hub-rule-chip,
+.hub-rule-pane {
+    border-color: transparent !important;
+    border-radius: var(--uc-r);
+    background: var(--uc-surface);
+    -webkit-backdrop-filter: var(--uc-blur);
+    backdrop-filter: var(--uc-blur);
+    box-shadow: none;
+}
+.hub-rule-pane { background: var(--uc-surface-hi); }
+button.hub-rule-chip:hover:not(:disabled) { background: rgba(30, 26, 22, 0.72); }
+.hub-rule-mode,
+.hub-rule-fish,
+.hub-rule-time button { border-color: transparent !important; border-radius: var(--uc-r-sm); background: var(--uc-fill); box-shadow: none; }
+.hub-rule-mode:hover,
+.hub-rule-fish:hover { background: var(--uc-fill-hi); }
+.hub-rule-mode.on,
+.hub-rule-fish.on,
+.hub-rule-time button.on { background: var(--uc-cream); color: var(--uc-dark); box-shadow: none; }
+.hub-rule-mode.on *, .hub-rule-fish.on *, .hub-rule-time button.on * { color: inherit; }
+
+/* ---------- LOBBY: chat party ---------- */
+#game-title-screen .hub-pchat {
+    border: 0;
+    border-radius: var(--uc-r);
+    background: var(--uc-surface);
+    -webkit-backdrop-filter: var(--uc-blur);
+    backdrop-filter: var(--uc-blur);
+    box-shadow: none;
+}
+#game-title-screen .hub-pchat-head,
+#game-title-screen .hub-pchat-form { border: 0; }
+#game-title-screen .hub-pchat-mic,
+#game-title-screen .hub-pchat-vcx { border-color: transparent; border-radius: var(--uc-r-sm); background: var(--uc-fill); }
+#game-title-screen .hub-pchat-mic:hover:not(:disabled) { border-color: transparent; background: var(--uc-fill-hi); }
+#game-title-screen .hub-pchat-mic.on { border-color: transparent; background: var(--uc-cream); color: var(--uc-dark); }
+#game-title-screen .hub-pchat-mic.muted { border-color: transparent; background: rgba(217, 99, 74, 0.25); }
+#game-title-screen .hub-pchat-form input { border-color: transparent; border-radius: var(--uc-r-sm); background: var(--uc-fill); }
+#game-title-screen .hub-pchat-form input:focus { border-color: transparent; background: var(--uc-fill-hi); }
+#game-title-screen .hub-pchat-send { border-color: transparent; border-radius: var(--uc-r-sm); background: var(--uc-cream); color: var(--uc-dark); }
+#game-title-screen .hub-pchat-send:hover { background: #fff; color: var(--uc-dark); }
+#game-title-screen .hub-pchat-log { scrollbar-color: rgba(255, 255, 255, 0.16) transparent; }
+
+/* ---------- PEMILIH MAP ---------- */
+.mpk .mpk-back,
+.mpk .mpk-nav {
+    border-color: transparent;
+    border-radius: var(--uc-r);
+    background: var(--uc-surface);
+    -webkit-backdrop-filter: var(--uc-blur);
+    backdrop-filter: var(--uc-blur);
+    box-shadow: none;
+}
+.mpk .mpk-back:hover,
+.mpk .mpk-nav:hover { border-color: transparent; background: rgba(30, 26, 22, 0.75); }
+.mpk .mpk-hero { border-color: transparent; border-radius: var(--uc-r); box-shadow: 0 18px 44px rgba(0, 0, 0, 0.45); }
+.mpk .mpk-frame .c { display: none; }
+.mpk .mpk-kicker { border-color: transparent; border-radius: var(--uc-r-sm); background: rgba(12, 10, 8, 0.55); }
+.mpk .mpk-fact { border-color: transparent; border-radius: var(--uc-r-sm); background: rgba(12, 10, 8, 0.5); -webkit-backdrop-filter: var(--uc-blur); backdrop-filter: var(--uc-blur); }
+.mpk .mpk-card { border-color: transparent; border-radius: var(--uc-r); box-shadow: none; opacity: 0.72; transition: opacity 0.15s, transform 0.15s; }
+.mpk .mpk-card:hover { opacity: 0.92; }
+.mpk .mpk-card.on { border-color: transparent; opacity: 1; box-shadow: 0 0 0 2px var(--uc-cream); }
+.mpk .mpk-go {
+    border: 0;
+    border-radius: var(--uc-r);
+    background: var(--uc-cream);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
+    color: var(--uc-dark);
+    text-shadow: none;
+    letter-spacing: 0.14em;
+}
+.mpk .mpk-go::before, .mpk .mpk-go::after { display: none; }
+.mpk .mpk-go:not(:disabled):hover { filter: none; background: #fff; }
+.mpk .mpk-go:disabled { filter: none; background: var(--uc-fill); color: var(--uc-dim); }
+
+/* ---------- AKUN (gerbang masuk & kartu profil) ---------- */
+.acc-card,
+.acc-gate-head,
+.acc-foot,
+.acc-stat { border-color: transparent !important; box-shadow: none; }
+.acc-card { border-radius: var(--uc-r); background: var(--uc-surface-hi); -webkit-backdrop-filter: var(--uc-blur); backdrop-filter: var(--uc-blur); }
+.acc-stat { border-radius: var(--uc-r-sm); background: var(--uc-fill-lo); }
+.acc-name-input { border-color: transparent !important; border-radius: var(--uc-r-sm); background: var(--uc-fill); }
+.acc-btn.google,
+.acc-btn.primary,
+.acc-btn.ghost,
+.acc-btn.danger { border-color: transparent !important; border-radius: var(--uc-r); box-shadow: none; text-shadow: none; }
+.acc-btn.primary { background: var(--uc-cream); color: var(--uc-dark); }
+.acc-btn.primary:not(:disabled):hover { background: #fff; filter: none; }
+.acc-btn.ghost { background: rgba(12, 10, 8, 0.55); -webkit-backdrop-filter: var(--uc-blur); backdrop-filter: var(--uc-blur); color: var(--uc-ink); }
+.acc-btn.ghost:not(:disabled):hover { background: rgba(30, 26, 22, 0.75); }
+.acc-btn.danger { background: rgba(217, 99, 74, 0.2); color: #ffc1ae; }
+.acc-btn.danger:not(:disabled):hover { background: rgba(217, 99, 74, 0.32); }
+
+/* ---------- HUD MULTIPLAYER DI GAME ---------- */
+.mp-qbtn {
+    border-color: transparent !important;
+    border-radius: var(--uc-r);
+    background: var(--uc-surface);
+    -webkit-backdrop-filter: var(--uc-blur);
+    backdrop-filter: var(--uc-blur);
+    box-shadow: none;
+}
+.mp-qbtn:hover { background: rgba(30, 26, 22, 0.72); }
+.mp-qbtn.voice.on { background: var(--uc-cream); color: var(--uc-dark); }
+.mp-qbtn.mic.muted, .mp-qbtn.voice.muted { background: rgba(217, 99, 74, 0.28); }
+.mp-qbtn.mic.talking { box-shadow: 0 0 0 2px rgba(169, 221, 143, 0.7); }
+.mp-member { border-color: transparent !important; border-radius: var(--uc-r-sm); background: var(--uc-surface); box-shadow: none; }
+.mp-hchat-row { border-color: transparent !important; border-radius: var(--uc-r-sm); background: rgba(12, 10, 8, 0.45); }
+.wm-btn, .wm-unpin { border-color: transparent !important; border-radius: var(--uc-r-sm); background: var(--uc-fill); }
+.wm-btn:hover, .wm-unpin:hover { background: var(--uc-fill-hi); }
+#mp-resume button { border-color: transparent !important; border-radius: var(--uc-r); }
+
+/* ---------- PAPAN TANTANGAN ---------- */
+.chl-bar,
+.chl-card {
+    border-color: transparent !important;
+    border-radius: var(--uc-r);
+    background: var(--uc-surface);
+    -webkit-backdrop-filter: var(--uc-blur);
+    backdrop-filter: var(--uc-blur);
+    box-shadow: none;
+}
+.chl-card { background: var(--uc-surface-hi); }
+.chl-head, .chl-foot { border-color: transparent !important; background: transparent; }
+.chl-row.r1 { border-color: transparent !important; background: rgba(241, 211, 143, 0.1); border-radius: var(--uc-r-sm); }
+.chl-btn { border-color: transparent !important; border-radius: var(--uc-r-sm); background: var(--uc-cream); color: var(--uc-dark); box-shadow: none; }
+.chl-btn.ghost { background: var(--uc-fill); color: var(--uc-ink); }
+.mpk .mpk-kicker { color: var(--uc-muted); }
+.mpk .mpk-fact, .mpk .mpk-fact.big { border-left-color: transparent; }
+.mpk .mpk-fact b, .mpk .mpk-fact.big b { color: var(--uc-ink); }
+.mpk .mpk-card small, .mpk .mpk-card em { color: var(--uc-muted); }
+
+/* =========================================================
+   INVENTORY / TAS / TOKO / GEAR (#fish-bag)
+   ========================================================= */
+#fish-bag {
+    --inv-line: transparent;
+    --inv-line-hi: transparent;
+    --inv-accent: #f4ecdc;
+    --inv-accent-glow: transparent;
+    --inv-card: rgba(255, 255, 255, 0.035);
+    --inv-card-solid: rgba(255, 255, 255, 0.035);
+    --inv-card-hi: rgba(255, 255, 255, 0.07);
+}
+#fish-bag .fb-backdrop { background: rgba(9, 8, 7, 0.86); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
+#fish-bag[data-tab="gear"]:not(.lobby) .fb-backdrop { background: radial-gradient(ellipse 60% 70% at 50% 50%, rgba(9, 8, 7, 0.2), rgba(9, 8, 7, 0.88) 75%); backdrop-filter: none; -webkit-backdrop-filter: none; }
+#fish-bag .inv-top,
+#fish-bag .inv-foot,
+#fish-bag .inv-drows,
+#fish-bag .inv-drows div,
+#fish-bag .inv-col-left .inv-sec-grow { border-color: transparent; }
+#fish-bag .inv-drows div { border-bottom: 1px solid rgba(255, 255, 255, 0.04); }
+#fish-bag .inv-tab.on::before { display: none; }
+#fish-bag .inv-tab.on::after { background: var(--uc-ink); box-shadow: none; height: 2px; border-radius: 1px; }
+#fish-bag .inv-tab-n { background: rgba(255, 255, 255, 0.12); color: var(--uc-ink); border-radius: 3px; }
+#fish-bag .inv-close { border-color: transparent; border-radius: var(--uc-r-sm); background: var(--uc-fill); }
+#fish-bag .inv-close:hover { border-color: transparent; background: var(--uc-fill-hi); }
+#fish-bag kbd { border-color: transparent; background: rgba(255, 255, 255, 0.1); box-shadow: none; border-radius: 3px; }
+
+/* panel & area grid */
+#fish-bag .inv-toolbar,
+#fish-bag .inv-grid-wrap,
+#fish-bag .inv-detail { border-color: transparent; border-radius: var(--uc-r); background: rgba(255, 255, 255, 0.03); box-shadow: none; }
+#fish-bag .inv-dpic { border-color: transparent; border-radius: var(--uc-r-sm); }
+#fish-bag .inv-pill { border-color: transparent; border-radius: var(--uc-r-sm); }
+#fish-bag .inv-pill.on { border-color: transparent; background: var(--uc-cream); color: var(--uc-dark); }
+#fish-bag .inv-pill.on * { color: inherit; }
+#fish-bag .inv-sellall { border-color: transparent; border-radius: var(--uc-r-sm); background: var(--uc-cream); color: var(--uc-dark); }
+#fish-bag .inv-sellall.armed { border-color: transparent; background: #f1d38f; }
+
+/* slot item */
+#fish-bag .inv-slot { border-color: transparent; border-radius: var(--uc-r-sm); background: rgba(255, 255, 255, 0.045); }
+#fish-bag .inv-slot.empty { border-color: transparent; background: rgba(255, 255, 255, 0.018); }
+#fish-bag .inv-slot[data-i]:hover { border-color: transparent; background: rgba(255, 255, 255, 0.09); }
+#fish-bag .inv-slot.sel { border-color: transparent !important; background: rgba(255, 255, 255, 0.15) !important; box-shadow: inset 0 0 0 1.5px rgba(244, 236, 220, 0.7); }
+#fish-bag .inv-slot.shown { border-color: transparent; }
+
+/* tombol aksi */
+#fish-bag .inv-act { border-color: transparent; border-radius: var(--uc-r-sm); background: var(--uc-fill); color: var(--uc-ink); box-shadow: none; }
+#fish-bag .inv-act:not(:disabled):hover { border-color: transparent; background: var(--uc-fill-hi); }
+#fish-bag .inv-act.gold,
+#fish-bag .inv-act.primary { border-color: transparent; background: var(--uc-cream); color: var(--uc-dark); }
+#fish-bag .inv-act.gold:not(:disabled):hover,
+#fish-bag .inv-act.primary:hover:not(:disabled) { background: #fff; color: var(--uc-dark); }
+#fish-bag .inv-act.on { border-color: transparent; background: rgba(255, 255, 255, 0.1); color: var(--uc-ink); }
+#fish-bag .inv-act.subtle { border-color: transparent; background: var(--uc-fill-lo); color: var(--uc-muted); }
+#fish-bag .inv-act.armed { border-color: transparent; background: #f1d38f; color: var(--uc-dark); }
+#fish-bag .inv-act:disabled { opacity: 0.5; }
+#fish-bag .inv-act.gold kbd, #fish-bag .inv-act.primary kbd { background: rgba(22, 18, 13, 0.12); color: var(--uc-dark); }
+#fish-bag .inv-act.pv-btn { background: var(--uc-fill); color: var(--uc-ink); border-color: transparent; }
+#fish-bag .inv-act.pv-btn:hover { background: var(--uc-fill-hi); color: #fff; }
+
+/* kolom Gear: joran, umpan, skin, pamer ikan */
+#fish-bag .inv-rod-slot,
+#fish-bag .inv-bait-row,
+#fish-bag .inv-show-slot,
+#fish-bag .inv-show-pick,
+#fish-bag .inv-bait-more,
+#fish-bag .inv-bait-none,
+#fish-bag .inv-sh-none,
+#fish-bag .inv-mob-btn { border-color: transparent !important; border-radius: var(--uc-r-sm); background: rgba(255, 255, 255, 0.045); box-shadow: none; }
+#fish-bag .inv-rod-slot:hover,
+#fish-bag .inv-bait-row:hover,
+#fish-bag .inv-show-pick:hover,
+#fish-bag .inv-bait-more:hover { background: rgba(255, 255, 255, 0.09); }
+#fish-bag .inv-rod-slot.on,
+#fish-bag .inv-bait-row.on,
+#fish-bag .inv-show-pick.on,
+#fish-bag .inv-show-slot.filled,
+#fish-bag .inv-mob-btn.on { background: rgba(255, 255, 255, 0.14); box-shadow: inset 0 0 0 1.5px rgba(244, 236, 220, 0.6); }
+#fish-bag .inv-rod-slot.inspecting,
+#fish-bag .inv-rod-slot.on.inspecting { box-shadow: inset 0 0 0 1.5px rgba(244, 236, 220, 0.85); }
+#fish-bag .inv-br-tag,
+#fish-bag .inv-sp-tag,
+#fish-bag .inv-rs-price { border-color: transparent !important; border-radius: 3px; background: rgba(255, 255, 255, 0.08); }
+#fish-bag .inv-bait-row.on .inv-br-tag,
+#fish-bag .inv-show-pick.on .inv-sp-tag { background: var(--uc-cream); color: var(--uc-dark); }
+#fish-bag .inv-rod-tip { border-color: transparent; border-radius: var(--uc-r); background: rgba(16, 13, 10, 0.92); -webkit-backdrop-filter: var(--uc-blur); backdrop-filter: var(--uc-blur); box-shadow: 0 14px 36px rgba(0, 0, 0, 0.5); }
+#fish-bag .inv-tip-btn { border-color: transparent; border-radius: var(--uc-r-sm); background: var(--uc-fill); }
+#fish-bag .inv-tip-btn.gold { background: var(--uc-cream); color: var(--uc-dark); }
+#fish-bag .inv-drag-hint,
+#fish-bag .inv-sh-off,
+#fish-bag .inv-targets i { border-color: transparent; border-radius: var(--uc-r-sm); background: rgba(12, 10, 8, 0.5); }
+#fish-bag .inv-skin-chip { border-color: transparent !important; border-radius: var(--uc-r-sm); background: rgba(255, 255, 255, 0.05); }
+#fish-bag .inv-skin-chip.on { background: rgba(255, 255, 255, 0.14); box-shadow: inset 0 0 0 1.5px rgba(244, 236, 220, 0.6); }
+
+/* dialog konfirmasi */
+#fish-bag .inv-confirm-backdrop { background: rgba(6, 5, 4, 0.6); }
+#fish-bag .inv-confirm-box,
+#fish-bag .inv-confirm-box.is-alert { border-color: transparent !important; border-radius: var(--uc-r); background: rgba(16, 13, 10, 0.94); -webkit-backdrop-filter: var(--uc-blur); backdrop-filter: var(--uc-blur); box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55); }
+#fish-bag .inv-cf-ico { border-color: transparent; background: rgba(255, 255, 255, 0.07); }
+#fish-bag .inv-cf-btn { border-color: transparent; border-radius: var(--uc-r-sm); background: var(--uc-fill); }
+#fish-bag .inv-cf-btn:hover { border-color: transparent; background: var(--uc-fill-hi); }
+#fish-bag .inv-cf-btn.ok.gold,
+#fish-bag .inv-cf-btn.ok.warn { border-color: transparent; background: var(--uc-cream); color: var(--uc-dark); }
+#fish-bag .inv-cf-btn.ok.gold:hover,
+#fish-bag .inv-cf-btn.ok.warn:hover { background: #fff; }
+#fish-bag .inv-cf-btn.ok.danger { border-color: transparent; background: rgba(217, 99, 74, 0.85); color: #fff; }
+#fish-bag .inv-dalert { border-color: transparent; border-radius: var(--uc-r-sm); }
+#fish-bag .inv-act.cook-blocked { border-color: transparent; }
+
+/* pratinjau skin besar */
+#fish-bag .rod-pv-bar { border: 0; border-radius: var(--uc-r); background: rgba(12, 10, 8, 0.6); }
+#fish-bag .rod-pv-close { border: 0; border-radius: var(--uc-r-sm); background: rgba(12, 10, 8, 0.55); }
+#fish-bag .rod-pv-seg { border: 0; border-radius: var(--uc-r-sm); background: var(--uc-fill-lo); overflow: hidden; }
+#fish-bag .rod-pv-seg button.on { background: var(--uc-cream); color: var(--uc-dark); }
+#fish-bag .rod-pv-tier { border: 0; border-radius: 3px; }
+#fish-bag .rod-pv-fx span { border: 0; background: rgba(12, 10, 8, 0.5); }
+#fish-bag.lobby[data-tab="gear"] .fb-backdrop { background: linear-gradient(90deg, rgba(9, 8, 7, 0.7), rgba(9, 8, 7, 0.15) 45%, transparent 70%); backdrop-filter: none; -webkit-backdrop-filter: none; }
+
+/* =========================================================
+   HUD DALAM GAME
+   ========================================================= */
+/* bar HP kanan atas: kapsul gelap transparan (bukan heksagon) */
+#vital-hp {
+    clip-path: none;
+    border-radius: 999px;
+    background: rgba(12, 10, 8, 0.5);
+    -webkit-backdrop-filter: var(--uc-blur);
+    backdrop-filter: var(--uc-blur);
+    padding: 5px 12px 5px 9px;
+}
+#vital-hp .vh-track { height: 6px; border-radius: 3px; box-shadow: none; background: rgba(255, 255, 255, 0.1); }
+#vital-hp .vh-ghost, #vital-hp .vh-fill { border-radius: 3px; }
+#vital-hp .vh-notch { display: none; }
+#vital-hp .vh-ico svg { filter: none; }
+
+/* minimap: bingkai kayu diganti tepi gelap tipis */
+#hl-minimap .hm-frame { padding: 0; border-radius: 10px; background: rgba(12, 10, 8, 0.55); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35); overflow: hidden; }
+#hl-minimap .hm-frame canvas { border-radius: 10px; }
+#hl-minimap .hm-frame::after { inset: 0; border-radius: 10px; box-shadow: inset 0 0 18px rgba(0, 0, 0, 0.45); }
+#hl-minimap .hm-frame:hover { box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35), 0 0 0 2px rgba(244, 236, 220, 0.4); }
+#hl-minimap .hm-n { border-radius: 50%; width: 17px; height: 17px; margin-left: -8.5px; top: 4px; background: rgba(12, 10, 8, 0.7); color: var(--uc-ink); box-shadow: none; }
+#hl-minimap .hm-fish { background: rgba(12, 10, 8, 0.55); box-shadow: none; }
+
+/* kartu tangkapan */
+#fishing-hud .fh-card {
+    clip-path: none;
+    border-radius: 10px;
+    background: rgba(14, 12, 10, 0.78);
+    -webkit-backdrop-filter: var(--uc-blur);
+    backdrop-filter: var(--uc-blur);
+    box-shadow: 0 18px 44px rgba(0, 0, 0, 0.45);
+    overflow: hidden;
+}
+#fishing-hud .fh-card::before { left: 0; right: 0; height: 2px; box-shadow: none; opacity: 0.9; }
+#fishing-hud .fh-card-main { border-top: 1px solid rgba(255, 255, 255, 0.06); border-bottom: 1px solid rgba(255, 255, 255, 0.06); }
+#fishing-hud .fh-creel,
+.fh-creel { border-color: transparent; background: rgba(12, 10, 8, 0.55); -webkit-backdrop-filter: var(--uc-blur); backdrop-filter: var(--uc-blur); box-shadow: none; }
+.fh-creel:hover { border-color: transparent; background: rgba(30, 26, 22, 0.7); }
+
+/* label ikan / benda di tanah */
+.fd-tag { border-color: transparent; border-radius: var(--uc-r-sm); background: rgba(12, 10, 8, 0.62); -webkit-backdrop-filter: var(--uc-blur); backdrop-filter: var(--uc-blur); box-shadow: inset 2px 0 0 var(--rc, transparent); }
+.fd-tag.near { border-color: transparent; background: rgba(20, 17, 14, 0.82); }
+
+/* panel masak di api unggun */
+#fc-panel { border-color: transparent; background: rgba(14, 12, 10, 0.78); -webkit-backdrop-filter: var(--uc-blur); backdrop-filter: var(--uc-blur); box-shadow: 0 18px 44px rgba(0, 0, 0, 0.45); }
+#fc-panel .fcp-row { border-color: transparent; background: rgba(255, 255, 255, 0.04); }
+#fc-panel .fcp-prow { border-color: transparent; }
+#fc-panel .fcp-btn.eat { background: var(--uc-cream); color: var(--uc-dark); box-shadow: none; }
+#fc-panel .fcp-btn.store { border-color: transparent; background: rgba(255, 255, 255, 0.09); color: var(--uc-ink); }
+#fc-panel .fcp-btn:disabled { border-color: transparent; }
+#fc-panel .fcp-add,
+#fc-panel .fcp-back { border-color: transparent; background: rgba(255, 255, 255, 0.07); color: var(--uc-ink); }
+#fish-eat-prompt .fe-store { border-left-color: rgba(255, 255, 255, 0.08); }
+
+/* menu jeda & toast umum di game */
+#pset-overlay { background: rgba(8, 7, 6, 0.6); }
+
+/* =========================================================
+   PETUNJUK KEYBOARD
+   - di dalam tombol: keycap tidak boleh menyusut & menimpa label
+   - di tombol sempit (aksi skin): keycap disembunyikan, footer sudah memberi petunjuk
+   - di perangkat sentuh: semua keycap disembunyikan (kecuali kbd.pk yang punya simbol tombol sentuh sendiri)
+   ========================================================= */
+#fish-bag .inv-act > kbd,
+#fish-bag .inv-close > kbd,
+.rod-pv-close > kbd { flex: none; }
+#fish-bag .inv-act > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+#fish-bag .inv-detail.skin .inv-dacts .inv-act kbd,
+#fish-bag .rod-pv-acts .inv-act kbd { display: none; }
+
+@media (hover: none) and (pointer: coarse) {
+    kbd:not(.pk) { display: none !important; }
+    #fish-bag .inv-foot { display: none !important; }
+    #fish-bag .inv-close { padding: 0 11px; }
+}
+body.touch-ui kbd:not(.pk) { display: none !important; }
+body.touch-ui #fish-bag .inv-foot { display: none !important; }
+
+/* label kelangkaan di detail: teks berwarna di atas latar tipis, tanpa garis */
+#fish-bag .inv-drar { border-color: transparent !important; border-radius: 3px; background: color-mix(in srgb, var(--rc, #fff) 14%, transparent); }

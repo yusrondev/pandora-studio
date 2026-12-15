@@ -424,6 +424,14 @@ const SettingsPanel = {
             const commit = () => {
                 const v = input.value.trim();
                 if (!v || v === PandoraNet.playerName) { input.value = PandoraNet.playerName || ''; return; }
+                // akun Google: nama milik akun di server (yang dilihat pemain lain), bukan nama lokal perangkat ini
+                const A = window.PandoraAccount;
+                if (A && A.isUser && A.isUser()) {
+                    if (v.length < 3) { input.value = PandoraNet.playerName || ''; return; }
+                    A.setUsername(v);
+                    setTimeout(syncInput, 1500);   // ditolak server (nama tidak valid): kembali ke nama akun
+                    return;
+                }
                 PandoraNet.playerName = v;
                 window.dispatchEvent(new CustomEvent('pandora:player-name', { detail: v }));
             };
@@ -431,6 +439,12 @@ const SettingsPanel = {
             input.addEventListener('keyup', (e) => e.stopPropagation());
             input.addEventListener('change', commit);
             input.addEventListener('blur', commit);
+            // nama berubah dari tempat lain (profil, balasan server): kolom ikut diperbarui
+            function syncInput() {
+                if (!input.isConnected) { window.removeEventListener('pandora:player-name', syncInput); return; }
+                if (document.activeElement !== input) input.value = PandoraNet.playerName || '';
+            }
+            window.addEventListener('pandora:player-name', syncInput);
             row.append(label, input);
             body.appendChild(row);
         }

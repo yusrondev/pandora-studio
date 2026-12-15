@@ -36,7 +36,7 @@
         mode: 'off', tool: 'raise', cliffH: 10, layer: 0, size: 6, strength: 0.5, falloff: 0.55, gauge: 1.6, plant: 0,
         fdens: 1, fscale: 1, fvar: 0.35, shape: 'natural', rough: 0.65, strokeSeed: 1, invert: false, objOnly: false,
         hblend: 0.55, nmul: 1, macro: 0.7, grass: true, gdens: 1, gh: 1, grng: 1, bugD: 1, autoPl: true,
-        fishOn: true, fishD: 1, fishS: 1.8, showLines: true, leafTone: 0, recolor: false
+        fishOn: true, fishD: 1, fishS: 1.33, /* pembiasan air: ikan di dalam air tampak ~1,33x lebih besar (indeks bias air); di udara kembali ukuran asli = angka cm di kartu. Tetap, tidak disimpan per map */ showLines: true, leafTone: 0, recolor: false
     };
     TP.S = S;
     TP.LAYERS = LAYERS;
@@ -3150,9 +3150,9 @@ ${swLite()}${SW_GLSL}`)
  float cov = smoothstep(sF - .003, sF + .008, sE), thick = clamp((sE - sF)/.06, 0., 1.);
  float lc = swLace(vWP - vFl*uTime*.04, uTime);
  float foamA = 0.; // busa bibir air dimatikan; hanya busa dari objek/karakter di bawah
- float wet = smoothstep(-sRm - .012, -sRm*.6, sE);                         // pasir basah sampai jangkauan terjauh
+ float wet = 0.; // efek pasir basah di tepian air dimatikan (tanpa pita gelap / bekas basah)
  float gloss = (1. - cov)*(1. - sw.y)*clamp((sE + sR)/max(sF + sR, .002), 0., 1.); // baru ditinggal air: mengilap
- gloss = max(gloss*.9, wet*.22);
+ gloss = 0.; // tanpa kilap basah setelah air surut
  vec2 swGr = vec2(0.);
  for(int i = 0; i < 4; i++){ vec4 O = uSObj[i]; if(O.z <= 0.) continue; vec2 dv = vWP - O.xy; float d = length(dv) + 1e-3;
   // kaki di lapisan air tipis: hanya riak kecil (tanpa busa / bercak bundar; bekas kaki basah: wet-footprints.js)
@@ -3160,7 +3160,7 @@ ${swLite()}${SW_GLSL}`)
  for(int i = 0; i < 16; i++){ vec4 W = uWake[i]; float age = uTime - W.z; if(age < 0. || age > 2.) continue; vec2 dv = vWP - W.xy; float d = length(dv) + 1e-3, x = d - (.1 + age*.8);
   float rim = exp(-x*x/(.01 + age*.05))*(1. - age*.5)*W.w; foamA = max(foamA, rim*cov*.6*lc); swGr += dv/d*sin(x*30.)*rim*cov*.4; }
  for(int i = 0; i < 2; i++){ vec4 S2 = uSplash[i]; float age = uTime - S2.z; if(age < 0. || age > 3.) continue; float d = length(vWP - S2.xy), r = .2 + (.3 + age*.5)*S2.w, k = 1. - age/3.;
-  foamA = max(foamA, smoothstep(r, r*.3, d)*k*k*.7*lc); wet = max(wet, smoothstep(r*1.4, r*.6, d)*k); }
+  foamA = max(foamA, smoothstep(r, r*.3, d)*k*k*.7*lc); }
  swGr += (texture(uWN, vWP*.6 + uTime*vec2(.03, .02)).xy*2. - 1.)*.12*thick*cov;           // riak halus di lapisan air
  foamA *= smoothstep(.5, .85, vNy); // tebing curam: pola dari atas memanjang tegak, jadi busa diredam
  float filmA = cov*(.12 + .22*thick);
@@ -3470,7 +3470,8 @@ ${swLite()}${SW_GLSL}`)
 
     /* ---------- ikan: instanced, berenang dengan gelombang badan; tiap jenis punya mesh & perilaku sendiri
      * (bergerombol, menahan posisi melawan arus, mencari makan di dasar, diam di dasar) ---------- */
-    const FISH_MAX = 90;
+    const FISH_MAX = 90;          // batas ikan satu pemain (ponsel 40)
+    const FISH_MAX_MP = 360;      // batas total saat populasi dilipatgandakan untuk banyak pemain (ponsel 160); juga kapasitas mesh per jenis
     const FISH_SP = [
         { n: 'Wader', dep: 0.085, wid: 0.42, blunt: 0.75, back: [0.26, 0.32, 0.28], flank: [0.8, 0.82, 0.8], belly: [0.92, 0.92, 0.88], stripe: [0.12, 0.13, 0.12], tail: 'fork', dors: 'short', size: [0.1, 0.17], depth: [0.06, 0.22], spd: [0.35, 1.6], turn: 4.5, school: 1, min: 0.2 },
         { n: 'Trout', dep: 0.11, wid: 0.52, blunt: 0.7, back: [0.16, 0.2, 0.13], flank: [0.62, 0.64, 0.55], belly: [0.86, 0.86, 0.8], spots: 0.14, band: [0.75, 0.48, 0.45], tail: 'fork', dors: 'short', size: [0.28, 0.55], depth: [0.3, 0.55], spd: [0.2, 1.5], turn: 3, rheo: 1, min: 0.35 },
@@ -3656,30 +3657,29 @@ ${swLite()}${SW_GLSL}`)
     };
     const fishGroup = new THREE.Group(); fishGroup.name = 'TerraFish'; scene.add(fishGroup);
     const fishMeshes = FISH_SP.map((P, k) => {
-        P.seed = k * 1.7; const g = makeFishGeo(P), ph = new THREE.InstancedBufferAttribute(new Float32Array(FISH_MAX * 4), 4); ph.setUsage(THREE.DynamicDrawUsage); g.setAttribute('aPh', ph);
-        const m = new THREE.InstancedMesh(g, fishMat, FISH_MAX); m.count = 0; m.frustumCulled = false; m.castShadow = false; m.receiveShadow = true; m.userData.ph = ph;
+        P.seed = k * 1.7; const g = makeFishGeo(P), ph = new THREE.InstancedBufferAttribute(new Float32Array(FISH_MAX_MP * 4), 4); ph.setUsage(THREE.DynamicDrawUsage); g.setAttribute('aPh', ph);
+        const m = new THREE.InstancedMesh(g, fishMat, FISH_MAX_MP); m.count = 0; m.frustumCulled = false; m.castShadow = false; m.receiveShadow = true; m.userData.ph = ph;
         m.name = 'TerraFish_' + P.n; m.raycast = noRay; fishGroup.add(m); return m;
     });
     const FISH = [];
     const wAt = (x, z) => { const seg = SEG(), size = SIZE(), i = Math.round((x / size + 0.5) * seg), j = Math.round((z / size + 0.5) * seg); if (i < 1 || j < 1 || i >= seg || j >= seg) return -1; const o = j * VNW + i, w = WL[o]; return w === w ? w - HA()[o * 3 + 1] : -1; };
     // Tambah / kurangi ikan sesuai banyaknya air; jenis dipilih dari habitat di titik muncul
-    function fishSync() {
-        ensureWL();
-        if (!S.fishOn || !wlBox || !TP.ready) { FISH.length = 0; fishMeshes.forEach(m => { m.count = 0; }); return; }
-        // multiplayer: ikan hanya dibuat oleh host; pemain lain menerima daftar ikan dari host (js/multiplayer)
-        if (TP.fishNetRole === 'client') { if (TP._fishUI) TP._fishUI(); return; }
-        const Hp = HA(), seg = SEG(), size = SIZE();
+    // target ekor per jenis untuk kelipatan pemain sekarang (fishMul)
+    function fishWant() {
+        const Hp = HA();
         const deep = []; for (let j = wlBox[1]; j <= wlBox[3]; j += 2) for (let i = wlBox[0]; i <= wlBox[2]; i += 2) { const o = j * VNW + i, w = WL[o]; if (w === w && w - Hp[o * 3 + 1] > 0.3) deep.push(o); }
         // target per jenis = populasi (ekor) di pengaturan map; total dibatasi daya tampung air (luas air x "Daya
         // tampung") dan batas perangkat. Bila melebihi, semua jenis dikurangi sebanding (minimal 1 ekor per jenis aktif).
-        const cap = Math.min(MOBILE ? 40 : FISH_MAX, Math.max(4, Math.round(deep.length / 12 * S.fishD)));
-        fishCap = cap;
-        let wantK = FISH_SP.map(P => { const c = fishCfgOf(P.n); return c.on ? c.n : 0; });
+        // multiplayer: populasi & daya tampung dikali jumlah pemain (4 pemain = 4x ikan), dibatasi FISH_MAX_MP
+        const cap = Math.min(MOBILE ? Math.min(40 * fishMul, 160) : Math.min(FISH_MAX * fishMul, FISH_MAX_MP), Math.max(4, Math.round(deep.length / 12 * S.fishD * fishMul)));
+        let wantK = FISH_SP.map(P => { const c = fishCfgOf(P.n); return c.on ? c.n * fishMul : 0; });
         const tot = wantK.reduce((a, b) => a + b, 0);
         if (tot > cap) { const k = cap / tot; wantK = wantK.map(v => v > 0 ? Math.max(1, Math.floor(v * k)) : 0); }
-        for (let i = FISH.length - 1; i >= 0; i--) if (wAt(FISH[i].x, FISH[i].z) < 0.18) FISH.splice(i, 1);
-        const have = FISH_SP.map(() => 0); FISH.forEach(f => have[f.k]++);
-        for (let i = FISH.length - 1; i >= 0; i--) { const k = FISH[i].k; if (have[k] > wantK[k]) { FISH.splice(i, 1); have[k]--; } }
+        return { cap, wantK, deep };
+    }
+    // munculkan ikan baru sampai have[k] mencapai wantK[k]; jenis dipilih dari habitat di titik muncul
+    function fishSpawn(wantK, have, deep) {
+        const Hp = HA(), seg = SEG(), size = SIZE();
         let guard = 0;
         for (let k = 0; k < FISH_SP.length; k++) {
             const P = FISH_SP[k], sizeK = fishCfgOf(P.n).size;
@@ -3700,9 +3700,50 @@ ${swLite()}${SW_GLSL}`)
                 }
             }
         }
+    }
+    function fishSync() {
+        ensureWL();
+        if (!S.fishOn || !wlBox || !TP.ready) { FISH.length = 0; fishMeshes.forEach(m => { m.count = 0; }); return; }
+        // multiplayer: ikan hanya dibuat oleh host; pemain lain menerima daftar ikan dari host (js/multiplayer)
+        if (TP.fishNetRole === 'client') { if (TP._fishUI) TP._fishUI(); return; }
+        const W = fishWant();
+        if (!W) return;
+        const { cap, deep } = W; let wantK = W.wantK;
+        fishCap = cap;
+        for (let i = FISH.length - 1; i >= 0; i--) if (wAt(FISH[i].x, FISH[i].z) < 0.18) FISH.splice(i, 1);
+        const have = FISH_SP.map(() => 0); FISH.forEach(f => have[f.k]++);
+        // kelebihan dibuang (mis. pemain keluar), ikan yang sedang dipatuk / dipinjam umpan pemain lain dibiarkan
+        for (let i = FISH.length - 1; i >= 0; i--) { const f = FISH[i], k = f.k; if (have[k] > wantK[k] && !f.owner && !f.claimed && !f.own) { FISH.splice(i, 1); have[k]--; } }
+        fishSpawn(wantK, have, deep);
         if (TP._fishUI) TP._fishUI();
     }
-    let fishCap = 0, fishSeq = 1;
+    let fishCap = 0, fishSeq = 1, fishMul = 1;
+    // jumlah pemain di permainan online (dipanggil host): populasi ikan ikut berlipat, 1 = main sendiri
+    // Selama satu permainan kelipatan hanya bisa naik: pemain putus / keluar sebentar tidak membuat kolam dihitung ulang
+    // (fishSync mengisi ulang ikan yang sudah ditangkap, jadi populasi terasa "reset"). Pemain baru: hanya selisihnya
+    // yang ditambahkan, ikan yang sudah ditangkap tetap hilang. reset = permainan selesai, kembali ke 1x.
+    TP.setFishPlayers = (n, reset) => {
+        const m = Math.max(1, Math.min(8, Math.round(+n) || 1));
+        if (reset) { if (m === fishMul) return; fishMul = m; if (TP.ready) fishSync(); return; }
+        if (m <= fishMul) return;
+        const old = fishMul; fishMul = m;
+        if (TP.ready && TP.fishNetRole !== 'client') fishGrow(old);
+    };
+    // tambah ikan sebanyak selisih target kelipatan lama -> baru (per jenis), tanpa mengisi ulang yang sudah tertangkap
+    function fishGrow(oldMul) {
+        ensureWL();
+        if (!S.fishOn || !wlBox) return;
+        const now = fishMul;
+        fishMul = oldMul; const before = fishWant();
+        fishMul = now; const after = fishWant();
+        if (!before || !after) return;
+        const add = after.wantK.map((v, k) => Math.max(0, v - before.wantK[k]));
+        const have = FISH_SP.map(() => 0); FISH.forEach(f => have[f.k]++);
+        fishSpawn(have.map((h, k) => h + add[k]), have, after.deep);
+        fishCap = after.cap;
+        if (TP._fishUI) TP._fishUI();
+    }
+    TP.fishPlayers = () => fishMul;
     // nomor unik ikan untuk sinkron multiplayer (ikan yang dikembalikan ke air tanpa nomor diberi nomor baru)
     TP.fishNewId = () => fishSeq++;
     TP.fishResync = () => fishSync();
@@ -4310,6 +4351,7 @@ float wetK(){ float sub = smoothstep(uWetW + .05, uWetW - .01, vWetY); // terend
         _fcnt.fill(0);
         for (const f of FISH) {
             if (f.y !== f.y) continue;
+            if (_fcnt[f.k] >= FISH_MAX_MP) continue;
             const m = fishMeshes[f.k], c = _fcnt[f.k]++, ph = m.userData.ph.array, L = f.s * S.fishS;
             _fe.set(f.pitch, Math.PI / 2 - f.h, (f.bd || 0) * -0.35); _fq.setFromEuler(_fe); _s.setScalar(L); _p.set(f.x, f.y, f.z);
             m.setMatrixAt(c, _m.compose(_p, _fq, _s)); const wl2 = WL[gIdx(f.x, f.z)];
@@ -4758,7 +4800,7 @@ float wetK(){ float sub = smoothstep(uWetW + .05, uWetW - .01, vWetY); // terend
         const wat = serializeWater();
         const isDefault = !anyW && !anyR && masks.every(m => !m) && !Object.keys(plants).length && !wat.water && !wat.gb && !CLINES.length;
         if (isDefault) return null;
-        return { v: 1, spl: SPL, nl: NL, splat, rut: anyR ? pack(RM, 1) : null, rutN: RUT, masks, plants, plantsAuto, plantsTone, layers, water: wat.water, gb: wat.gb, cl: CLINES.map(l => l.p.map(r2)), look: { hblend: S.hblend, nmul: S.nmul, macro: S.macro, gdens: S.gdens, gh: S.gh, grng: S.grng, bugD: S.bugD, fishOn: S.fishOn, fishD: S.fishD, fishS: S.fishS, fishCfg: S.fishCfg ? JSON.parse(JSON.stringify(S.fishCfg)) : undefined } };
+        return { v: 1, spl: SPL, nl: NL, splat, rut: anyR ? pack(RM, 1) : null, rutN: RUT, masks, plants, plantsAuto, plantsTone, layers, water: wat.water, gb: wat.gb, cl: CLINES.map(l => l.p.map(r2)), look: { hblend: S.hblend, nmul: S.nmul, macro: S.macro, gdens: S.gdens, gh: S.gh, grng: S.grng, bugD: S.bugD, fishOn: S.fishOn, fishD: S.fishD, fishCfg: S.fishCfg ? JSON.parse(JSON.stringify(S.fishCfg)) : undefined } };
     };
     function resetAll() {
         W.fill(0); RM.fill(128); OM.forEach(m => m.fill(0)); FL.forEach(l => { l.length = 0; }); setLines(null); colDirty = true;
@@ -4784,7 +4826,7 @@ float wetK(){ float sub = smoothstep(uWetW + .05, uWetW - .01, vWetY); // terend
                 });
                 if (Array.isArray(data.layers)) data.layers.forEach((l, i) => { if (LAYERS[i] && Array.isArray(l)) { LAYERS[i].scale = +l[0] || LAYERS[i].scale; LAYERS[i].n = Number.isFinite(+l[1]) ? +l[1] : LAYERS[i].n; } });
                 else LAYERS.forEach((l, i) => { l.scale = LAYER_DEFAULTS[i][0]; l.n = LAYER_DEFAULTS[i][1]; });
-                if (data.look) ['hblend', 'nmul', 'macro', 'gdens', 'gh', 'grng', 'bugD', 'fishD', 'fishS'].forEach(k => { if (Number.isFinite(+data.look[k])) S[k] = +data.look[k]; });
+                if (data.look) ['hblend', 'nmul', 'macro', 'gdens', 'gh', 'grng', 'bugD', 'fishD'].forEach(k => { if (Number.isFinite(+data.look[k])) S[k] = +data.look[k]; });
                 // pengaturan ikan per jenis: map lama tanpa data ini memakai bawaan (semua jenis, populasi sesuai kelangkaan)
                 S.fishCfg = {};
                 if (data.look && data.look.fishCfg && typeof data.look.fishCfg === 'object') Object.keys(data.look.fishCfg).forEach(n => {
@@ -5741,7 +5783,6 @@ float wetK(){ float sub = smoothstep(uWetW + .05, uWetW - .01, vWetY); // terend
         // Ikan
         const fsl = $('#tp-fish-sliders');
         slider(fsl, 'fishD', 'Daya tampung air', 0.2, 3, 0.1, v => v.toFixed(1) + 'x', () => { fishSync(); fishTotalUI(); });
-        slider(fsl, 'fishS', 'Ukuran ikan', 0.5, 5, 0.1, v => v.toFixed(1) + 'x');
         // Daftar jenis ikan di danau/sungai map ini: centang, populasi (ekor), ukuran per jenis
         const fsp = $('#tp-fish-species');
         function fishTotalUI() {

@@ -83,6 +83,10 @@ class Client {
         this.ready = false;
         this.game = '';          // game yang sedang dibuka (dari 'hello'): daftar pemain online per game
         this.present = false;    // true setelah 'hello': tampil di daftar Pemain Online
+        this.pid = '';           // id perangkat (dari 'hello'): sambungan lama perangkat yang sama tidak ikut terdaftar
+        this.helloAt = 0;
+        this.activity = null;    // { act: 'solo', where } saat bermain sendiri (tanpa room)
+        this.dmHits = [];
         this.lastInviteAt = 0;
         this.msgWindowStart = Date.now();
         this.msgCount = 0;
@@ -98,6 +102,15 @@ class Client {
         this.rtcHits = this.rtcHits.filter(t => now - t < 5000);
         if (this.rtcHits.length >= 120) return false;
         this.rtcHits.push(now);
+        return true;
+    }
+
+    // pesan pribadi dari lobby: 8 per 10 detik
+    dmRateOk() {
+        const now = Date.now();
+        this.dmHits = this.dmHits.filter(t => now - t < 10000);
+        if (this.dmHits.length >= 8) return false;
+        this.dmHits.push(now);
         return true;
     }
 
@@ -214,9 +227,99 @@ function makeCode() {
 
 function publicPlayer(c) {
     const p = { id: c.id, name: c.name, char: c.char, ready: c.ready };
+    if (c.gear) p.gear = c.gear;
     if (c.voice) p.vc = c.voice;
     if (c.user) { p.acc = 1; if (c.user.avatar) p.av = c.user.avatar; }
     return p;
+}
+
+// ---------- Mode challenge ----------
+// Aturan room dipilih host di lobby. 'free' = free roam tanpa aturan. Challenge lain berjalan dengan timer;
+// skor dihitung server dari tangkapan ('fnote') yang dikirim pemain, pemenang & peringkat diumumkan di akhir.
+//   target: pertama yang menangkap jenis ikan 'sp' menang (waktu habis = tidak ada pemenang)
+//   most  : tangkapan terbanyak saat waktu habis (seri: total berat)
+//   heavy : ikan terberat (satu ekor) saat waktu habis
+const CH_MODES = ['free', 'target', 'most', 'heavy'];
+const CH_MINUTES = [3, 5, 10, 15];
+const CH_BACK_MS = 10000;   // challenge selesai: papan peringkat tampil sebentar lalu semua kembali ke lobby
+function cleanRule(r, prev) {
+    const base = prev || { mode: 'free', sp: null, min: 5 };
+    if (!r || typeof r !== 'object') return base;
+    const mode = CH_MODES.includes(r.mode) ? r.mode : base.mode;
+    const min = CH_MINUTES.includes(+r.min) ? +r.min : base.min;
+    const sp = r.sp == null ? base.sp : cleanId(r.sp, null);
+    return { mode, sp: mode === 'target' ? (sp || 'Mas') : sp, min };
+}
+function chScore(ch, c) {
+    let s = ch.scores.get(c.id);
+    if (!s) { s = { id: c.id, name: c.name, char: c.char, n: 0, g: 0, best: 0, bestSp: null, hit: 0 }; ch.scores.set(c.id, s); }
+    s.name = c.name;
+    return s;
+}
+function chRanking(ch) {
+    const list = Array.from(ch.scores.values());
+    const key = s => ch.mode === 'heavy' ? [s.best, s.n] : [s.n, s.g];
+    list.sort((a, b) => {
+        if (ch.winner) { if (a.id === ch.winner) return -1; if (b.id === ch.winner) return 1; }
+        const ka = key(a), kb = key(b);
+        return (kb[0] - ka[0]) || (kb[1] - ka[1]) || (a.hit - b.hit);
+    });
+    return list.map(s => ({ id: s.id, name: s.name, char: s.char, n: s.n, g: s.g, best: s.best, bestSp: s.bestSp }));
+}
+function chPublic(room) {
+    const ch = room.ch;
+    if (!ch) return null;
+    return { mode: ch.mode, sp: ch.sp, min: ch.min, left: Math.max(0, ch.endsAt - Date.now()), done: ch.done, winner: ch.winner || null, reason: ch.reason || null, rank: chRanking(ch) };
+}
+function chStart(room) {
+    chStop(room);
+    const r = room.rule || { mode: 'free' };
+    if (r.mode === 'free') return;
+    const ch = { mode: r.mode, sp: r.sp, min: r.min, endsAt: Date.now() + r.min * 60000, scores: new Map(), done: false, winner: null, timer: null };
+    room.ch = ch;
+    room.members.forEach(c => chScore(ch, c));
+    ch.timer = setTimeout(() => chFinish(room, 'time'), r.min * 60000);
+}
+function chStop(room) {
+    if (room.ch) { clearTimeout(room.ch.timer); clearTimeout(room.ch.backTimer); }
+    room.ch = null;
+}
+// permainan selesai, semua pemain kembali ke lobby (host menekan "Kembali ke Lobby" atau challenge berakhir)
+function endMatch(room) {
+    if (!room.started) return;
+    // Pemain yang baru selesai bermain bersama tetap Ready: host bisa langsung memilih map berikutnya
+    room.started = false;
+    chStop(room);
+    broadcast(room, { t: 'end' });
+    syncRoom(room);
+    roomPresenceChanged(room);
+}
+function chFinish(room, reason) {
+    const ch = room.ch;
+    if (!ch || ch.done) return;
+    ch.done = true;
+    ch.reason = reason;
+    clearTimeout(ch.timer); ch.timer = null;
+    ch.endsAt = Date.now();
+    // waktu habis: pemenang = peringkat teratas yang punya skor (mode buru ikan tanpa tangkapan target = tanpa pemenang)
+    if (!ch.winner && ch.mode !== 'target') {
+        const top = chRanking(ch)[0];
+        if (top && (ch.mode === 'heavy' ? top.best > 0 : top.n > 0)) ch.winner = top.id;
+    }
+    broadcast(room, Object.assign({ t: 'ch-end', back: CH_BACK_MS }, chPublic(room)));
+    ch.backTimer = setTimeout(() => { if (room.ch === ch) endMatch(room); }, CH_BACK_MS);
+}
+// tangkapan pemain (pesan 'fnote' yang juga diteruskan ke pemain lain sebagai notifikasi)
+function chCatch(room, client, msg) {
+    const ch = room.ch;
+    if (!ch || ch.done) return;
+    const g = Math.max(0, Math.min(500000, Math.round(+msg.g || 0)));
+    const sp = cleanId(msg.sp, '');
+    const s = chScore(ch, client);
+    s.n++; s.g += g; s.hit = Date.now();
+    if (g > s.best) { s.best = g; s.bestSp = sp; }
+    if (ch.mode === 'target' && sp === ch.sp) { ch.winner = client.id; chFinish(room, 'target'); return; }
+    broadcast(room, { t: 'ch', left: Math.max(0, ch.endsAt - Date.now()), rank: chRanking(ch), by: client.id, sp, g });
 }
 
 function roomSnapshot(room) {
@@ -232,6 +335,8 @@ function roomSnapshot(room) {
         started: room.started,
         isPublic: room.isPublic,
         max: MAX_PLAYERS,
+        rule: room.rule || { mode: 'free', sp: null, min: 5 },
+        ch: room.started ? chPublic(room) : null,
         players: room.members.map(publicPlayer)
     };
 }
@@ -249,6 +354,7 @@ function syncRoom(room) {
 function seatCount(room) { return room.members.length + room.away.size; }
 
 function dropRoom(room) {
+    chStop(room);
     room.away.forEach(seat => clearTimeout(seat.timer));
     room.away.clear();
     rooms.delete(room.code);
@@ -257,7 +363,7 @@ function dropRoom(room) {
 // Kursi pemain yang terputus: disimpan sampai ia masuk lagi atau waktunya habis
 function holdSeat(room, client) {
     const key = client.seatKey;
-    const seat = { id: client.id, name: client.name, char: client.char, ready: client.ready };
+    const seat = { id: client.id, name: client.name, char: client.char, gear: client.gear, ready: client.ready };
     seat.timer = setTimeout(() => {
         room.away.delete(key);
         if (!seatCount(room)) dropRoom(room);
@@ -319,6 +425,7 @@ function resumeSeat(client, code, key) {
         client.id = seat.id;
         client.name = client.user ? cleanName(client.user.username, seat.name) : seat.name;
         client.char = seat.char;
+        if (seat.gear) client.gear = seat.gear;
         client.ready = seat.ready;
         client.seatKey = key;
         client.room = room;
@@ -348,30 +455,67 @@ function listRooms(game) {
 const presenceTimers = new Map();   // game -> timeout
 
 function presenceStatus(c) {
-    if (!c.room) return 'lobby';
+    if (!c.room) return c.activity && c.activity.act === 'solo' ? 'playing' : 'lobby';
     return c.room.started ? 'playing' : 'room';
 }
 
-function onlineList(game) {
-    const list = [];
+// Map yang sedang dimainkan / dipilih (untuk keterangan "Bermain di <map>")
+function presenceWhere(c) {
+    if (c.room) return c.room.stageName || c.room.stage || null;
+    return c.activity && c.activity.where ? c.activity.where : null;
+}
+
+// Satu orang = satu baris: akun yang sama / perangkat yang sama hanya diwakili sambungan terbarunya
+// (tab lama atau soket yang belum terdeteksi putus tidak muncul sebagai pemain lain)
+function presenceKey(c) {
+    if (c.user) return 'u' + c.user.id;
+    if (c.pid) return 'd' + c.pid;
+    return 'c' + c.id;
+}
+
+function onlineEntries(game) {
+    const byKey = new Map();
     clients.forEach(c => {
         if (c.closed || !c.present || c.game !== game) return;
+        const key = presenceKey(c);
+        const prev = byKey.get(key);
+        if (!prev || c.helloAt >= prev.helloAt) byKey.set(key, c);
+    });
+    const list = [];
+    byKey.forEach((c, key) => {
         list.push({
-            id: c.id, name: c.name, char: c.char, status: presenceStatus(c),
-            acc: c.user ? 1 : undefined, av: c.user && c.user.avatar ? c.user.avatar : undefined,
-            room: c.room ? c.room.code : null,
-            roomPlayers: c.room ? c.room.members.length : 0
+            key,
+            p: {
+                id: c.id, name: c.name, char: c.char, status: presenceStatus(c),
+                acc: c.user ? 1 : undefined, av: c.user && c.user.avatar ? c.user.avatar : undefined,
+                room: c.room ? c.room.code : null,
+                roomPlayers: c.room ? c.room.members.length : 0,
+                where: presenceWhere(c) || undefined,
+                solo: !c.room && c.activity && c.activity.act === 'solo' ? 1 : undefined
+            }
         });
     });
-    return list.slice(0, 200);
+    return list;
+}
+
+// Daftar untuk satu penerima: dirinya sendiri (akun / perangkat yang sama) tidak ikut
+function onlineFor(entries, viewer) {
+    const own = presenceKey(viewer);
+    return entries.filter(e => e.key !== own && e.p.id !== viewer.id).map(e => e.p).slice(0, 300);
+}
+
+function onlineList(game, viewer) {
+    return onlineFor(onlineEntries(game), viewer);
 }
 
 function presenceChanged(game) {
     if (presenceTimers.has(game)) return;
     presenceTimers.set(game, setTimeout(() => {
         presenceTimers.delete(game);
-        const text = JSON.stringify({ t: 'online', players: onlineList(game) });
-        clients.forEach(c => { if (!c.closed && c.present && c.game === game) c.send(text); });
+        const entries = onlineEntries(game);
+        clients.forEach(c => {
+            if (!c.closed && c.present && c.game === game) c.send({ t: 'online', you: c.id, players: onlineFor(entries, c) });
+        });
     }, 400));
 }
 
@@ -610,10 +754,13 @@ function cleanSave(d) {
         rods: Array.from(new Set(ids(d.rods))),
         baits: Array.from(new Set(ids(d.baits))),
         rodBait: {},
+        skins: Array.from(new Set(ids(d.skins))),
+        rodSkin: {},
         rod: cleanId(d.rod, '') || null,
         stats: {}
     };
     if (d.rodBait && typeof d.rodBait === 'object') Object.keys(d.rodBait).slice(0, 64).forEach(k => { const v = cleanId(d.rodBait[k], ''); if (v) out.rodBait[cleanId(k, 'x')] = v; });
+    if (d.rodSkin && typeof d.rodSkin === 'object') Object.keys(d.rodSkin).slice(0, 64).forEach(k => { const v = cleanId(d.rodSkin[k], ''); if (v && out.skins.includes(v)) out.rodSkin[cleanId(k, 'x')] = v; });
     if (d.stats && typeof d.stats === 'object') ['caught', 'sold', 'earned', 'playSec'].forEach(k => { if (d.stats[k] != null) out.stats[k] = intIn(d.stats[k], 1e12); });
     // rekor & koleksi: { jenis: angka } / { jenis: 1 }
     ['best', 'seen'].forEach(key => {
@@ -633,6 +780,21 @@ function cleanSave(d) {
         });
         out[key] = o;
     });
+    // isi tas ikan (dibawa ke permainan berikutnya): { id, sp, cm, kg, t, ck?, gift? }
+    if (Array.isArray(d.items)) {
+        const num = (v, max) => { const n = Number(v); return isFinite(n) ? Math.max(0, Math.min(max, Math.round(n * 100) / 100)) : 0; };
+        out.items = d.items.slice(0, 60).map(it => {
+            if (!it || typeof it !== 'object') return null;
+            const sp = cleanId(it.sp, '');
+            if (!sp) return null;
+            const e = { id: cleanId(it.id, '') || crypto.randomBytes(4).toString('hex'), sp, cm: num(it.cm, 1000), kg: num(it.kg, 10000), t: Math.floor(num(it.t, 1e14)) };
+            if (it.ck != null) e.ck = num(it.ck, 10);
+            if (it.gift) e.gift = 1;
+            return e;
+        }).filter(Boolean);
+        out.show = cleanId(d.show, '') || null;
+        out.count = Math.max(0, Math.min(1e9, Math.floor(Number(d.count) || 0)));
+    }
     const json = JSON.stringify(out);
     return json.length <= SAVE_MAX_BYTES ? json : null;
 }
@@ -730,7 +892,12 @@ function handleMessage(client, msg, raw) {
             client.game = cleanId(msg.game, '');
             client.name = client.user ? cleanName(client.user.username, client.name) : cleanName(msg.name, client.name || 'Pemain');
             if (msg.char != null && !(room && room.started)) client.char = cleanId(msg.char, client.char);
+            if (msg.gear != null) client.gear = cleanId(msg.gear, null);
             client.present = true;
+            client.helloAt = Date.now();
+            if (msg.pid != null) client.pid = cleanId(msg.pid, '');
+            // aktivitas: 'solo' = sedang bermain sendiri di map tertentu, selain itu di lobby
+            client.activity = msg.act === 'solo' ? { act: 'solo', where: msg.where == null ? null : cleanName(msg.where, null) } : null;
             if (oldGame !== client.game) presenceChanged(oldGame);
             presenceChanged(client.game);
             if (room) syncRoom(room);
@@ -738,7 +905,7 @@ function handleMessage(client, msg, raw) {
         }
 
         case 'who':
-            client.send({ t: 'online', players: onlineList(client.game) });
+            client.send({ t: 'online', you: client.id, players: onlineList(client.game, client) });
             return;
 
         // Undang pemain online lain ke room pengirim
@@ -758,6 +925,21 @@ function handleMessage(client, msg, raw) {
             return;
         }
 
+        // Pesan pribadi antar pemain online (dari lobby), tanpa perlu satu room
+        case 'dm': {
+            if (!client.present) return;
+            const text = String(msg.text || '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, CHAT_MAX);
+            if (!text) return;
+            if (!client.dmRateOk()) return client.send({ t: 'error', code: 'dm-rate', message: 'Terlalu banyak pesan. Tunggu sebentar.' });
+            let target = null;
+            clients.forEach(c => { if (c.id === msg.to && !c.closed && c.present && c.game === client.game) target = c; });
+            if (!target || target === client) return client.send({ t: 'error', code: 'no-player', message: 'Pemain sudah tidak online.' });
+            const at = Date.now();
+            target.send({ t: 'dm', from: client.id, name: client.name, text, at });
+            client.send({ t: 'dm-sent', to: target.id, name: target.name, text, at });
+            return;
+        }
+
         case 'decline': {
             let target = null;
             clients.forEach(c => { if (c.id === msg.to && !c.closed) target = c; });
@@ -774,6 +956,7 @@ function handleMessage(client, msg, raw) {
             if (!code) return client.send({ t: 'error', code: 'full', message: 'Gagal membuat room.' });
             client.name = client.user ? cleanName(client.user.username, 'Host') : cleanName(msg.name, 'Host');
             client.char = cleanId(msg.char, 'red');
+            if (msg.gear != null) client.gear = cleanId(msg.gear, null);
             const newRoom = {
                 code,
                 host: client,
@@ -786,6 +969,8 @@ function handleMessage(client, msg, raw) {
                 stage: msg.stage == null ? null : cleanId(msg.stage, null),
                 stageName: msg.stageName == null ? null : cleanName(msg.stageName, null),
                 isPublic: msg.isPublic !== false,
+                rule: cleanRule(msg.rule),
+                ch: null,
                 started: false,
                 createdAt: Date.now()
             };
@@ -807,6 +992,7 @@ function handleMessage(client, msg, raw) {
             if (room) leaveRoom(client, 'leave');
             client.name = client.user ? cleanName(client.user.username, 'Pemain') : cleanName(msg.name, 'Pemain');
             client.char = cleanId(msg.char, 'red');
+            if (msg.gear != null) client.gear = cleanId(msg.gear, null);
             joinRoom(client, target);
             return;
         }
@@ -815,6 +1001,7 @@ function handleMessage(client, msg, raw) {
             if (!room) return;
             if (msg.name != null && !client.user) client.name = cleanName(msg.name, client.name);
             if (msg.char != null && !room.started) client.char = cleanId(msg.char, client.char);
+            if (msg.gear != null) client.gear = cleanId(msg.gear, null);
             if (msg.ready != null) client.ready = !!msg.ready;
             if (client === room.host) {
                 if (msg.stage !== undefined && !room.started) {
@@ -823,10 +1010,18 @@ function handleMessage(client, msg, raw) {
                     room.stageName = msg.stageName == null ? null : cleanName(msg.stageName, null);
                 }
                 if (msg.isPublic != null) room.isPublic = !!msg.isPublic;
+                if (msg.rule != null && !room.started) room.rule = cleanRule(msg.rule, room.rule);
                 if (msg.roomName != null) room.name = cleanName(msg.roomName, room.name);
             }
             syncRoom(room);
             if (client.present && (msg.char != null || msg.name != null)) presenceChanged(client.game);
+            return;
+        }
+
+        // host menghentikan challenge lebih awal (peringkat diumumkan seperti waktu habis)
+        case 'ch-stop': {
+            if (!room || client !== room.host || !room.ch) return;
+            chFinish(room, 'host');
             return;
         }
 
@@ -845,7 +1040,8 @@ function handleMessage(client, msg, raw) {
             room.match++;
             room.startPlayers = room.members.map(publicPlayer);
             if (msg.stage !== undefined) room.stage = msg.stage == null ? null : cleanId(msg.stage, null);
-            broadcast(room, { t: 'start', stage: room.stage, match: room.match, seed: crypto.randomBytes(4).readUInt32BE(0), players: room.startPlayers, hostId: room.host.id });
+            chStart(room);
+            broadcast(room, { t: 'start', stage: room.stage, match: room.match, seed: crypto.randomBytes(4).readUInt32BE(0), players: room.startPlayers, hostId: room.host.id, rule: room.rule, ch: chPublic(room) });
             syncRoom(room);
             roomPresenceChanged(room);
             return;
@@ -854,11 +1050,7 @@ function handleMessage(client, msg, raw) {
         case 'end': {
             // Host mengembalikan semua pemain ke lobby
             if (!room || client !== room.host || !room.started) return;
-            // Pemain yang baru selesai bermain bersama tetap Ready: host bisa langsung memilih map berikutnya
-            room.started = false;
-            broadcast(room, { t: 'end' });
-            syncRoom(room);
-            roomPresenceChanged(room);
+            endMatch(room);
             return;
         }
 
@@ -920,6 +1112,7 @@ function handleMessage(client, msg, raw) {
         case 's':
         case 'ev': {
             if (!room || !room.started) return;
+            if (msg.ev === 'fnote' && msg.t === 'ev') chCatch(room, client, msg);
             msg.id = client.id;
             const text = JSON.stringify(msg);
             if (typeof msg.to === 'string') {

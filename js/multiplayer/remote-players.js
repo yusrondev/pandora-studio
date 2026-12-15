@@ -176,7 +176,7 @@
         constructor() {
             this.data = null;
             this.rig = null;
-            this.rod = null; this.rodId = null;
+            this.rod = null; this.rodId = null; this.skinId = null;
             this.hook = null; this.tackleId = null;
             this.bobber = null; this.sinker = null;
             this.lineRod = null; this.lineFree = null;
@@ -207,16 +207,20 @@
             this.mkLine = mk;
         }
 
-        ensureRod(id) {
+        ensureRod(id, sk) {
             if (!FISHING_ROD_TYPES[id]) id = Object.keys(FISHING_ROD_TYPES)[0];
-            if (this.rod && this.rodId === id) return;
+            sk = window.PandoraRodSkins && PandoraRodSkins.get(id, sk) ? sk : null;
+            if (this.rod && this.rodId === id && this.skinId === sk) return;
             if (this.rod) { scene.remove(this.rod.group); this.rod.dispose(); }
             if (this.lineRod) { scene.remove(this.lineRod); this.lineRod.geometry.dispose(); }
-            this.rod = PandoraFishingGear.buildRod(id);
+            this.rod = PandoraFishingGear.buildRod(id, sk);
             this.rodId = id;
+            this.skinId = sk;
+            if (this.lineFree && PandoraFishingGear.lineMaterialFor) this.lineFree.material = PandoraFishingGear.lineMaterialFor(sk);
             this.rod.group.traverse(o => { o.raycast = () => {}; });
             scene.add(this.rod.group);
             this.lineRod = this.mkLine(this.rod.guides.length + 2);
+            if (PandoraFishingGear.lineMaterialFor) this.lineRod.material = PandoraFishingGear.lineMaterialFor(sk);
         }
 
         ensureHook(id) {
@@ -272,7 +276,7 @@
             const rig = this.rig;
             if (!rig.bind(inst)) { this.hide(); return; }
             this.build();
-            this.ensureRod(d.r);
+            this.ensureRod(d.r, d.sk);
             this.ensureHook(d.k);
             const k = this.quats ? 1 - Math.exp(-dt * FISH_SMOOTH) : 1;
 
@@ -876,7 +880,8 @@
             }
         },
 
-        stop() { this.setRole(null); this.tomb.clear(); },
+        // permainan selesai: kelipatan ikan kembali 1x (dulu, selagi peran lama masih berlaku: klien tidak membuat ikan sendiri)
+        stop() { const TP = this.tp(); if (TP && TP.setFishPlayers) TP.setFishPlayers(1, true); this.setRole(null); this.tomb.clear(); },
 
         makeFish(id, k, x, z, y, h, sp, sz) {
             return {
@@ -898,6 +903,9 @@
             const TP = this.tp();
             const mp = !!(net && net.inGame && net.room && PandoraRemotePlayers.active);
             this.setRole(!mp || !TP ? null : (net.room.hostId === net.myId ? 'host' : 'client'));
+            // ikan berlipat sesuai jumlah pemain di room. Semua peran mencatat kelipatannya (hanya naik selama permainan),
+            // jadi pemain yang naik jadi host saat host lama putus meneruskan kolam apa adanya tanpa menambah / mengisi ulang
+            if (TP && TP.setFishPlayers && this.role) TP.setFishPlayers(net.room.players.length);
             if (!this.role) { this.seenHost = null; return; }
             // host pindah: ikan yang sedang dipinjam layar ini didaftarkan lagi ke host baru
             const host = net.room.hostId;

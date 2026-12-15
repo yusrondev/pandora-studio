@@ -295,7 +295,7 @@ const PandoraFishingGear = {
             case 'minnow': m = std({ color: 0xc8d4db, roughness: 0.22, metalness: 0.58 }); break;
             case 'minnowBack': m = std({ color: 0x4b6a7a, roughness: 0.3, metalness: 0.42 }); break;
             case 'baitEye': m = std({ color: 0x101215, roughness: 0.12, metalness: 0.2 }); break;
-            default: m = std({ color: 0xff00ff });
+            default: m = (window.PandoraRodSkins && PandoraRodSkins.mat(key)) || std({ color: 0xff00ff });
         }
         this.materials[key] = m;
         return m;
@@ -340,16 +340,78 @@ void main(){ vec3 T = normalize(vT + vec3(1e-5)), L = normalize(uSunDir), V = no
         return mat;
     },
 
+    // Senar neon untuk skin: cahaya lingkungan tetap dipakai (uniform dibagi dengan senar biasa), lalu ditambah
+    // pancaran warna skin + denyut energi yang mengalir dari reel ke ujung (aU = posisi 0..1 di sepanjang senar).
+    lineMaterialFor(skinId) {
+        const base = this.lineMaterial();
+        const sk = window.PandoraRodSkins && skinId ? PandoraRodSkins.byId(skinId) : null;
+        if (!sk || !sk.line) return base;
+        this._lineSkin = this._lineSkin || {};
+        if (this._lineSkin[sk.id]) return this._lineSkin[sk.id];
+        const L = sk.line, U = base.uniforms;
+        const mat = new THREE.ShaderMaterial({
+            uniforms: {
+                fogColor: U.fogColor, fogNear: U.fogNear, fogFar: U.fogFar, fogDensity: U.fogDensity,
+                uSunDir: U.uSunDir, uSunCol: U.uSunCol, uSky: U.uSky, uGnd: U.uGnd,
+                uBase: { value: new THREE.Color(L.color) },
+                uGlow: { value: new THREE.Color(L.glow || L.color) },
+                uGlow2: { value: new THREE.Color(L.glow2 || L.glow || L.color) },
+                uTime: { value: 0 },
+                uFlow: { value: L.flow == null ? 1 : L.flow },
+                uFlick: { value: L.flicker || 0 },
+                uCycle: { value: L.cycle ? 1 : 0 }
+            },
+            fog: true,
+            vertexShader: `attribute vec3 aT; attribute float aU; varying vec3 vT; varying vec3 vV; varying float vU;
+#include <fog_pars_vertex>
+void main(){ vec4 wp = modelMatrix*vec4(position,1.); vT = mat3(modelMatrix)*aT; vV = cameraPosition - wp.xyz; vU = aU;
+ vec4 mvPosition = viewMatrix*wp; gl_Position = projectionMatrix*mvPosition;
+#include <fog_vertex>
+}`,
+            fragmentShader: `uniform vec3 uBase; uniform vec3 uGlow; uniform vec3 uGlow2; uniform vec3 uSunDir; uniform vec3 uSunCol; uniform vec3 uSky; uniform vec3 uGnd;
+uniform float uTime; uniform float uFlow; uniform float uFlick; uniform float uCycle; varying vec3 vT; varying vec3 vV; varying float vU;
+#include <fog_pars_fragment>
+vec3 hue(float h){ return clamp(abs(mod(h*6.+vec3(0.,4.,2.),6.)-3.)-1., 0., 1.); }
+void main(){ vec3 T = normalize(vT + vec3(1e-5)), L = normalize(uSunDir), V = normalize(vV), H = normalize(L + V);
+ float tl = dot(T, L), th = dot(T, H);
+ float diff = sqrt(max(0., 1. - tl*tl));
+ float spec = pow(sqrt(max(0., 1. - th*th)), 90.);
+ vec3 amb = mix(uGnd, uSky, .65);
+ vec3 lit = uBase*(amb*.32 + uSunCol*diff*.22) + uSunCol*spec*.85*step(0., L.y);
+ float wave = pow(.5 + .5*sin(vU*48. - uTime*7.*uFlow), 6.);
+ float flick = 1. - uFlick*step(.82, fract(sin(floor(uTime*18.)*91.7 + vU*7.)*4375.85));
+ vec3 g = mix(uGlow, uGlow2, wave);
+ if (uCycle > .5) g = mix(hue(fract(vU*1.6 - uTime*.25)), vec3(1.), .15);
+ vec3 col = lit*.35 + g*(.95 + wave*1.1)*flick;
+ gl_FragColor = vec4(col, 1.);
+#include <tonemapping_fragment>
+#include <encodings_fragment>
+#include <fog_fragment>
+}`
+        });
+        mat.userData.skinLine = true;
+        this._lineSkin[sk.id] = mat;
+        return mat;
+    },
+
     // Garis senar baru: posisi dinamis + arah (tangen) per titik untuk kilau. Tangen & cahaya dihitung tepat
     // sebelum digambar, jadi pemanggil cukup mengisi posisi seperti biasa.
     makeLine(n) {
         const geo = new THREE.BufferGeometry();
         geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3).setUsage(THREE.DynamicDrawUsage));
         geo.setAttribute('aT', new THREE.BufferAttribute(new Float32Array(n * 3), 3).setUsage(THREE.DynamicDrawUsage));
+        const au = new Float32Array(n);
+        for (let i = 0; i < n; i++) au[i] = i / Math.max(1, n - 1);
+        geo.setAttribute('aU', new THREE.BufferAttribute(au, 1));
         const line = new THREE.Line(geo, this.lineMaterial());
         line.frustumCulled = false;
         line.raycast = () => {};
-        line.onBeforeRender = (r) => { this.lineTangents(geo); this.updateLineLight(r); };
+        line.onBeforeRender = (r) => {
+            this.lineTangents(geo);
+            this.updateLineLight(r);
+            const u = line.material.uniforms;
+            if (u && u.uTime) u.uTime.value = performance.now() / 1000;
+        };
         return line;
     },
 
@@ -412,9 +474,12 @@ void main(){ vec3 T = normalize(vT + vec3(1e-5)), L = normalize(uSunDir), V = no
     },
 
     // ---------- Joran ----------
-    buildRod(typeId) {
+    // skinId (opsional): skin dari Toko (rod-skins.js) mengganti material, bentuk, hiasan & efek visual
+    buildRod(typeId, skinId) {
         const type = FISHING_ROD_TYPES[typeId] || FISHING_ROD_TYPES.karbon;
-        const look = type.look;
+        const skin = window.PandoraRodSkins ? PandoraRodSkins.get(type.id, skinId) : null;
+        const look = skin && skin.look ? Object.assign({}, type.look, skin.look, { reel: Object.assign({}, type.look.reel, skin.look.reel || {}) }) : type.look;
+        const facets = look.facets || 0;
         const L = type.length;
         const root = new THREE.Group();
         root.name = 'FishingRod_' + type.id;
@@ -425,8 +490,8 @@ void main(){ vec3 T = normalize(vT + vec3(1e-5)), L = normalize(uSunDir), V = no
         handle.add(this.tube(0.0142, 0.0146, 0, 0.022, 'rubber'));
         const cap = this.mesh(new THREE.SphereGeometry(0.0142, 12, 6, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), 'rubber');
         handle.add(cap);
-        const rearProfile = [[0.0136, 0.022], [0.0142, 0.06], [0.0144, 0.14], [0.0138, 0.22], [0.0124, 0.262]];
-        const rear = this.lathe(rearProfile, look.handle);
+        const rearProfile = look.rearProfile || [[0.0136, 0.022], [0.0142, 0.06], [0.0144, 0.14], [0.0138, 0.22], [0.0124, 0.262]];
+        const rear = this.lathe(rearProfile, look.handle, facets || 16);
         handle.add(rear);
         handle.add(this.tube(0.0128, 0.0128, 0.262, 0.27, 'trim'));
         // dudukan reel
@@ -435,7 +500,7 @@ void main(){ vec3 T = normalize(vT + vec3(1e-5)), L = normalize(uSunDir), V = no
         handle.add(this.tube(0.0118, 0.0124, 0.368, 0.392, look.seat));
         handle.add(this.tube(0.0127, 0.0127, 0.392, 0.398, 'trim'));
         const foreProfile = [[0.0122, 0.398], [0.0124, 0.43], [0.0116, 0.5], [0.0098, 0.535]];
-        handle.add(this.lathe(foreProfile, 'cork'));
+        handle.add(this.lathe(foreProfile, look.fore || 'cork', facets || 16));
         handle.add(this.tube(0.0093, 0.0089, 0.535, 0.543, 'trim'));
         if (look.band) {
             // pita di atas gabus, seperti ikatan tangan
@@ -456,7 +521,7 @@ void main(){ vec3 T = normalize(vT + vec3(1e-5)), L = normalize(uSunDir), V = no
             seg.position.set(0, i === 0 ? blankStart : segLen, 0);
             parent.add(seg);
             const u0 = i / NSEG, u1 = (i + 1) / NSEG;
-            seg.add(this.tube(radiusAt(u0), radiusAt(u1), 0, segLen + 0.0005, look.blank, 10, true));
+            seg.add(this.tube(radiusAt(u0), radiusAt(u1), 0, segLen + 0.0005, look.blank, facets || 10, true));
             segments.push(seg);
             parent = seg;
         }
@@ -466,7 +531,7 @@ void main(){ vec3 T = normalize(vT + vec3(1e-5)), L = normalize(uSunDir), V = no
             nodes.forEach((u) => {
                 const { seg, y } = this.locateOnBlank(segments, segLen, u * blankLen);
                 const r = radiusAt(u);
-                seg.add(this.tube(r * 1.12, r * 1.12, y - 0.006, y + 0.006, 'bambooNode', 10));
+                seg.add(this.tube(r * 1.12, r * 1.12, y - 0.006, y + 0.006, look.node || 'bambooNode', 10));
             });
         }
         // ring pemandu senar di sisi bawah (-Z), makin kecil ke ujung
@@ -474,6 +539,7 @@ void main(){ vec3 T = normalize(vT + vec3(1e-5)), L = normalize(uSunDir), V = no
         const ringR = [0.0135, 0.0098, 0.0074, 0.006, 0.005, 0.0045, 0.004];
         const standoff = [0.03, 0.021, 0.0155, 0.012, 0.0098, 0.0088, 0.008];
         const guides = [];
+        const guideInfo = [];
         guideU.forEach((u, gi) => {
             const { seg, y } = this.locateOnBlank(segments, segLen, u * blankLen);
             const rb = radiusAt(u);
@@ -489,7 +555,7 @@ void main(){ vec3 T = normalize(vT + vec3(1e-5)), L = normalize(uSunDir), V = no
                 leg.rotation.x = -Math.PI / 2 - side * Math.atan2(0.012, standoff[gi] + ringR[gi] * 0.6);
                 g.add(leg);
             });
-            const ring = this.mesh(new THREE.TorusGeometry(ringR[gi], 0.0012 + ringR[gi] * 0.08, 6, 18), 'guideRing');
+            const ring = this.mesh(new THREE.TorusGeometry(ringR[gi], 0.0012 + ringR[gi] * 0.08, 6, 18), look.ring || 'guideRing');
             ring.rotation.x = Math.PI / 2;
             ring.position.z = cz;
             g.add(ring);
@@ -500,10 +566,11 @@ void main(){ vec3 T = normalize(vT + vec3(1e-5)), L = normalize(uSunDir), V = no
             anchor.position.set(0, 0, cz);
             g.add(anchor);
             guides.push(anchor);
+            guideInfo.push({ g, cz, u, rb, ringR: ringR[gi] });
         });
         // ujung (tip-top)
         const last = segments[NSEG - 1];
-        const tipTop = this.mesh(new THREE.TorusGeometry(0.0028, 0.0009, 6, 12), 'guideRing');
+        const tipTop = this.mesh(new THREE.TorusGeometry(0.0028, 0.0009, 6, 12), look.ring || 'guideRing');
         tipTop.rotation.x = Math.PI / 2;
         tipTop.position.set(0, segLen, -0.003);
         last.add(tipTop);
@@ -527,10 +594,19 @@ void main(){ vec3 T = normalize(vT + vec3(1e-5)), L = normalize(uSunDir), V = no
         }
         for (let i = 0; i < NSEG; i++) weights[i] /= sum;
 
-        root.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+        // hiasan bentuk & efek visual skin (petir, api, kristal, dsb.); hidup sendiri lewat onBeforeRender
+        let fx = null;
+        if (skin) {
+            fx = PandoraRodSkins.decorate(this, skin, {
+                root, handle, segments, segLen, blankStart, blankLen, radiusAt, guideInfo, last, tip, reel, look, length: L
+            });
+        }
+
+        root.traverse((o) => { if (o.isMesh && !(o.userData && o.userData.fx)) o.castShadow = true; });
 
         return {
             type,
+            skin: skin ? skin.id : null,
             group: root,
             segments,
             weights,
@@ -558,7 +634,11 @@ void main(){ vec3 T = normalize(vT + vec3(1e-5)), L = normalize(uSunDir), V = no
                 return reel.knob.getWorldPosition(out).applyMatrix4(inv);
             },
             dispose() {
-                root.traverse((o) => { if (o.isMesh && o.geometry) o.geometry.dispose(); });
+                root.traverse((o) => {
+                    if ((o.isMesh || o.isPoints || o.isLine) && o.geometry) o.geometry.dispose();
+                    if (o.material && o.userData && o.userData.ownMat) o.material.dispose();
+                });
+                if (fx && fx.dispose) fx.dispose();
             }
         };
     },
@@ -588,7 +668,7 @@ void main(){ vec3 T = normalize(vT + vec3(1e-5)), L = normalize(uSunDir), V = no
         box.scale.set(0.82, 1.05, 1.0);
         body.add(box);
         [-1, 1].forEach((s) => {
-            const cover = this.tube(0.0185, 0.0185, -0.002, 0.002, 'reelAccent', 18);
+            const cover = this.tube(0.0185, 0.0185, -0.002, 0.002, rl.cover || 'reelAccent', 18);
             cover.rotation.z = Math.PI / 2;
             cover.position.x = s * 0.0205;
             body.add(cover);
@@ -603,7 +683,7 @@ void main(){ vec3 T = normalize(vT + vec3(1e-5)), L = normalize(uSunDir), V = no
             arm.position.set(s * 0.0235, 0.026, 0);
             rotor.add(arm);
         });
-        const bail = this.mesh(new THREE.TorusGeometry(0.0255, 0.0011, 6, 24, Math.PI), 'reelSpool');
+        const bail = this.mesh(new THREE.TorusGeometry(0.0255, 0.0011, 6, 24, Math.PI), (rl.spool || 'reelSpool'));
         bail.rotation.x = Math.PI / 2;
         bail.rotation.z = Math.PI;
         bail.position.set(0, 0.038, 0);
@@ -611,9 +691,9 @@ void main(){ vec3 T = normalize(vT + vec3(1e-5)), L = normalize(uSunDir), V = no
         const spool = new THREE.Group();
         spool.position.set(0, 0.03, 0);
         body.add(spool);
-        spool.add(this.tube(0.0218, 0.0218, 0, 0.003, 'reelSpool', 20));
-        spool.add(this.tube(0.0196, 0.0196, 0.003, 0.021, 'lineSpool', 20));
-        spool.add(this.tube(0.0224, 0.0214, 0.021, 0.025, 'reelSpool', 20));
+        spool.add(this.tube(0.0218, 0.0218, 0, 0.003, (rl.spool || 'reelSpool'), 20));
+        spool.add(this.tube(0.0196, 0.0196, 0.003, 0.021, (rl.line || 'lineSpool'), 20));
+        spool.add(this.tube(0.0224, 0.0214, 0.021, 0.025, (rl.spool || 'reelSpool'), 20));
         spool.add(this.tube(0.0085, 0.0095, 0.025, 0.036, rl.accent, 12));
         const spoolFront = new THREE.Object3D();
         spoolFront.position.set(0, 0.026, -0.02);

@@ -231,6 +231,8 @@ const PandoraFishing = {
                 if (this.built) this.rebuildRod();
                 // joran terakhir yang dipakai ikut tersimpan di akun
                 if (window.PandoraAccount && PandoraAccount.isUser()) PandoraAccount.onCreelChanged(this.creel, rodId);
+                this.creel.rod = rodId;
+                this.gearChanged();
             }
         }
         // umpan yang dipasang pemain di joran ini (dibeli di Toko), bawaan cacing
@@ -396,6 +398,7 @@ const PandoraFishing = {
         };
         this.lineRod = mk(this.rod.guides.length + 2);
         this.lineFree = mk(FISH_HOOK + 2);
+        this.applyLineSkin();
         const n = FISH_HOOK + 1;
         this.pts = new Float32Array(n * 3);
         this.prev = new Float32Array(n * 3);
@@ -410,10 +413,11 @@ const PandoraFishing = {
             scene.remove(old.group);
             old.dispose();
         }
-        this.rod = PandoraFishingGear.buildRod(this.rodId);
+        this.rod = PandoraFishingGear.buildRod(this.rodId, this.skinFor(this.rodId));
         scene.add(this.rod.group);
         this.handOffset = null;
         this.rod.group.visible = this.equipped;
+        this.applyLineSkin();
     },
 
     rebuildHook() {
@@ -534,6 +538,7 @@ const PandoraFishing = {
         this.state = 'none';
         window.PandoraFishingBusy = false;
         document.body.classList.remove('fishing-rod-equipped', 'fishing-busy', 'fishing-fighting');
+        this.clearFightHud();
         this.endCatchCam(true);
         this.steerTouch = 0;
         this.steerArrowL = false;
@@ -1438,13 +1443,10 @@ const PandoraFishing = {
     fishLength(fish) {
         const TP = window.TerraPaint;
         const S = TP && TP.S ? TP.S.fishS : 1;
-        const inWater = fish.s * S;
-        if (fish.lift != null && fish.scaleFrom != null) {
-            // di udara ukuran dibawa ke ukuran wajar (ikan di air sengaja diperbesar di peta)
-            const real = fish.s * THREE.MathUtils.clamp(S, 1, 1.6);
-            return THREE.MathUtils.lerp(fish.scaleFrom, real, Math.min(1, fish.lift * 1.2));
-        }
-        return inWater;
+        // di air tampak sedikit lebih besar (pembiasan, S ~1,33); saat diangkat keluar dari air menyusut halus ke
+        // ukuran asli, sama dengan ikan yang dipegang & angka cm di kartu tangkapan
+        if (fish.lift != null && fish.scaleFrom != null) return THREE.MathUtils.lerp(fish.scaleFrom, fish.s, Math.min(1, fish.lift * 1.2));
+        return fish.s * S;
     },
 
     makeVirtualFish(hook) {
@@ -2599,6 +2601,7 @@ const PandoraFishing = {
         const hookHidden = !!(this.fish && (s === 'land' || s === 'trophy' || s === 'fight'));
         const out = {
             r: this.rodId,
+            sk: this.skinFor(this.rodId) || undefined,
             k: this.tackleId,
             q,
             c: [r2((this.netCurl && this.netCurl[0]) || 0), r2((this.netCurl && this.netCurl[1]) || 0)],
@@ -2856,6 +2859,24 @@ const PandoraFishing = {
         hud.hint.classList.toggle('visible', !!text);
         if (hud.oLabel && !document.body.classList.contains('fish-pickup-ready')) hud.oLabel.textContent = label;
         if (window.PandoraRockSeat && PandoraRockSeat.updatePromptStack) PandoraRockSeat.updatePromptStack();
+    },
+
+    // Sembunyikan HUD sambaran & pertarungan sekarang juga. update() berhenti lebih awal saat tangan kosong,
+    // jadi tanpa ini notif "sentak" / bar ikan tertinggal di layar setelah pindah map atau mati di tengah strike.
+    clearFightHud() {
+        const hud = this.hud;
+        if (!hud) return;
+        hud.biteOn = false;
+        hud.bite.classList.remove('visible', 'late');
+        hud.biteEdge.classList.remove('visible');
+        hud.power.classList.remove('visible');
+        hud.powerX = hud.powerY = null;
+        for (const el of [hud.boss, hud.gauge]) el.classList.remove('visible');
+        hud.vig.className = 'ff-vig';
+        hud.steerL.classList.remove('visible', 'good'); hud.steerR.classList.remove('visible', 'good');
+        hud.steerSide = 0;
+        hud.fightFish = null;
+        document.body.classList.remove('fishing-fighting');
     },
 
     updateHud(realDt) {
@@ -3183,13 +3204,13 @@ const PandoraFishing = {
         if (this.hud) this.hud.card.classList.remove('visible');
     },
 
-    // Tiap mulai game (Mulai di menu judul, Play di Studio, atau match online) koleksi & tas dikosongkan:
-    // progres memancing tidak dibawa dari sesi sebelumnya
+    // Tiap mulai game (Mulai di menu judul, Play di Studio, atau match online) progres disiapkan ulang.
+    // Tamu: koleksi & tas dikosongkan. Pemain login: koin, joran, umpan, rekor, koleksi DAN isi tas
+    // dibawa dari akun (tangkapan tidak hilang saat keluar lalu bermain lagi).
     resetProgress() {
-        // Pemain login: koin, joran, umpan, rekor & koleksi dibawa dari akun; tas ikan tetap kosong
         const A = window.PandoraAccount;
         const wallet = A && A.isUser() ? A.wallet() : null;
-        this.creel = this.normCreel(wallet ? Object.assign({}, wallet, { items: [], count: 0, show: null }) : null);
+        this.creel = this.normCreel(wallet ? Object.assign({}, wallet, { items: wallet.items || [], count: 0, show: wallet.show || null }) : null);
         this.creelLoaded = true;
         if (A && A.resetSessionCount) A.resetSessionCount();
         // joran: yang terakhir dipakai (akun) atau kembali ke bambu
@@ -3198,12 +3219,28 @@ const PandoraFishing = {
             this.rodId = rod;
             this.tackleId = this.baitFor(rod);
             if (this.built) { this.rebuildRod(); this.rebuildHook(); }
-        }
+        } else if (this.built && this.rod && this.rod.skin !== this.skinFor(this.rodId)) this.rebuildRod();
         this.saveCreel();
         if (window.PandoraFishDrop) PandoraFishDrop.clear();
         if (window.PandoraFishCook) PandoraFishCook.clear();
         if (window.PandoraFishBag && PandoraFishBag.isOpen && PandoraFishBag.close) PandoraFishBag.close();
         if (this.hud) this.updateCreelBadge();
+    },
+
+    // Lobby (di luar permainan): isi dompet akun dipakai Toko & Gear; tamu memakai simpanan lokal
+    syncFromAccount() {
+        const A = window.PandoraAccount;
+        if (!A || !A.isUser || !A.isUser()) { this.loadCreel(); return; }
+        if (typeof isPlayMode !== 'undefined' && isPlayMode) return;
+        const w = A.wallet();
+        this.creel = this.normCreel(Object.assign({}, w, { count: 0 }));
+        this.creelLoaded = true;
+        const rod = w.rod && this.ownsRod(w.rod) ? w.rod : (this.ownsRod(this.rodId) ? this.rodId : 'bambu');
+        if (rod !== this.rodId) {
+            this.rodId = rod;
+            this.tackleId = this.baitFor(rod);
+            if (this.built) { this.rebuildRod(); this.rebuildHook(); }
+        }
     },
 
     loadCreel() {
@@ -3216,6 +3253,12 @@ const PandoraFishing = {
                 if (d && typeof d.count === 'number') this.creel = this.normCreel(d);
             }
         } catch (e) { /* penyimpanan tidak tersedia */ }
+        // joran pilihan terakhir (dipilih di lobby / dipakai terakhir)
+        if (!this.equipped && this.creel.rod && this.creel.rod !== this.rodId && this.ownsRod(this.creel.rod)) {
+            this.rodId = this.creel.rod;
+            this.tackleId = this.baitFor(this.rodId);
+            if (this.built) { this.rebuildRod(); this.rebuildHook(); }
+        }
         if (!this.ownsRod(this.rodId)) {
             this.rodId = 'bambu';
             this.tackleId = this.baitFor('bambu');
@@ -3236,9 +3279,17 @@ const PandoraFishing = {
         if (d.rodBait && typeof d.rodBait === 'object') {
             Object.keys(d.rodBait).forEach((r) => { if (FISHING_ROD_TYPES[r] && baits.includes(d.rodBait[r])) rodBait[r] = d.rodBait[r]; });
         }
+        // skin joran: daftar yang dibeli + skin terpasang per joran
+        const SK = window.PandoraRodSkins;
+        const skins = SK ? Array.from(new Set((Array.isArray(d.skins) ? d.skins : []).filter(id => SK.byId(id)))) : [];
+        const rodSkin = {};
+        if (SK && d.rodSkin && typeof d.rodSkin === 'object') {
+            Object.keys(d.rodSkin).forEach((r) => { const sk = SK.get(r, d.rodSkin[r]); if (sk && skins.includes(sk.id)) rodSkin[r] = sk.id; });
+        }
         return {
             count: typeof d.count === 'number' ? d.count : 0, best: d.best || {}, items, seen: d.seen || {},
-            coins: Math.max(0, Math.floor(+d.coins || 0)), rods, baits, rodBait, show
+            coins: Math.max(0, Math.floor(+d.coins || 0)), rods, baits, rodBait, skins, rodSkin, show,
+            rod: d.rod && FISHING_ROD_TYPES[d.rod] && rods.includes(d.rod) ? d.rod : null
         };
     },
 
@@ -3310,6 +3361,78 @@ const PandoraFishing = {
         return true;
     },
 
+    // ---------- Skin joran: dibeli sekali, dipasang per joran (tanpa skin = tampilan asli) ----------
+    ownsSkin(id) {
+        const k = this.creel && this.creel.skins;
+        return !!(k && k.includes(id));
+    },
+
+    skinFor(rodId) {
+        const m = (this.creel && this.creel.rodSkin) || {};
+        const id = m[rodId];
+        const SK = window.PandoraRodSkins;
+        return id && SK && SK.get(rodId, id) && this.ownsSkin(id) ? id : null;
+    },
+
+    // 'karbon' / 'karbon-petir': dikirim ke lobby & pemain lain
+    gearKey() {
+        const rod = FISHING_ROD_TYPES[this.rodId] && this.ownsRod(this.rodId) ? this.rodId : 'bambu';
+        return this.skinFor(rod) || rod;
+    },
+
+    buySkin(id) {
+        const SK = window.PandoraRodSkins;
+        const sk = SK && SK.byId(id);
+        if (!sk || this.ownsSkin(id)) return false;
+        if ((this.creel.coins || 0) < (sk.price || 0)) return false;
+        this.creel.coins -= sk.price || 0;
+        this.creel.skins = (this.creel.skins || []).concat(id);
+        this.saveCreel();
+        this.sound('coin', 1);
+        return true;
+    },
+
+    // skinId null = kembali ke tampilan asli joran
+    setRodSkin(rodId, skinId) {
+        const SK = window.PandoraRodSkins;
+        if (!FISHING_ROD_TYPES[rodId]) return false;
+        if (skinId && (!SK || !SK.get(rodId, skinId) || !this.ownsSkin(skinId))) return false;
+        this.creel.rodSkin = this.creel.rodSkin || {};
+        if (skinId) this.creel.rodSkin[rodId] = skinId; else delete this.creel.rodSkin[rodId];
+        this.saveCreel();
+        if (this.rodId === rodId && this.built) this.rebuildRod();
+        this.gearChanged();
+        return true;
+    },
+
+    // Pilih joran tanpa memegangnya (menu lobby): jadi joran yang dibawa saat masuk game
+    selectRod(rodId) {
+        if (!FISHING_ROD_TYPES[rodId] || !this.ownsRod(rodId)) return false;
+        if (this.equipped) { this.equip(rodId); return true; }
+        if (this.rodId !== rodId) {
+            this.rodId = rodId;
+            this.tackleId = this.baitFor(rodId);
+            if (this.built) { this.rebuildRod(); this.rebuildHook(); }
+        }
+        this.creel.rod = rodId;
+        this.saveCreel();
+        if (window.PandoraAccount && PandoraAccount.isUser()) PandoraAccount.onCreelChanged(this.creel, rodId);
+        this.gearChanged();
+        return true;
+    },
+
+    gearChanged() {
+        try { window.dispatchEvent(new CustomEvent('pandora:gear-changed', { detail: { rod: this.rodId, gear: this.gearKey() } })); } catch (e) { /* abaikan */ }
+    },
+
+    // garis senar mengikuti skin joran yang dipegang (senar neon)
+    applyLineSkin() {
+        const m = PandoraFishingGear.lineMaterialFor ? PandoraFishingGear.lineMaterialFor(this.skinFor(this.rodId)) : null;
+        if (!m) return;
+        if (this.lineRod) this.lineRod.material = m;
+        if (this.lineFree) this.lineFree.material = m;
+    },
+
     buyRod(id) {
         const t = FISHING_ROD_TYPES[id];
         if (!t || this.ownsRod(id)) return false;
@@ -3349,7 +3472,11 @@ const PandoraFishing = {
     applyWallet(w) {
         if (!w) return;
         const keep = this.creel || {};
-        this.creel = this.normCreel(Object.assign({}, w, { items: keep.items || [], count: keep.count || 0, show: keep.show || null }));
+        // tas sesi ini kosong: pakai isi tas yang tersimpan di akun
+        const useSaved = !(keep.items && keep.items.length) && Array.isArray(w.items) && w.items.length;
+        this.creel = this.normCreel(Object.assign({}, w, {
+            items: useSaved ? w.items : (keep.items || []), count: keep.count || 0, show: useSaved ? (w.show || null) : (keep.show || null)
+        }));
         this.creelLoaded = true;
         // joran terakhir dari akun dipakai bila sedang tidak memegang joran
         const want = w.rod && this.ownsRod(w.rod) && !this.equipped ? w.rod : (this.ownsRod(this.rodId) ? this.rodId : 'bambu');
@@ -3358,8 +3485,10 @@ const PandoraFishing = {
             this.tackleId = this.baitFor(want);
             if (this.built) { this.rebuildRod(); this.rebuildHook(); }
         }
+        if (this.built && this.rod && this.rod.skin !== this.skinFor(this.rodId)) this.rebuildRod();
         try { localStorage.setItem('pandora.fishing.creel', JSON.stringify(this.creel)); } catch (e) { /* abaikan */ }
         if (this.hud) this.updateCreelBadge();
+        this.gearChanged();
     },
 
     // ---------- Suara prosedural kecil ----------
@@ -3483,6 +3612,9 @@ const PandoraFishing = {
     reset() {
         this.abortFish(true);
         if (this.state !== 'none') this.finishUnequip();
+        this.clearFightHud();
+        this.nibbleFish = null;
+        this.fish = null;
         this.hideCatchCard();
         this.circleHeld = false;
         this.releaseQueued = false;

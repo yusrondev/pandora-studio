@@ -125,6 +125,7 @@
                         this._connectPromise = null;
                         // saat menyambung ulang, id lama dipertahankan (relay mengembalikannya lewat 'room')
                         if (!this.resuming) this.myId = msg.id;
+                        this.connId = msg.id;
                         this._setStatus('online');
                         this._startPing();
                         resolve();
@@ -275,6 +276,7 @@
                     return;
                 case 'resumed':
                     this.resuming = false;
+                    if (msg.id) { this.myId = msg.id; this.connId = msg.id; }
                     this.emit('resumed', msg);
                     return;
                 case 'resume-failed':
@@ -294,7 +296,9 @@
                     this.emit('rooms', msg.rooms || []);
                     return;
                 case 'online':
-                    this.online = (msg.players || []).filter(p => p && p.id !== this.myId);
+                    // server sudah membuang diri sendiri; tetap disaring dengan semua id yang pernah jadi milik kita
+                    if (msg.you) this.connId = msg.you;
+                    this.online = (msg.players || []).filter(p => p && p.id !== this.myId && p.id !== this.connId);
                     this.emit('online', this.online);
                     return;
                 case 'invite':
@@ -310,6 +314,8 @@
                     }
                     this.emit('voice', msg);
                     return;
+                case 'dm':
+                case 'dm-sent':
                 case 'rtc':
                 case 'turn':
                 case 'joined':
@@ -341,6 +347,11 @@
                 case 'end':
                     this.emit('end', msg);
                     return;
+                // mode challenge: skor berjalan & hasil akhir (js/multiplayer/challenge.js)
+                case 'ch':
+                case 'ch-end':
+                    this.emit(msg.t, msg);
+                    return;
                 case 's':
                     this.emit('state', msg);
                     return;
@@ -357,15 +368,20 @@
             // Room hanya bisa dimasuki pemain dengan game yang sama
             return window.PANDORA_RUNTIME ? String(document.title || 'pandora').replace(/[^a-zA-Z0-9_\-]/g, '').slice(0, 40) : 'studio';
         },
+        // joran (+ skin) yang dibawa pemain: tampil di tangan karakternya di lobby teman
+        myGear() {
+            const F = window.PandoraFishing;
+            return F && F.gearKey ? F.gearKey() : null;
+        },
         async createRoom(opts) {
             this.cancelResume();
             await this.connect();
-            this.send(Object.assign({ t: 'create', game: this.gameKey() }, opts));
+            this.send(Object.assign({ t: 'create', game: this.gameKey(), gear: this.myGear() }, opts));
         },
         async joinRoom(code, opts) {
             this.cancelResume();
             await this.connect();
-            this.send(Object.assign({ t: 'join', code, game: this.gameKey() }, opts));
+            this.send(Object.assign({ t: 'join', code, game: this.gameKey(), gear: this.myGear() }, opts));
         },
         async listRooms() {
             await this.connect();
@@ -381,16 +397,37 @@
         },
         updateLobby(patch) { this.send(Object.assign({ t: 'lobby' }, patch)); },
         // Daftar Pemain Online: umumkan diri (nama + karakter) lalu minta daftar terbaru
+        // info.act = 'solo' + info.where (nama map) saat bermain sendiri; selain itu tampil "di lobby"
         async hello(info = {}) {
             await this.connect();
             this.present = true;
-            this.send({ t: 'hello', game: this.gameKey(), name: info.name || this.playerName || 'Pemain', char: info.char || this.preferredChar || null });
+            if ('act' in info) this.activity = info.act === 'solo' ? { act: 'solo', where: info.where || null } : null;
+            const act = this.activity || {};
+            this.send({ t: 'hello', game: this.gameKey(), pid: this.deviceId(), name: info.name || this.playerName || 'Pemain', char: info.char || this.preferredChar || null, act: act.act || null, where: act.where || null, gear: this.myGear() });
         },
+        // id acak per perangkat/browser: server memakai ini agar tab lama tidak tampil sebagai pemain lain
+        deviceId() {
+            if (this._pid) return this._pid;
+            let id = '';
+            try { id = localStorage.getItem('pandora.device.id') || ''; } catch (e) {}
+            if (!/^[a-z0-9]{8,32}$/.test(id)) {
+                id = (Date.now().toString(36) + Math.random().toString(36).slice(2, 12)).slice(0, 20);
+                try { localStorage.setItem('pandora.device.id', id); } catch (e) {}
+            }
+            return (this._pid = id);
+        },
+        // ubah aktivitas tanpa menunggu (mis. mulai main solo / kembali ke lobby)
+        setActivity(act, where) {
+            this.activity = act === 'solo' ? { act: 'solo', where: where || null } : null;
+            if (this.present && this.status === 'online') this.hello({ name: this.playerName, char: this.preferredChar }).catch(() => {});
+        },
+        dm(to, text) { return this.send({ t: 'dm', to, text }); },
         who() { this.send({ t: 'who' }); },
         invite(id) { this.send({ t: 'invite', to: id }); },
         decline(id) { this.send({ t: 'decline', to: id }); },
         startGame(stage) { this.send({ t: 'start', stage }); },
         endGame() { this.send({ t: 'end' }); },
+        stopChallenge() { this.send({ t: 'ch-stop' }); },
         kick(id) { this.send({ t: 'kick', id }); },
         chat(text) { this.send({ t: 'chat', text }); },
         sendState(state) { this.send(Object.assign({ t: 's' }, state)); },

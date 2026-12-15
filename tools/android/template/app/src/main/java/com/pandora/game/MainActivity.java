@@ -52,6 +52,9 @@ public class MainActivity extends Activity {
         WebSettings settings = webView.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
+        // Ukuran font sistem Android (Pengaturan > Tampilan > Ukuran font) tidak ikut membesarkan teks game:
+        // tata letak UI dirancang untuk 100%, teks yang membesar sendiri jadi berdesakan / terpotong
+        settings.setTextZoom(100);
         settings.setMediaPlaybackRequiresUserGesture(false);
         settings.setAllowFileAccess(false);
         settings.setAllowContentAccess(false);

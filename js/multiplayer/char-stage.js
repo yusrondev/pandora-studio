@@ -110,7 +110,158 @@
             act.play();
             mixer.update(Math.random() * 1.5); // tiap karakter mulai di titik idle berbeda
         }
-        return { root, pivot, mixer, height: base };
+        // tulang tangan kanan: joran yang dibawa pemain digenggam di sini
+        let hand = null;
+        clone.traverse((o) => { if (!hand && o.isBone && /righthand$/i.test(String(o.name).replace(/[^a-z]/gi, ''))) hand = o; });
+        return { root, pivot, mixer, height: base, hand, model: clone, grip: buildGripRig(clone) };
+    }
+
+    // ---------- joran di tangan (gear yang sedang dipakai, termasuk skin) ----------
+    const _hv = new THREE.Vector3(), _bv = new THREE.Vector3(), _yv = new THREE.Vector3(), _zv = new THREE.Vector3(), _xv = new THREE.Vector3();
+    const _rm = new THREE.Matrix4();
+    function buildStageRod(gear) {
+        if (!gear || !window.PandoraFishingGear || typeof FISHING_ROD_TYPES === 'undefined') return null;
+        const pg = window.PandoraRodSkins ? PandoraRodSkins.parseGear(gear) : { rod: FISHING_ROD_TYPES[gear] ? gear : null, skin: null };
+        if (!pg.rod) return null;
+        try {
+            const rod = PandoraFishingGear.buildRod(pg.rod, pg.skin);
+            rod.group.traverse((o) => { o.castShadow = false; o.receiveShadow = false; });
+            // panggung lobby dilihat dari jauh: batang dipertebal (panjang tetap) supaya bentuk & efek skin terbaca
+            rod.group.scale.set(1.7, 1, 1.7);
+            return rod;
+        } catch (e) { console.warn('[CharStage] joran gagal dibuat', e); return null; }
+    }
+    // ---------- genggaman tangan kanan (khusus panggung lobby) ----------
+    // Lengan kanan ditekuk seperti memegang tongkat: siku di samping badan, lengan bawah ke depan,
+    // kepalan tegak (jempol ke atas), joran berdiri menembus kepalan di dudukan reel.
+    const GRIP_CURL = [0.95, 1.15, 0.75], GRIP_THUMB = [0.35, 0.4, 0.45];
+    function buildGripRig(model) {
+        const by = {};
+        model.traverse((o) => {
+            if (!o.isBone) return;
+            const n = String(o.name).replace(/[^a-z0-9]/gi, '').toLowerCase();
+            const m = n.match(/(rightarm|rightforearm|righthand|righthand(?:index|middle|ring|pinky|thumb)[123])$/);
+            if (m && !by[m[1]]) by[m[1]] = o;
+        });
+        const arm = by.rightarm, fore = by.rightforearm, hand = by.righthand;
+        if (!arm || !fore || !hand || !arm.parent || !fore.parent || !hand.parent) return null;
+        const fingers = ['index', 'middle', 'ring', 'pinky'].map((f) => [1, 2, 3].map((k) => by['righthand' + f + k]).filter(Boolean)).filter((c) => c.length);
+        const thumb = [1, 2, 3].map((k) => by['righthandthumb' + k]).filter(Boolean);
+        const index1 = by.righthandindex1 || by.righthandmiddle1;
+        const F = index1 ? index1.position.clone().normalize() : new THREE.Vector3(0, 1, 0);
+        const L = thumb[0] ? thumb[0].position.clone() : new THREE.Vector3(-1, 0, 0);
+        L.addScaledVector(F, -L.dot(F));
+        if (L.lengthSq() < 1e-10) L.set(-1, 0, 0);
+        L.normalize();
+        const qB = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(F, L, new THREE.Vector3().crossVectors(F, L)));
+        const bones = [arm, fore, hand].concat(...fingers, thumb);
+        return { arm, fore, hand, index1, fingers, thumb, qBInv: qB.clone().invert(), bones, saved: null, on: false };
+    }
+    // Pose dari mixer dikembalikan dulu (supaya koreksi kita tidak menumpuk pada tulang yang tidak dianimasikan)
+    function gripRestore(g) {
+        if (g && g.saved) g.bones.forEach((b, i) => b.quaternion.copy(g.saved[i]));
+    }
+    function gripSave(g) {
+        if (!g) return;
+        if (!g.saved) g.saved = g.bones.map((b) => b.quaternion.clone());
+        else g.bones.forEach((b, i) => g.saved[i].copy(b.quaternion));
+    }
+    const _gq1 = new THREE.Quaternion(), _gq2 = new THREE.Quaternion(), _gq3 = new THREE.Quaternion();
+    const _gS = new THREE.Vector3(), _gE = new THREE.Vector3(), _gW = new THREE.Vector3(), _gT = new THREE.Vector3(), _gP = new THREE.Vector3();
+    const _gF = new THREE.Vector3(), _gU = new THREE.Vector3(0, 1, 0), _gR = new THREE.Vector3(), _gA = new THREE.Vector3(), _gB = new THREE.Vector3();
+    const _gFd = new THREE.Vector3(), _gLd = new THREE.Vector3(), _gNd = new THREE.Vector3(), _gD = new THREE.Vector3();
+    const _gM = new THREE.Matrix4();
+    function rotWorld(b, q) {
+        b.parent.getWorldQuaternion(_gq1).invert();
+        b.getWorldQuaternion(_gq2);
+        b.quaternion.copy(_gq1.multiply(q).multiply(_gq2));
+        b.updateMatrixWorld(true);
+    }
+    function setWorldQuat(b, q) {
+        b.parent.getWorldQuaternion(_gq1).invert();
+        b.quaternion.copy(_gq1.multiply(q));
+        b.updateMatrixWorld(true);
+    }
+    // hasil: titik genggam (_gP) & arah batang (_gD) di ruang dunia
+    function gripSolve(fig) {
+        const g = fig.grip;
+        if (!g.saved) gripSave(g);
+        fig.root.updateMatrixWorld(true);
+        g.arm.getWorldPosition(_gS); g.fore.getWorldPosition(_gE); g.hand.getWorldPosition(_gW);
+        const l1 = _gS.distanceTo(_gE), l2 = _gE.distanceTo(_gW);
+        if (!(l1 > 1e-4 && l2 > 1e-4)) return false;
+        fig.model.getWorldQuaternion(_gq3);
+        _gF.set(0, 0, 1).applyQuaternion(_gq3); _gF.y = 0; _gF.normalize();        // arah hadap karakter
+        _gR.crossVectors(_gF, _gU).normalize();                                     // sisi kanan karakter
+        // target pergelangan: siku menggantung di samping, lengan bawah condong ke depan & sedikit keluar
+        _gT.copy(_gS).addScaledVector(_gU, -l1 * 0.93).addScaledVector(_gF, l2 * 0.78).addScaledVector(_gR, l1 * 0.12);
+        // IK dua tulang dengan siku mengarah ke belakang-luar
+        _gA.copy(_gT).sub(_gS);
+        const d = THREE.MathUtils.clamp(_gA.length(), 1e-4, (l1 + l2) * 0.999);
+        _gA.normalize();
+        const a = (l1 * l1 - l2 * l2 + d * d) / (2 * d), h = Math.sqrt(Math.max(0, l1 * l1 - a * a));
+        _gB.copy(_gF).multiplyScalar(-0.8).addScaledVector(_gR, 0.45).addScaledVector(_gU, -0.2);
+        _gB.addScaledVector(_gA, -_gB.dot(_gA)).normalize();
+        const elbow = _gB.multiplyScalar(h).addScaledVector(_gA, a).add(_gS);
+        rotWorld(g.arm, _gq3.setFromUnitVectors(_gE.sub(_gS).normalize(), _gA.copy(elbow).sub(_gS).normalize()));
+        g.fore.getWorldPosition(_gE); g.hand.getWorldPosition(_gW);
+        const tgt = _gT.copy(_gS).addScaledVector(_gU, -l1 * 0.93).addScaledVector(_gF, l2 * 0.78).addScaledVector(_gR, l1 * 0.12);
+        rotWorld(g.fore, _gq3.setFromUnitVectors(_gW.sub(_gE).normalize(), _gA.copy(tgt).sub(_gE).normalize()));
+        // arah batang: tegak, sedikit condong ke depan & keluar
+        _gD.copy(_gU).addScaledVector(_gF, 0.1).addScaledVector(_gR, 0.07).normalize();
+        // kepalan: buku jari ke depan, jempol searah batang, telapak menghadap ke badan
+        _gFd.copy(_gF).addScaledVector(_gR, -0.25).addScaledVector(_gU, -0.12);
+        _gFd.addScaledVector(_gD, -_gFd.dot(_gD)).normalize();
+        _gLd.copy(_gD);
+        _gNd.crossVectors(_gFd, _gLd);
+        _gM.makeBasis(_gFd, _gLd, _gNd);
+        setWorldQuat(g.hand, _gq3.setFromRotationMatrix(_gM).multiply(g.qBInv));
+        // jari menekuk melingkari batang
+        g.fingers.forEach((chain) => chain.forEach((b, j) => rotWorld(b, _gq3.setFromAxisAngle(_gLd, GRIP_CURL[j] || 0.8))));
+        _gA.copy(_gFd).negate();
+        g.thumb.forEach((b, j) => rotWorld(b, _gq3.setFromAxisAngle(_gA, GRIP_THUMB[j] || 0.4)));
+        // titik genggam: di tengah kepalan, sedikit ke sisi telapak
+        g.hand.getWorldPosition(_gW);
+        const palm = g.index1 ? g.index1.getWorldPosition(_gE).distanceTo(_gW) : l2 * 0.35;
+        _gP.copy(_gW).addScaledVector(_gFd, palm * 0.62).addScaledVector(_gNd, -palm * 0.38);
+        g.on = true;
+        return true;
+    }
+
+    // Joran digenggam tangan kanan (atau, bila rig tangan tidak lengkap, berdiri disandarkan ke tangan).
+    function poseStageRod(fig, rod) {
+        const pv = fig.pivot;
+        if (fig.grip && gripSolve(fig)) {
+            pv.updateMatrixWorld(true);
+            _hv.copy(_gP); pv.worldToLocal(_hv);
+            pv.getWorldQuaternion(_gq3).invert();
+            _yv.copy(_gD).applyQuaternion(_gq3).normalize();
+            // sisi reel (-Z lokal) searah buku jari: kaki reel terjepit di antara jari
+            _zv.copy(_gFd).applyQuaternion(_gq3).negate();
+            _zv.addScaledVector(_yv, -_zv.dot(_yv)).normalize();
+            _xv.crossVectors(_yv, _zv).normalize();
+            _rm.makeBasis(_xv, _yv, _zv);
+            rod.group.quaternion.setFromRotationMatrix(_rm);
+            rod.group.position.copy(_hv).addScaledVector(_yv, -rod.gripY);
+            return;
+        }
+        if (fig.hand) {
+            fig.root.updateMatrixWorld(true);
+            fig.hand.getWorldPosition(_hv);
+            pv.worldToLocal(_hv);
+        } else {
+            _hv.set(-0.3, 0.86, 0.06);
+        }
+        const out = _hv.x >= 0 ? 1 : -1;
+        _bv.set(_hv.x + out * 0.07, 0.02, _hv.z + 0.05);
+        _yv.copy(_hv).sub(_bv).normalize();
+        // sisi reel (-Z lokal) menghadap keluar-depan supaya siluet reel & ring terlihat
+        _zv.set(-out * 0.75, 0, -0.65).normalize();
+        _zv.addScaledVector(_yv, -_zv.dot(_yv)).normalize();
+        _xv.crossVectors(_yv, _zv).normalize();
+        _rm.makeBasis(_xv, _yv, _zv);
+        rod.group.quaternion.setFromRotationMatrix(_rm);
+        rod.group.position.copy(_bv);
     }
 
     // ---------- tekstur lantai bulat ----------
@@ -336,6 +487,7 @@
                     f.disc.material.needsUpdate = true;
                     f.kind = kind;
                 }
+                f.gearWant = s.empty ? null : (s.gear || null);
                 const want = s.empty ? null : (s.char || null);
                 if (want !== f.charId) {
                     f.charId = want;
@@ -350,6 +502,8 @@
                             if (!asset || !asset.base) { if (cell) cell.classList.add('failed'); return; }
                             f.figure = buildFigure(asset, want);
                             f.drag = 0;
+                            f.gearKey = undefined;
+                            syncRod(f);
                             scene.add(f.figure.root);
                             placeFigures();
                             if (cell) cell.classList.remove('failed');
@@ -358,15 +512,32 @@
                     }
                 }
             }
+            figures.forEach((f) => { if (f) syncRod(f); });
             // slot berkurang: bersihkan sisa
             while (figures.length > slots.length) {
                 const f = figures.pop();
                 if (!f) continue;
                 f.token++;
+                if (f.rod) { f.rod.dispose(); f.rod = null; }
                 if (f.figure) { scene.remove(f.figure.root); disposeFigure(f.figure); }
                 if (f.disc) { discs.remove(f.disc); f.disc.geometry.dispose(); f.disc.material.dispose(); }
             }
             placeFigures();
+        }
+
+        function syncRod(f) {
+            const want = f.figure ? (f.gearWant || null) : null;
+            if (f.gearKey === want && f.rodFig === f.figure) return;
+            if (f.rod) {
+                if (f.rod.group.parent) f.rod.group.parent.remove(f.rod.group);
+                f.rod.dispose();
+                f.rod = null;
+            }
+            f.gearKey = want;
+            f.rodFig = f.figure;
+            if (!want || !f.figure) return;
+            f.rod = buildStageRod(want);
+            if (f.rod) { f.figure.pivot.add(f.rod.group); poseStageRod(f.figure, f.rod); }
         }
 
         function disposeFigure(fig) {
@@ -469,10 +640,15 @@
             for (let i = 0; i < figures.length; i++) {
                 const f = figures[i];
                 if (!f || !f.figure) continue;
+                const g = f.figure.grip;
+                gripRestore(g);
                 if (f.figure.mixer) f.figure.mixer.update(step);
+                gripSave(g);
                 if (f.drag && dragIdx !== i) f.drag *= Math.exp(-step * 1.6);   // kembali menghadap depan perlahan
                 if (Math.abs(f.drag) < 0.001) f.drag = 0;
                 f.figure.pivot.rotation.y = f.baseYaw + f.drag;
+                if (f.rod && f.rodFig === f.figure) poseStageRod(f.figure, f.rod);
+                else if (g && g.on) g.on = false;   // tanpa joran: pose tangan kembali ke animasi idle (sudah dipulihkan di atas)
             }
             renderer.render(scene, camera);
         }

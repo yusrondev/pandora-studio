@@ -1,0 +1,3 @@
+# Skrip & konfigurasi yang dijalankan di server Linux harus LF (CRLF membuat sh gagal: "set: Illegal option -")
+*.sh   text eol=lf
+runtime/deploy/*.conf text eol=lf

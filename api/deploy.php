@@ -305,6 +305,8 @@ switch ($action) {
             . 'rm -rf ' . $work . '; mkdir -p ' . $work . '; tar -xzf ' . $remoteTar . ' -C ' . $work . '; '
             // skrip pemasang terbaru dari Studio (build lama mungkin membawa versi lama)
             . 'cp -f ' . $remoteInstall . ' ' . $work . '/' . $slug . '/deploy/install-vps.sh; '
+            // checkout Windows (git core.autocrlf) bisa membawa CRLF: "set -e\r" membuat sh gagal ("Illegal option -")
+            . 'find ' . $work . '/' . $slug . '/deploy -type f \( -name \'*.sh\' -o -name \'*.conf\' -o -name \'*.js\' \) -exec sed -i \'s/\r$//\' {} +; '
             . 'sudo -n env DEBIAN_FRONTEND=noninteractive sh ' . $work . '/' . $slug . '/deploy/install-vps.sh' . $args . ' 2>&1; '
             . 'rm -rf ' . $work . ' ' . $remoteTar . ' ' . $remoteInstall . '; echo PANDORA_DEPLOYED';
         $step = 0.55;

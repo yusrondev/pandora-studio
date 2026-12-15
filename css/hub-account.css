@@ -340,17 +340,37 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }   /* satuan das
 @media (orientation: landscape) and (max-height: 500px) and (min-width: 561px) {
     #game-title-screen.lobby-hub {
         --hub-top: 50px;
-        --hub-dock: 62px;
+        --hub-dock: 70px;   /* baris party (18) + tombol utama (38) + jarak bawah: muat tanpa meluber keluar layar */
         --hub-side: clamp(212px, 31vw, 280px);
     }
+    /* panggung berhenti di atas dock: nama & tag pemain di slot tidak tertutup tombol Keluar Room */
+    #game-title-screen.lobby-hub .hub-stage { bottom: calc(var(--hub-dock) - 4px); }
+    #game-title-screen.lobby-hub .hub-dock-right { gap: 4px; }
+    #game-title-screen.lobby-hub .hub-partyline { height: 18px; }
+    #game-title-screen.lobby-hub .hub-partyline-info { font-size: 10px; letter-spacing: 0.08em; gap: 5px; }
+    #game-title-screen.lobby-hub .hub-partyline-info span::before, #game-title-screen.lobby-hub .hub-partyline-info em::before { margin-right: 5px; }
+    #game-title-screen.lobby-hub .hub-vis { height: 17px; padding: 0 5px; font-size: 9px; }
+    /* chat party ringkas: sempit supaya tidak menutupi nama & slot karakter; dibuka penuh saat diketuk */
+    /* chat party ringkas di baris bawah, di sebelah "Keluar Room" (area kosong): tidak menutupi karakter & namanya.
+       Dibuka (ketuk) panel tumbuh ke atas di tempat yang sama. */
+    #game-title-screen.lobby-hub .hub-pchat {
+        left: calc(var(--hub-pad) + 172px);
+        bottom: max(8px, env(safe-area-inset-bottom));
+        width: min(260px, calc(100vw - var(--hub-side) - var(--hub-pad) - 190px));
+    }
+    #game-title-screen.lobby-hub .hub-pchat.mini .hub-pchat-mic span { display: none; }   /* ringkas: mic cukup ikon */
+    #game-title-screen.lobby-hub .hub-pchat.mini .hub-pchat-mic { padding: 0 7px; }
+    /* nama map & status ready sama-sama memendek (sebelumnya nama map habis lebih dulu jadi "TE...") */
+    #game-title-screen.lobby-hub .hub-partyline-info span { flex: 0 1 auto; min-width: 34px; }
+    #game-title-screen.lobby-hub .hub-partyline-info em.solo { display: none; }
+    #game-title-screen.lobby-hub .hub-pl-word { display: none; }   /* "Sendiri" tidak penting di layar kecil */
+    #game-title-screen.lobby-hub .hub-partyline-info em { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
     #game-title-screen.lobby-hub .hub-side {
         top: calc(var(--hub-top) + 2px);
         bottom: calc(var(--hub-dock) + 2px);
         width: calc(var(--hub-side) - var(--hub-pad-r) - 4px);
         padding: 0;
-        border: 0;
-        background: none;
-        box-shadow: none;
+        border-radius: 0;
         transform: none;
         z-index: 4;
     }
@@ -363,7 +383,7 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }   /* satuan das
         gap: 10px;
     }
     #game-title-screen.lobby-hub .hub-dock-left { position: static; }
-    #game-title-screen.lobby-hub .hub-primary { height: 42px; font-size: 19px; }
+    #game-title-screen.lobby-hub .hub-primary { height: 38px; font-size: 18px; }
     #game-title-screen.lobby-hub .hub-note { font-size: 9px; letter-spacing: 0.14em; }
     #game-title-screen.lobby-hub .hub-icon-btn, #game-title-screen.lobby-hub .hub-net { height: 34px; min-width: 34px; padding: 0 8px; }
     #game-title-screen.lobby-hub .hub-icon-btn svg { width: 17px; height: 17px; }
@@ -374,14 +394,17 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }   /* satuan das
     #game-title-screen.lobby-hub .hub-side-tab span { font-size: 10.5px; letter-spacing: 0.1em; }
     #game-title-screen.lobby-hub .hub-search { height: 30px; }
     #game-title-screen.lobby-hub .hub-search input { font-size: 11.5px; }
-    #game-title-screen.lobby-hub .hub-row { padding: 3px 4px; gap: 7px; }
+    #game-title-screen.lobby-hub .hub-row { min-height: 32px; padding: 3px 6px; gap: 6px; }
     #game-title-screen.lobby-hub .hub-row .hub-avatar { width: 24px; height: 24px; font-size: 12px; }
     #game-title-screen.lobby-hub .hub-row-text b { font-size: 11.5px; }
     #game-title-screen.lobby-hub .hub-row-text small { font-size: 9.5px; }
     #game-title-screen.lobby-hub .hub-row-act { height: 24px; padding: 0 7px; font-size: 10px; }
     #game-title-screen.lobby-hub .hub-empty { padding: 12px 6px; font-size: 11px; }
-    #game-title-screen.lobby-hub .hub-party { padding: 6px 9px; }
     #game-title-screen.lobby-hub .hub-leave { height: 34px; font-size: 10.5px; }
+    #game-title-screen.lobby-hub .hub-pchat-log { height: 62px; padding: 4px 8px; }
+    #game-title-screen.lobby-hub .hub-pchat-head { padding: 4px 4px 4px 8px; }
+    #game-title-screen.lobby-hub .hub-pchat-form { padding: 4px; }
+    #game-title-screen.lobby-hub .hub-pchat-form input, #game-title-screen.lobby-hub .hub-pchat-send { height: 26px; }
     #game-title-screen.lobby-hub .hub-invites { width: min(330px, 60vw); }
     .acc-chip { max-width: 30vw; }
 }

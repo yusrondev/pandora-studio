@@ -1,4 +1,6 @@
-The site pages share their nav and footer through these blocks. api/export-game.php (writeStudioSite)
+The site pages share their nav and footer through these blocks. Text comes in both languages:
+<span lang="id">…</span><span lang="en">…</span>; site.css shows the one matching <html lang> (site.js, default id).
+api/export-game.php (writeStudioSite)
 replaces {{NAV}} and {{FOOTER}} in index.html and games.html with the blocks below, then fills
 {{SHOTS}} (in-game screenshot strip), {{BRAND}} (studio logo image, or the SVG mark + wordmark below), {{ROOT}}, {{PLAY}}, {{SLUG}}, {{GAME}}, {{GAME_LOGO}}, {{YEAR}} and {{V}}.
 
@@ -11,14 +13,15 @@ replaces {{NAV}} and {{FOOTER}} in index.html and games.html with the blocks bel
 ===NAV===
 <header class="nav">
   <div class="wrap nav-in">
-    <a class="brand" href="{{ROOT}}" aria-label="PandoraStudio home">{{BRAND}}</a>
+    <a class="brand" href="{{ROOT}}" aria-label="PandoraStudio">{{BRAND}}</a>
+    <div class="lang-sw" role="group" aria-label="Bahasa / Language"><button type="button" data-set-lang="id" aria-pressed="true">ID</button><button type="button" data-set-lang="en" aria-pressed="false">EN</button></div>
     <input type="checkbox" id="nav-t" class="nav-t" aria-hidden="true" tabindex="-1">
     <label for="nav-t" class="nav-burger" aria-label="Menu"><span></span><span></span></label>
     <nav class="nav-links" aria-label="Main">
       <a href="{{ROOT}}#editor">Editor</a>
       <a href="{{ROOT}}#{{SLUG}}">{{GAME}}</a>
-      <a href="{{ROOT}}games/">Games</a>
-      <a class="btn btn-primary btn-sm" href="{{ROOT}}{{PLAY}}">Play {{GAME}}</a>
+      <a href="{{ROOT}}games/"><span lang="id">Game</span><span lang="en">Games</span></a>
+      <a class="btn btn-primary btn-sm" href="{{ROOT}}{{PLAY}}"><span lang="id">Main {{GAME}}</span><span lang="en">Play {{GAME}}</span></a>
     </nav>
   </div>
 </header>
@@ -26,22 +29,22 @@ replaces {{NAV}} and {{FOOTER}} in index.html and games.html with the blocks bel
 <footer class="frame">
   <div class="foot-in">
     <div class="foot-brand">
-      <a class="brand" href="{{ROOT}}" aria-label="PandoraStudio home">{{BRAND}}</a>
-      <p>Independent 3D game studio.</p>
+      <a class="brand" href="{{ROOT}}" aria-label="PandoraStudio">{{BRAND}}</a>
+      <p><span lang="id">Studio game 3D independen.</span><span lang="en">Independent 3D game studio.</span></p>
     </div>
     <nav class="foot-links" aria-label="Footer">
-      <a href="{{ROOT}}games/">Games</a>
+      <a href="{{ROOT}}games/"><span lang="id">Game</span><span lang="en">Games</span></a>
       <a href="{{ROOT}}#editor">Editor</a>
-      <a href="{{ROOT}}{{PLAY}}">Play {{GAME}}</a>
-      <a href="{{ROOT}}privacy.html">Privacy</a>
+      <a href="{{ROOT}}{{PLAY}}"><span lang="id">Main {{GAME}}</span><span lang="en">Play {{GAME}}</span></a>
+      <a href="{{ROOT}}privacy.html"><span lang="id">Privasi</span><span lang="en">Privacy</span></a>
     </nav>
     <p class="foot-copy">&copy; {{YEAR}} PandoraStudio</p>
   </div>
 </footer>
 ===SHOTS===
-<ul class="shots" aria-label="{{GAME}} in-game screenshots">
-  <li><a href="{{ROOT}}site/shots/terania-arena.webp" target="_blank" rel="noopener"><img src="{{ROOT}}site/shots/terania-arena.webp" width="1280" height="720" loading="lazy" decoding="async" alt="{{GAME}} in-game: angler at a clear pool in Terania"></a><span>Terania pool</span></li>
-  <li><a href="{{ROOT}}site/shots/terania-strike.webp" target="_blank" rel="noopener"><img src="{{ROOT}}site/shots/terania-strike.webp" width="1280" height="720" loading="lazy" decoding="async" alt="{{GAME}} in-game: rod bent as a fish fights on the line"></a><span>Strike!</span></li>
-  <li><a href="{{ROOT}}site/shots/terania-cook.webp" target="_blank" rel="noopener"><img src="{{ROOT}}site/shots/terania-cook.webp" width="1280" height="720" loading="lazy" decoding="async" alt="{{GAME}} in-game: fish roasting over a campfire"></a><span>Campfire cook</span></li>
+<ul class="shots" aria-label="{{GAME}} screenshots">
+  <li><a href="{{ROOT}}site/shots/terania-arena.webp" target="_blank" rel="noopener"><img src="{{ROOT}}site/shots/terania-arena.webp" width="1280" height="720" loading="lazy" decoding="async" alt="{{GAME}}: pemancing di kolam jernih Terania"></a><span><span lang="id">Kolam Terania</span><span lang="en">Terania pool</span></span></li>
+  <li><a href="{{ROOT}}site/shots/terania-strike.webp" target="_blank" rel="noopener"><img src="{{ROOT}}site/shots/terania-strike.webp" width="1280" height="720" loading="lazy" decoding="async" alt="{{GAME}}: joran melengkung saat ikan melawan"></a><span>Strike!</span></li>
+  <li><a href="{{ROOT}}site/shots/terania-cook.webp" target="_blank" rel="noopener"><img src="{{ROOT}}site/shots/terania-cook.webp" width="1280" height="720" loading="lazy" decoding="async" alt="{{GAME}}: ikan dibakar di api unggun"></a><span><span lang="id">Masak di api unggun</span><span lang="en">Campfire cook</span></span></li>
 </ul>
 ===END===

@@ -35,6 +35,14 @@
         if (sink) sink.show(message, type || 'info');
     }
 
+    function micError(e) {
+        const n = e && e.name;
+        if (n === 'NotAllowedError' || n === 'SecurityError') return 'Izin mikrofon ditolak. Izinkan mikrofon untuk situs ini di pengaturan browser (Safari: ikon aA › Pengaturan Situs Web › Mikrofon).';
+        if (n === 'NotFoundError' || n === 'OverconstrainedError') return 'Mikrofon tidak ditemukan di perangkat ini.';
+        if (n === 'NotReadableError' || n === 'AbortError') return 'Mikrofon sedang dipakai aplikasi lain (mis. panggilan WhatsApp). Tutup dulu, lalu coba lagi.';
+        return 'Mikrofon tidak bisa dibuka' + (n ? ' (' + n + ')' : '') + '.';
+    }
+
     // Atur parameter Opus di SDP: parameter di SDP kita memberi tahu lawan cara mengirim audio ke kita
     function tuneOpus(sdp, bitrate) {
         const m = sdp.match(/a=rtpmap:(\d+) opus\/48000/i);
@@ -88,29 +96,18 @@
             emit('change');
             const wasFullscreen = !!document.fullscreenElement;
             try {
-                this.stream = await navigator.mediaDevices.getUserMedia({
-                    audio: {
-                        echoCancellation: true,
-                        noiseSuppression: true,
-                        autoGainControl: true,
-                        channelCount: 1,
-                        sampleRate: { ideal: 48000 },
-                        // Chrome: pemrosesan suara versi Google (lebih bersih di HP)
-                        googEchoCancellation: true, googNoiseSuppression: true, googHighpassFilter: true
-                    },
-                    video: false
-                });
+                this.stream = await this._getMic();
             } catch (e) {
                 this.joining = false;
                 emit('change');
-                const denied = e && (e.name === 'NotAllowedError' || e.name === 'SecurityError');
-                toast(denied ? 'Izin mikrofon ditolak. Izinkan mikrofon di pengaturan browser.' : 'Mikrofon tidak bisa dibuka.', 'warning');
+                console.warn('[Voice] mikrofon gagal', e);
+                toast(micError(e), 'warning');
                 return false;
             } finally {
                 if (window.restoreFullscreenAfterPrompt) window.restoreFullscreenAfterPrompt(wasFullscreen);
             }
             if (!Net.room) { this.joining = false; this._stopStream(); emit('change'); return false; }
-            this.stream.getAudioTracks().forEach(t => { t.enabled = !this.muted; t.contentHint = 'speech'; });
+            this._prepStream();
             await this._ensureTurn();
             this.joining = false;
             this.on = true;
@@ -142,9 +139,91 @@
         toggleMute() { this.setMuted(!this.muted); },
 
         _stopStream() {
-            if (this.stream) this.stream.getTracks().forEach(t => t.stop());
+            if (this.stream) this.stream.getTracks().forEach(t => { t.onended = null; t.stop(); });
             this.stream = null;
             this._localAnalyser = null;
+        },
+
+        // Mikrofon dengan pemrosesan suara; bila browser menolak constraint (Safari lama / perangkat tertentu)
+        // dicoba ulang dengan {audio: true} biasa. Izin yang ditolak tidak dicoba ulang.
+        async _getMic() {
+            const md = navigator.mediaDevices;
+            try {
+                return await md.getUserMedia({
+                    audio: {
+                        echoCancellation: true,
+                        noiseSuppression: true,
+                        autoGainControl: true,
+                        channelCount: 1,
+                        sampleRate: { ideal: 48000 },
+                        // Chrome: pemrosesan suara versi Google (lebih bersih di HP)
+                        googEchoCancellation: true, googNoiseSuppression: true, googHighpassFilter: true
+                    },
+                    video: false
+                });
+            } catch (e) {
+                if (e && (e.name === 'NotAllowedError' || e.name === 'SecurityError')) throw e;
+                return md.getUserMedia({ audio: true, video: false });
+            }
+        },
+
+        _prepStream() {
+            if (!this.stream) return;
+            this.stream.getAudioTracks().forEach(t => {
+                t.enabled = !this.muted;
+                t.contentHint = 'speech';
+                // iOS: mikrofon diputus saat Safari ke latar belakang / panggilan masuk: buka lagi
+                t.onended = () => this._reacquireMic();
+            });
+        },
+
+        // Mikrofon putus di tengah voice: buka lagi lalu ganti track di semua koneksi (tanpa negosiasi ulang)
+        async _reacquireMic() {
+            if (!this.on || this._reacq) return;
+            this._reacq = true;
+            try {
+                const s = await this._getMic();
+                if (!this.on) { s.getTracks().forEach(t => t.stop()); return; }
+                const old = this.stream;
+                this.stream = s;
+                this._prepStream();
+                if (old) old.getTracks().forEach(t => { t.onended = null; t.stop(); });
+                const track = s.getAudioTracks()[0];
+                for (const peer of this.peers.values()) await this._attachLocal(peer, track);
+                this._startLevels();
+            } catch (e) {
+                console.warn('[Voice] mikrofon gagal dibuka lagi', e);
+                // tanpa gestur iOS bisa menolak: keluar supaya pemain bisa menyambung lagi lewat tombol voice
+                this.leave();
+                toast('Mikrofon terputus. Ketuk tombol voice untuk menyambung lagi.', 'warning');
+            } finally {
+                this._reacq = false;
+            }
+        },
+
+        // Pasang track mikrofon ke transceiver audio koneksi (dipakai penjawab setelah offer diterima, dan saat mic diganti).
+        // Penjawab tidak memakai addTrack sebelum offer: di Safari transceiver itu bisa tidak terpasang ke m-line offer
+        // sehingga suara hanya satu arah.
+        async _attachLocal(peer, track) {
+            const pc = peer.pc;
+            track = track || (this.stream && this.stream.getAudioTracks()[0]);
+            if (!track || pc.signalingState === 'closed') return;
+            const trs = pc.getTransceivers ? pc.getTransceivers().filter(t => !t.stopped && t.receiver && t.receiver.track && t.receiver.track.kind === 'audio') : [];
+            if (!trs.length) {
+                const has = pc.getSenders().some(sd => sd.track === track);
+                if (!has) pc.addTrack(track, this.stream);
+                return;
+            }
+            const tr = trs.find(t => t.mid != null) || trs[0];
+            if (tr.sender.track !== track) { try { await tr.sender.replaceTrack(track); } catch (e) { console.warn('[Voice] replaceTrack gagal', e); } }
+            if (tr.sender.setStreams) { try { tr.sender.setStreams(this.stream); } catch (e) { /* abaikan */ } }
+            if (tr.direction !== 'sendrecv') { try { tr.direction = 'sendrecv'; } catch (e) { /* abaikan */ } }
+        },
+
+        // iOS menjeda audio pemain lain saat aplikasi ke latar belakang / pindah aplikasi: putar lagi
+        _resumeAudio() {
+            this.peers.forEach(peer => { if (peer.audio && peer.audio.paused && peer.audio.srcObject) peer.audio.play().catch(() => {}); });
+            if (this._audioCtx && this._audioCtx.state !== 'running' && this._audioCtx.state !== 'closed') this._audioCtx.resume().catch(() => {});
         },
 
         // ---------- TURN ----------
@@ -209,7 +288,12 @@
             const pc = new RTCPeerConnection({ iceServers: this._iceServers(), bundlePolicy: 'max-bundle', rtcpMuxPolicy: 'require' });
             const peer = { id, pc, offerer: this._isOfferer(id), audio: null, outCand: [], candTimer: 0, pendingCand: [], making: false, restarts: 0, discTimer: 0, connectTimer: 0 };
             this.peers.set(id, peer);
-            if (this.stream) this.stream.getAudioTracks().forEach(track => pc.addTrack(track, this.stream));
+            const track = this.stream && this.stream.getAudioTracks()[0];
+            if (track) {
+                if (!pc.addTransceiver) pc.addTrack(track, this.stream);                                   // browser lama
+                else if (peer.offerer) pc.addTransceiver(track, { direction: 'sendrecv', streams: [this.stream] });
+                // penjawab: track dipasang ke transceiver dari offer (_attachLocal), lihat _onSignal
+            }
 
             pc.onicecandidate = (e) => {
                 if (!e.candidate) return;
@@ -278,6 +362,7 @@
                     }
                     await pc.setRemoteDescription(d.sdp);
                     if (d.sdp.type === 'offer') {
+                        await this._attachLocal(peer);
                         const answer = await pc.createAnswer();
                         answer.sdp = tuneOpus(answer.sdp, this._bitrate());
                         await pc.setLocalDescription(answer);
@@ -361,11 +446,7 @@
             }
             if (peer.audio.srcObject !== stream) peer.audio.srcObject = stream;
             const play = peer.audio.play();
-            if (play && play.catch) play.catch(() => {
-                // autoplay diblokir: diputar pada sentuhan berikutnya
-                const resume = () => { if (peer.audio) peer.audio.play().catch(() => {}); };
-                window.addEventListener('pointerdown', resume, { once: true, capture: true });
-            });
+            if (play && play.catch) play.catch(() => { /* autoplay diblokir: diputar lagi pada sentuhan berikutnya (_resumeAudio) */ });
         },
 
         _bitrate() {
@@ -452,6 +533,15 @@
     Net.on('voice', () => { Voice.sync(); emit('change'); });
     Net.on('room', () => { if (Voice.on) Voice.sync(); emit('change'); });
     Net.on('closed', () => Voice.leave(true));
+    // kembali dari aplikasi lain (iOS): audio pemain lain diputar lagi, mic yang terputus dibuka lagi
+    document.addEventListener('visibilitychange', () => {
+        if (document.hidden || !Voice.on) return;
+        Voice._resumeAudio();
+        const t = Voice.stream && Voice.stream.getAudioTracks()[0];
+        if (!t || t.readyState === 'ended') Voice._reacquireMic();
+    });
+    window.addEventListener('pageshow', () => { if (Voice.on) Voice._resumeAudio(); });
+    ['pointerdown', 'touchend'].forEach(type => window.addEventListener(type, () => { if (Voice.on) Voice._resumeAudio(); }, { capture: true, passive: true }));
     // keluar room / putus: koneksi suara ikut ditutup
     const origLeave = Net.leaveRoom ? Net.leaveRoom.bind(Net) : null;
     if (origLeave) Net.leaveRoom = function () { Voice.leave(); return origLeave.apply(null, arguments); };

@@ -276,6 +276,9 @@
         pauseActions() {
             const actions = [];
             if (window.PandoraAccountUI) actions.push({ label: 'Profil', run: () => PandoraAccountUI.openProfile() });
+            const CH = window.PandoraChallenge;
+            if (CH && CH.isActive() && Net.isHost()) actions.push({ label: 'Akhiri Challenge', run: () => { SettingsPanel.close(); Net.stopChallenge(); } });
+            if (CH && CH.last) actions.push({ label: 'Hasil Challenge', run: () => { SettingsPanel.close(); CH.openBoard(); } });
             if (Net.isHost()) actions.push({ label: 'Kembali ke Lobby', run: () => Net.endGame() });
             actions.push({
                 label: 'Keluar Room', run: () => {

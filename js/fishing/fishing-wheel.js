@@ -44,17 +44,19 @@ const PandoraRodThumbs = {
     S: 512,
     view: { cy: 0.42, half: 0.17, hemi: 0.55, key: 1.1, rim: 0.7 },
 
-    get(id) {
-        if (id in this.cache) return this.cache[id];
+    // skin (opsional): thumbnail joran dengan skin dari Toko
+    get(id, skin) {
+        const key = skin ? id + '|' + skin : id;
+        if (key in this.cache) return this.cache[key];
         let url = null;
-        try { url = this.render(id); } catch (e) { console.warn('[RodThumb] gagal', id, e); url = null; }
-        if (url) this.cache[id] = url;
+        try { url = this.render(id, skin); } catch (e) { console.warn('[RodThumb] gagal', key, e); url = null; }
+        if (url) this.cache[key] = url;
         return url;
     },
 
-    render(id) {
+    render(id, skin) {
         if (typeof renderer === 'undefined' || !window.PandoraFishingGear || !FISHING_ROD_TYPES[id]) return null;
-        const rod = PandoraFishingGear.buildRod(id);
+        const rod = PandoraFishingGear.buildRod(id, skin || null);
         const g = rod.group;
         // joran miring 45° (pangkal kiri bawah -> ujung kanan atas), reel menggantung ke bawah & sedikit ke kamera
         const yImg = new THREE.Vector3(1, 1, 0).normalize();
